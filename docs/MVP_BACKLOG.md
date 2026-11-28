@@ -1,6 +1,6 @@
 # MVP backlog
 
-SPEC-001 is approved and under verification. The first local SPEC-002 increment is approved. The remaining scope is proposed. See [development status](DEVELOPMENT_STATUS.md) for evidence. Dependencies are logical gates. Security interfaces and negative tests start with the first execution slice. Feature branches are created from the approved current base.
+SPEC-001 is approved and under verification. SPEC-002 is verified locally and awaits maintainer acceptance. SPEC-003 and later specifications are proposed. See [development status](DEVELOPMENT_STATUS.md) for evidence. Dependencies are logical gates. Security interfaces and negative tests start with the first execution slice. Feature branches are created from the approved current base.
 
 | Spec | Branch | Depends on | Outcome |
 | --- | --- | --- | --- |

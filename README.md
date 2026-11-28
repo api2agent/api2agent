@@ -6,7 +6,7 @@ API2Agent is a planned open-source bridge that turns existing REST APIs describe
 
 ## Status
 
-The repository includes a Java build, dependency compatibility tests, a synthetic local REST fixture and the [first local OpenAPI conversion](docs/specs/002-openapi-conversion/plan.md). Product commands, protocol endpoints and container images are planned. See [development status](docs/DEVELOPMENT_STATUS.md) for verified behavior and outstanding gates.
+The repository includes a Java build, dependency compatibility tests, a synthetic local REST fixture and the [local OpenAPI catalog inspection and export](docs/specs/002-openapi-conversion/plan.md). Product commands, protocol endpoints and container images are planned. See [development status](docs/DEVELOPMENT_STATUS.md) for verified behavior and outstanding gates.
 
 ## Intended workflow
 

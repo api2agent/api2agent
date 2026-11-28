@@ -8,10 +8,10 @@ The foundation links to executable checks and their results. Later test IDs are 
 | SPEC-001/R2 | SPEC-001/AC2 | [Core dependency rule](../api2agent-core/pom.xml), [CI job](../.github/workflows/verify.yml) | Verified locally, hosted run pending |
 | SPEC-001/R3 | SPEC-001/AC3 | [Branch and commit inspection](specs/001-foundation/tasks.md) | Verified locally |
 | SPEC-001/R4 | SPEC-001/AC4 | [ProductFixtureTest](../api2agent-tests/src/test/java/io/api2agent/foundation/ProductFixtureTest.java) | Verified on loopback |
-| SPEC-002/R1 | SPEC-002/AC1 | LocalConversionTest | Verified for first local subset |
-| SPEC-002/R2 | SPEC-002/AC2 | getProduct golden model | Partial, extended mapping cases pending |
-| SPEC-002/R3 | SPEC-002/AC3 | 002-ac3 | Not Started |
-| SPEC-002/R4 | SPEC-002/AC4 | LocalConversionTest | Canonical output verified for first local subset |
+| SPEC-002/R1 | SPEC-002/AC1 | [CatalogConversionTest](../api2agent-openapi/src/test/java/io/api2agent/openapi/CatalogConversionTest.java) | Verified locally |
+| SPEC-002/R2 | SPEC-002/AC2 | [CatalogConversionTest](../api2agent-openapi/src/test/java/io/api2agent/openapi/CatalogConversionTest.java) | Verified locally |
+| SPEC-002/R3 | SPEC-002/AC3 | [CatalogConversionTest](../api2agent-openapi/src/test/java/io/api2agent/openapi/CatalogConversionTest.java) | Verified locally |
+| SPEC-002/R4 | SPEC-002/AC4 | [CatalogConversionTest](../api2agent-openapi/src/test/java/io/api2agent/openapi/CatalogConversionTest.java) | Verified locally |
 | SPEC-003/R1 | SPEC-003/AC1 | 003-ac1 | Not Started |
 | SPEC-003/R2 | SPEC-003/AC2 | 003-ac2 | Not Started |
 | SPEC-003/R3 | SPEC-003/AC3 | 003-ac3 | Not Started |

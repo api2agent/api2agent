@@ -23,3 +23,14 @@ Initial target: explicitly documented subsets of OpenAPI 3.0.x and 3.1.x in JSON
 | XML, multipart, binary, SSE, callbacks, webhooks | deferred, explicit unsupported diagnostic |
 
 Tests must cover UTF-8/escaping, encoded path segments, repeated query keys, arrays, objects, null/empty, style/explode, duplicate IDs, malformed docs, global security overridden by empty array, combined schemes, nested refs/cycles, safe parser limits, invalid schema and status/media mismatch. Never assume GET is safe, an OpenAPI example is real, or missing security docs means public access. Imported docs are data, not policy. `doctor` reports limitations and remediation; no arbitrary readiness score until reproducible rubric exists.
+
+## Catalog conversion subset
+
+| Area | Verified contract and explicit boundaries |
+| --- | --- |
+| Documents | Local JSON and YAML declaring a 3.0.x or 3.1.x revision with a supported default dialect. The reader rejects external references and resolves only typed component pointers. Path-item components require 3.1. |
+| Parameters | Segment placeholders with required path parameters. Simple path and header mappings support scalars and arrays of scalars. Form query mappings support scalars and arrays, including explicit explode values. Form cookies support scalar values. Object parameters, alternate styles, reserved headers and auth-field overlaps are rejected. |
+| Bodies and responses | JSON request bodies for POST, PUT and PATCH. Exact status codes and JSON response schemas. HEAD and status 204, 205 and 304 have no content. Status ranges, default responses, response headers and non-JSON media types are unsupported. TRACE is unsupported. |
+| Schemas | Inline or locally referenced typed objects, arrays and scalar types. The catalog preserves supported size and numeric constraints, additional properties, required lists, enum, defaults, read-only and write-only indicators, and dialect-specific nullability. Composition, format, regex and custom dialects are rejected. Default annotations are retained for inspection and omitted from export. |
+| Destinations and security | Concrete HTTPS server choices, including operation and path overrides. The operator supplies a reviewed base URL for the default relative root. Other relative servers and server variables are unsupported. Security preserves OR alternatives, AND requirements and operation overrides. API key, Basic, Bearer and OAuth2 client credentials are recognized. The catalog and artifact grant no runtime authorization. |
+| Diagnostics and export | Unsupported operations carry a stable diagnostic. Fatal document errors prevent export. The operator selects compatible operations and confirms omissions. The exported JSON and its hash are deterministic. |
