@@ -1,7 +1,7 @@
 # SPEC-002 — OpenAPI ingestion and UOM
 
-Status: Proposed
-Approval: Pending
+Status: In Progress
+Approval: The maintainer approved the first local conversion and normalized model contract on 2026-11-28. The remaining matrix, diagnostics and export are pending.
 Dependencies: SPEC-001
 
 ## Scope and value
@@ -26,10 +26,12 @@ Parse safely and normalize supported operations; no automatic live network execu
 | SPEC-002/AC4 | SPEC-002/R4 | Given identical inputs and version, when converted twice, then canonical output and hashes match. |
 
 ## Contracts and constraints
+
+The first increment accepts one local JSON or YAML document with one named GET, one required string path parameter and one 200 application/json object response with string properties. Use inline schemas and preserve required property names. External and local references, security declarations, server overrides and additional unsupported semantics cause rejection of the whole input in this increment. The model is conversion metadata pending deployment policy review. Equivalent source representations produce identical canonical UTF-8 JSON and SHA-256.
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
 
 ## Open decisions and validation
 Define UOM and canonical schemas first, validate against compatibility fixtures; document unsupported semantics.
 
 ## Evidence
-Pending; no implementation or tests executed.
+The [local conversion test](../../../api2agent-openapi/src/test/java/io/api2agent/openapi/LocalConversionTest.java) exercises the first increment. The full acceptance matrix remains open.
