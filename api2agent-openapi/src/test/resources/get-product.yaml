@@ -1,0 +1,26 @@
+info:
+  version: "1"
+  title: Products
+paths:
+  /products/{id}:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                required: [name, id]
+                properties:
+                  name: {type: string}
+                  id: {type: string}
+                type: object
+          description: Product
+      parameters:
+        - required: true
+          in: path
+          style: simple
+          explode: false
+          schema: {type: string}
+          name: id
+      operationId: getProduct
+openapi: 3.0.3
