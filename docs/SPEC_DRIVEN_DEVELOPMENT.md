@@ -11,7 +11,7 @@ AGENTS.md defines engineering rules; product vision and ADRs establish constrain
 3. Tasks: decompose into vertical, independently reviewable tasks. Link each to requirement/acceptance IDs. Branch `feature/<id>-<slug>`. Capture baseline tests.
 4. Test first: write executable acceptance/negative tests where feasible; observe expected failure; implement the smallest complete change; refactor without changing behavior. For scaffolding or non-code, record an equivalent validation gate.
 5. Verify: run relevant checks and independent protocol clients where applicable; review security/compatibility, inspect diffs, log real output. No manufactured results or silent omissions.
-6. Deliver: update docs and DEVELOPMENT_STATUS with traceability, limitations and next work. Commit under required identity; seek maintainer review before merge/push/publication. Mark Accepted only after review and evidence.
+6. Deliver: update docs and DEVELOPMENT_STATUS with traceability, limitations and next work. Commit under the required identity, merge locally into `develop` after local verification, and check the integrated result. The maintainer reviews from `develop`. Push, pull requests, promotion to another branch and publication require explicit authorization. Mark Accepted only after review and evidence.
 
 ## Spec state
 
