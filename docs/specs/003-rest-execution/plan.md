@@ -1,9 +1,9 @@
 # SPEC-003 — implementation plan
 
-Status: Proposed; approve spec before implementation.
+Status: Contract defined. Executor implementation awaits its own work item.
 
 ## Approach
-Start with read-only public fixture; integrate real policy and credentials before external deployment.
+Use the [execution contract](execution-contract.md) as the common boundary for all callers. Extend the isolated read fixture to capture the raw target and count requests. Instrument secret resolution independently so an authorization failure can be distinguished from a rejection by the upstream API.
 
 ## Sequence
 1. Inspect prerequisites and pinned official contracts; document version constraints and relevant ADRs.
@@ -16,4 +16,4 @@ Start with read-only public fixture; integrate real policy and credentials befor
 Do not change public contracts without approval. Use a feature branch, isolated fixture and small commits. No irreversible upstream writes. Roll back by reverting reviewed change or restoring prior validated configuration.
 
 ## Approval and evidence
-Pending. Record exact modules, versions, commands and results after inspection.
+The design increment covers the invocation order, transport feasibility and decision table. The subsequent executor increment owns executable acceptance evidence for AC1 through AC4. The transport owner must verify the actual connection behavior and dependency compatibility before selecting a client version.

@@ -1,12 +1,12 @@
 # Development status
 
-The initial blueprint was planning-only. As of 28 November 2026, the foundation has local implementation evidence. The local OpenAPI conversion has implementation evidence. Later specifications await individual approval.
+As of 28 November 2026, the foundation and local OpenAPI conversion have implementation evidence. SPEC-003 has an execution contract. Subsequent specifications await individual approval.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
 | SPEC-001 Foundation | In Progress | Local build, boundary checks, compatibility tests and HTTP fixture verified. Hosted CI and maintainer acceptance pending. |
 | SPEC-002 Conversion | Verified locally | Local compatibility, diagnostics and export verified. Hosted CI and maintainer acceptance pending. |
-| SPEC-003 Execution | Proposed | Specification only |
+| SPEC-003 Execution | In progress | [Execution contract and expected decisions](specs/003-rest-execution/execution-contract.md). Executor and acceptance tests pending. |
 | SPEC-004 Security | Proposed | Specification only |
 | SPEC-005 MCP | Proposed | Specification only |
 | SPEC-006 A2A | Proposed | Specification only |
@@ -52,4 +52,10 @@ Implementation `25c1225` on `feature/002-openapi-conversion` adds the version 2 
 - `jdeps --print-module-deps api2agent-core/target/api2agent-core-0.1.0-SNAPSHOT.jar` reported only `java.base`. The conversion dependency set is unchanged, and an OSV batch query for its five external runtime coordinates reported zero known findings.
 - `git diff --cached --check` and `git diff --cached | gitleaks stdin --redact --no-banner` passed. The maintainer reviews the integrated changes on `develop`. Hosted CI and acceptance remain pending.
 
-The [compatibility matrix](OPENAPI_COMPATIBILITY.md) defines the supported subset. The artifact requires downstream runtime policy review. The next implementation item is SPEC-003 after its approval, coordinated with SPEC-004.
+The [compatibility matrix](OPENAPI_COMPATIBILITY.md) defines the supported subset. The artifact requires downstream runtime policy review.
+
+## Execution contract on 28 November 2026
+
+The contract branch `feature/003-execution-security-contract` starts at `65bf37c`. Its [decision table](specs/003-rest-execution/execution-contract.md#decision-table) defines expected secret lookups, HTTP request counts and results for AC1 through AC4. The client API review identified a direct-connection design. Peer binding and credential ordering still require integration tests.
+
+The baseline command `.\mvnw.cmd -o -B -ntp clean verify` passed all 25 existing tests locally with zero failures, errors or skips. This increment changes documentation only. The next executor work item starts with failing fixture tests for the approved read and the zero-request denials. Concrete security providers remain in SPEC-004.
