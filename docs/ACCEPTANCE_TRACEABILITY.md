@@ -1,13 +1,13 @@
 # Initial acceptance traceability
 
-Test names are proposed identifiers, not implemented tests. Each must link to actual executable test and command/result before acceptance.
+The foundation links to executable checks and their results. Later test IDs are proposed until their feature supplies evidence.
 
 | Requirement | Acceptance | Proposed test ID | Status |
 | --- | --- | --- | --- |
-| SPEC-001/R1 | SPEC-001/AC1 | 001-ac1 | Not Started |
-| SPEC-001/R2 | SPEC-001/AC2 | 001-ac2 | Not Started |
-| SPEC-001/R3 | SPEC-001/AC3 | 001-ac3 | Not Started |
-| SPEC-001/R4 | SPEC-001/AC4 | 001-ac4 | Not Started |
+| SPEC-001/R1 | SPEC-001/AC1 | [DependencyCompatibilityTest](../api2agent-tests/src/test/java/io/api2agent/foundation/DependencyCompatibilityTest.java) | Verified in a fresh checkout |
+| SPEC-001/R2 | SPEC-001/AC2 | [Core dependency rule](../api2agent-core/pom.xml), [CI job](../.github/workflows/verify.yml) | Verified locally, hosted run pending |
+| SPEC-001/R3 | SPEC-001/AC3 | [Branch and commit inspection](specs/001-foundation/tasks.md) | Verified locally |
+| SPEC-001/R4 | SPEC-001/AC4 | [ProductFixtureTest](../api2agent-tests/src/test/java/io/api2agent/foundation/ProductFixtureTest.java) | Verified on loopback |
 | SPEC-002/R1 | SPEC-002/AC1 | 002-ac1 | Not Started |
 | SPEC-002/R2 | SPEC-002/AC2 | 002-ac2 | Not Started |
 | SPEC-002/R3 | SPEC-002/AC3 | 002-ac3 | Not Started |

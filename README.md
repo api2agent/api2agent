@@ -6,13 +6,15 @@ API2Agent is a planned open-source bridge that turns existing REST APIs describe
 
 ## Status
 
-Private planning and specification phase. This repository blueprint describes intended behavior, not an available product. Commands, endpoints, images, examples and performance goals in the documentation are proposed interfaces. Do not advertise them as working until verified. The project is intended to be released under Apache-2.0 after the maintainer approves the public launch.
+The foundation includes a Java build, dependency compatibility tests and a synthetic local REST fixture. Product commands, protocol endpoints and container images are planned. See [development status](docs/DEVELOPMENT_STATUS.md) for verified behavior and outstanding gates.
 
 ## Intended workflow
 
 Import an OpenAPI document, review compatibility, configure upstream access, explicitly authorize operations, inspect generated capabilities, test in mock or live mode, and export a portable deployment. The runtime enforces policy and delegates final business authorization to the original API.
 
 ## Development
+
+With a Java 25 JDK on the path, run `./mvnw clean verify` from the repository root, or `.\mvnw.cmd clean verify` on Windows. The first build downloads Maven and dependencies. The tests run without accounts or credentials.
 
 Start with [AGENTS.md](AGENTS.md), [Project context](docs/PROJECT_CONTEXT.md), [Spec-driven development](docs/SPEC_DRIVEN_DEVELOPMENT.md), [MVP backlog](docs/MVP_BACKLOG.md) and [Development status](docs/DEVELOPMENT_STATUS.md). Feature specs are under `docs/specs/`; decisions under `docs/adr/`.
 

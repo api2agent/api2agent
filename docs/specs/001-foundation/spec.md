@@ -29,7 +29,7 @@ Establish reproducible build and secure engineering workflow; no feature impleme
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
 
 ## Open decisions and validation
-Select exact SDK binding, config format and validation dialect; document dependencies/licenses and architecture tests before implementing.
+The [foundation plan](plan.md) records the pinned build matrix, selected binding targets, schema validation checks and limits of the evidence. Feature specifications govern the public configuration format and supported input subset.
 
 ## Evidence
-Pending; no implementation or tests executed.
+See the [task evidence](tasks.md) and [development status](../../DEVELOPMENT_STATUS.md). Hosted CI and maintainer acceptance remain pending.
