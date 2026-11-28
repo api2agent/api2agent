@@ -1,11 +1,11 @@
 # Development status
 
-The initial blueprint was planning-only. As of 28 November 2026, the foundation has local implementation evidence. The first SPEC-002 increment is also approved. Later increments await individual approval.
+The initial blueprint was planning-only. As of 28 November 2026, the foundation has local implementation evidence. The local OpenAPI conversion has implementation evidence. Later specifications await individual approval.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
 | SPEC-001 Foundation | In Progress | Local build, boundary checks, compatibility tests and HTTP fixture verified. Hosted CI and maintainer acceptance pending. |
-| SPEC-002 Conversion | In Progress | First local read conversion verified. Full compatibility, diagnostics and export pending. |
+| SPEC-002 Conversion | Verified locally | Local compatibility, diagnostics and export verified. Hosted CI and maintainer acceptance pending. |
 | SPEC-003 Execution | Proposed | Specification only |
 | SPEC-004 Security | Proposed | Specification only |
 | SPEC-005 MCP | Proposed | Specification only |
@@ -41,4 +41,15 @@ Implementation `91c1b27` on `feature/002-local-openapi-conversion` adds the immu
 - `.\mvnw.cmd -o -B -ntp -pl api2agent-openapi -am org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree -Dscope=runtime` verified the adapter dependency graph. Jackson core, databind and YAML are 2.21.8, Jackson annotations is 2.21 and SnakeYAML is 2.7. The OSV batch query for those five external coordinates returned zero known findings. The core remains dependency-free at runtime.
 - `git diff --cached --check` and `git diff --cached | gitleaks stdin --redact --no-banner` passed for the implementation. Hosted CI and maintainer acceptance remain pending.
 
-The next conversion increment covers the remaining compatibility matrix, parameter mappings, diagnostics and export under separate approval. Live execution is outside this feature.
+The second conversion increment expands compatibility and introduces reviewed artifact export.
+
+## Catalog conversion and export on 28 November 2026
+
+Implementation `25c1225` on `feature/002-openapi-conversion` adds the version 2 catalog, diagnostics and reviewed artifact export. The first conversion API and golden hash have regression coverage.
+
+- `.\mvnw.cmd -o -B -ntp -pl api2agent-openapi -am test` first failed to compile because the catalog API was absent. A later regression test failed on a JSON body assigned to HEAD. The converter now enforces bodyless responses for HEAD, 204, 205 and 304.
+- `.\mvnw.cmd -o -B -ntp clean verify` passed 20 conversion tests and five foundation tests with zero failures, errors or skips. The new external-reference test observed zero requests. Catalog tests also verify configuration rejection, partial export consent, scoped security selections and reproducible bytes and hashes.
+- `jdeps --print-module-deps api2agent-core/target/api2agent-core-0.1.0-SNAPSHOT.jar` reported only `java.base`. The conversion dependency set is unchanged, and an OSV batch query for its five external runtime coordinates reported zero known findings.
+- `git diff --cached --check` and `git diff --cached | gitleaks stdin --redact --no-banner` passed. The maintainer reviews the integrated changes on `develop`. Hosted CI and acceptance remain pending.
+
+The [compatibility matrix](OPENAPI_COMPATIBILITY.md) defines the supported subset. The artifact requires downstream runtime policy review. The next implementation item is SPEC-003 after its approval, coordinated with SPEC-004.

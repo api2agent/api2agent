@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -40,15 +41,36 @@ public final class LocalOpenApiConverter {
     private static final JsonMapper JSON = JsonMapper.builder(JsonFactory.builder()
                     .streamReadConstraints(LIMITS).enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build())
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
             .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
     private static final JsonMapper YAML = JsonMapper.builder(YAMLFactory.builder()
                     .enable(YAMLParser.Feature.PARSE_BOOLEAN_LIKE_WORDS_AS_STRINGS)
                     .streamReadConstraints(LIMITS).enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build())
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .build();
 
     public ConversionResult convert(Path file) throws IOException {
+        var model = new OperationNormalizer().normalize(read(file));
+        byte[] canonical = JSON.writeValueAsBytes(model);
+        return new ConversionResult(model, new String(canonical, StandardCharsets.UTF_8), sha256(canonical));
+    }
+
+    public CatalogReview inspect(Path file) throws IOException {
+        var document = read(file);
+        OpenApiFields.object(document);
+        var resolved = new LocalReferences(document).resolve();
+        return new CatalogReview(new CatalogNormalizer().normalize(resolved));
+    }
+
+    public CatalogArtifact export(CatalogReview review, Path configuration) throws IOException {
+        var artifact = new CatalogExporter().export(review, read(configuration));
+        byte[] canonical = JSON.writeValueAsBytes(OpenApiFields.canonical(artifact));
+        return new CatalogArtifact(new String(canonical, StandardCharsets.UTF_8), sha256(canonical));
+    }
+
+    private static JsonNode read(Path file) throws IOException {
         file = checkedFile(file);
         String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
         boolean yaml = name.endsWith(".yaml") || name.endsWith(".yml");
@@ -64,11 +86,8 @@ public final class LocalOpenApiConverter {
             if (yaml) {
                 checkYamlEvents(source);
             }
-            var tree = (yaml ? YAML : JSON).readTree(source);
-            var model = new OperationNormalizer().normalize(tree);
-            byte[] canonical = JSON.writeValueAsBytes(model);
-            return new ConversionResult(model, new String(canonical, StandardCharsets.UTF_8), sha256(canonical));
-        } catch (CharacterCodingException | JsonProcessingException | YAMLException invalid) {
+            return (yaml ? YAML : JSON).readTree(source);
+        } catch (CharacterCodingException | JsonProcessingException | YAMLException | NumberFormatException invalid) {
             throw new InvalidOpenApiException("Invalid or unsupported document encoding or syntax.");
         }
     }
