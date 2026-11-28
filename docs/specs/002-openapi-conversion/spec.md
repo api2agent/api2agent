@@ -1,7 +1,7 @@
 # SPEC-002 — OpenAPI ingestion and UOM
 
-Status: In Progress
-Approval: The maintainer approved the first local conversion and normalized model contract on 2026-11-28. The remaining matrix, diagnostics and export are pending.
+Status: Verified locally
+Approval: The maintainer approved the first local conversion and then directed completion of the compatibility, diagnostics and export scope on 2026-11-28.
 Dependencies: SPEC-001
 
 ## Scope and value
@@ -28,10 +28,12 @@ Parse safely and normalize supported operations; no automatic live network execu
 ## Contracts and constraints
 
 The first increment accepts one local JSON or YAML document with one named GET, one required string path parameter and one 200 application/json object response with string properties. Use inline schemas and preserve required property names. External and local references, security declarations, server overrides and additional unsupported semantics cause rejection of the whole input in this increment. The model is conversion metadata pending deployment policy review. Equivalent source representations produce identical canonical UTF-8 JSON and SHA-256.
+
+The catalog API adds a version 2 model and preserves the original conversion entry point. Inspect operations before selecting an export subset. Fatal document errors prevent catalog generation. Unsupported operations have stable diagnostics and cannot be selected. Export requires a validated version 1 conversion configuration, explicit target and security choices, reviewed metadata, and confirmation when any operation is omitted. The artifact contains conversion metadata for future runtime configuration. It grants no execution authority.
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
 
 ## Open decisions and validation
 Define UOM and canonical schemas first, validate against compatibility fixtures; document unsupported semantics.
 
 ## Evidence
-The [local conversion test](../../../api2agent-openapi/src/test/java/io/api2agent/openapi/LocalConversionTest.java) exercises the first increment. The full acceptance matrix remains open.
+The [local conversion tests](../../../api2agent-openapi/src/test/java/io/api2agent/openapi/LocalConversionTest.java) and [catalog conversion tests](../../../api2agent-openapi/src/test/java/io/api2agent/openapi/CatalogConversionTest.java) cover the supported subset. Hosted CI and maintainer acceptance are pending.
