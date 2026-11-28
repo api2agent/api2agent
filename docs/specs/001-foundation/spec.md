@@ -1,7 +1,7 @@
 # SPEC-001 — Foundation and dependency validation
 
-Status: Proposed
-Approval: Pending
+Status: In Progress
+Approval: Foundation specification and implementation plan approved by the maintainer on 2026-11-28.
 Dependencies: None
 
 ## Scope and value
