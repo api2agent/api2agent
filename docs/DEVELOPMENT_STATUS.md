@@ -1,11 +1,11 @@
 # Development status
 
-The initial blueprint was planning-only. As of 28 November 2026, the foundation has local implementation evidence. The remaining specifications await individual approval.
+The initial blueprint was planning-only. As of 28 November 2026, the foundation has local implementation evidence. The first SPEC-002 increment is also approved. Later increments await individual approval.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
 | SPEC-001 Foundation | In Progress | Local build, boundary checks, compatibility tests and HTTP fixture verified. Hosted CI and maintainer acceptance pending. |
-| SPEC-002 Conversion | Proposed | Specification only |
+| SPEC-002 Conversion | In Progress | First local read conversion verified. Full compatibility, diagnostics and export pending. |
 | SPEC-003 Execution | Proposed | Specification only |
 | SPEC-004 Security | Proposed | Specification only |
 | SPEC-005 MCP | Proposed | Specification only |
@@ -29,4 +29,16 @@ The baseline is `c6b7079` on `feature/000-project-blueprint`. The implementation
 | `mvnw.cmd -B -ntp -pl api2agent-tests org.codehaus.mojo:license-maven-plugin:2.7.0:add-third-party -Dlicense.includedScopes=test` | Produced an inventory of the 68 verification dependencies. See the [matrix and license review](specs/001-foundation/plan.md). |
 | `git diff --cached --check`, `gitleaks dir . --redact` and a staged-diff scan with `gitleaks stdin --redact` | Whitespace and secret checks passed for the baseline and foundation changes. Gitleaks 8.30.1 reported zero leaks in the scans. |
 
-The build exercises the SDKs in process. Independent MCP/A2A clients, production authentication and deployment remain scheduled for their own specifications. The maintainer reviews the integrated changes on local `develop`. The first hosted CI result remains pending before acceptance. The next implementation item is the locally bounded OpenAPI conversion slice after SPEC-002 approval.
+The build exercises the SDKs in process. Independent MCP/A2A clients, production authentication and deployment remain scheduled for their own specifications. The maintainer reviews the integrated changes on local `develop`. The first hosted CI result remains pending before acceptance. The next implementation item at this milestone was the first local OpenAPI conversion.
+
+## First local conversion on 28 November 2026
+
+Implementation `91c1b27` on `feature/002-local-openapi-conversion` adds the immutable core model and a library converter for a single reviewed input shape. The [contract and golden output](specs/002-openapi-conversion/plan.md) specify canonical bytes, hash, default serialization, filesystem assumptions and unsupported inputs.
+
+- The baseline offline wrapper build passed five foundation tests. The first conversion test run failed at compilation on the missing converter.
+- Two regression tests then failed on legacy YAML boolean coercion and parent traversal. Both passed after the reader changes.
+- `.\mvnw.cmd -o -B -ntp clean verify` passed 11 conversion tests and five foundation tests, with zero failures, errors or skips. The loopback reference target observed zero requests.
+- `.\mvnw.cmd -o -B -ntp -pl api2agent-openapi -am org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree -Dscope=runtime` verified the adapter dependency graph. Jackson core, databind and YAML are 2.21.8, Jackson annotations is 2.21 and SnakeYAML is 2.7. The OSV batch query for those five external coordinates returned zero known findings. The core remains dependency-free at runtime.
+- `git diff --cached --check` and `git diff --cached | gitleaks stdin --redact --no-banner` passed for the implementation. Hosted CI and maintainer acceptance remain pending.
+
+The next conversion increment covers the remaining compatibility matrix, parameter mappings, diagnostics and export under separate approval. Live execution is outside this feature.
