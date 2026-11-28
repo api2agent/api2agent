@@ -1,0 +1,284 @@
+package io.api2agent.rest;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import io.api2agent.core.OperationCatalog.SecurityScheme;
+import io.api2agent.openapi.CatalogArtifact;
+import java.io.IOException;
+import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ThreadPoolExecutor;
+import javax.net.ssl.SSLContext;
+
+public final class RestExecutor {
+    public enum Code {
+        INVALID_ARGUMENTS, AUTHENTICATION_REQUIRED, ACCESS_DENIED, OPERATION_NOT_FOUND, UNSUPPORTED_OPERATION,
+        UPSTREAM_UNAVAILABLE, UPSTREAM_TIMEOUT, UPSTREAM_AUTH_FAILED, RATE_LIMIT_EXCEEDED, OUTCOME_UNKNOWN,
+        RESPONSE_SCHEMA_MISMATCH, RESPONSE_TOO_LARGE
+    }
+
+    public enum LimitCategory { CONCURRENCY, PRINCIPAL_RATE }
+
+    public record Result(Code code, Integer upstreamStatus, JsonNode body, LimitCategory limit) {
+        static Result failure(Code code, Integer status) {
+            return new Result(code, status, null, null);
+        }
+    }
+
+    public record Limits(Duration connectTimeout, Duration totalTimeout, int requestBytes, int responseBytes,
+                         int concurrency, int requestsPerMinute) {
+        public Limits {
+            if (!validTimeout(connectTimeout) || !validTimeout(totalTimeout)
+                    || requestBytes < 1 || requestBytes > 1_048_576 || responseBytes < 1 || responseBytes > 1_048_576
+                    || concurrency < 1 || concurrency > 1024 || requestsPerMinute < 1) {
+                throw new IllegalArgumentException("Invalid execution limits.");
+            }
+        }
+
+        private static boolean validTimeout(Duration value) {
+            return value != null && value.compareTo(Duration.ofMillis(1)) >= 0
+                    && value.compareTo(Duration.ofMinutes(5)) <= 0;
+        }
+
+        public static Limits defaults() {
+            return new Limits(Duration.ofSeconds(5), Duration.ofSeconds(30), 65_536, 1_048_576, 20, 60);
+        }
+    }
+
+    public record Binding(boolean enabled, boolean reviewedRead, Set<String> visibleTo, Set<String> identityGrantedTo,
+                          String identity, Map<String, String> references, Set<String> outputPointers,
+                          boolean fixtureHttp) {
+        public Binding {
+            visibleTo = Set.copyOf(visibleTo);
+            identityGrantedTo = Set.copyOf(identityGrantedTo);
+            references = Map.copyOf(references);
+            outputPointers = Set.copyOf(outputPointers);
+            if (identity == null || identity.isBlank() || !visibleTo.containsAll(identityGrantedTo)
+                    || visibleTo.stream().anyMatch(principal -> !authenticated(principal))
+                    || references.values().stream().anyMatch(String::isBlank)) {
+                throw new IllegalArgumentException("Invalid operation binding.");
+            }
+        }
+
+        @Override
+        public String toString() {
+            return "Reviewed operation binding";
+        }
+    }
+
+    public record Event(UUID correlationId, String operation, Code outcome, Integer upstreamStatus, long elapsedNanos) {}
+
+    @FunctionalInterface
+    public interface Audit {
+        void record(Event event);
+    }
+
+    @FunctionalInterface
+    public interface ScopePolicy {
+        boolean permits(String verifiedPrincipal, String operation, String identity, JsonNode validatedArguments,
+                        String requestPath);
+    }
+
+    @FunctionalInterface
+    public interface CredentialProvider {
+        String resolve(CredentialRequest credential) throws IOException;
+    }
+
+    public record CredentialRequest(String identity, URI destination, String schemeId, SecurityScheme scheme,
+                                    String reference, List<String> scopes, Duration remaining) {
+        public CredentialRequest {
+            scopes = List.copyOf(scopes);
+        }
+
+        @Override
+        public String toString() {
+            return "Reviewed credential request";
+        }
+    }
+
+    private final Map<String, ReviewedOperation.Prepared> operations;
+    private final Limits limits;
+    private final ScopePolicy scopes;
+    private final CredentialProvider credentials;
+    private final SSLContext tls;
+    private final Audit audit;
+    private final ThreadPoolExecutor auditDelivery = new ThreadPoolExecutor(0, 1, 10, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(128), Thread.ofVirtual().factory(), new ThreadPoolExecutor.DiscardPolicy());
+    private final Admission admission;
+
+    public RestExecutor(CatalogArtifact artifact, String reviewedDigest, Map<String, Binding> bindings, Limits limits,
+                        ScopePolicy scopes, CredentialProvider credentials, SSLContext tls, Audit audit) throws IOException {
+        operations = ReviewedOperation.load(artifact, reviewedDigest, Map.copyOf(bindings));
+        this.limits = Objects.requireNonNull(limits);
+        this.scopes = Objects.requireNonNull(scopes);
+        this.credentials = Objects.requireNonNull(credentials);
+        this.tls = Objects.requireNonNull(tls);
+        this.audit = Objects.requireNonNull(audit);
+        admission = new Admission(limits);
+    }
+
+    public Result execute(String verifiedPrincipal, String operationId, JsonNode arguments) {
+        long start = System.nanoTime();
+        var operation = visibleOperation(verifiedPrincipal, operationId);
+        Result result;
+        try (var deadline = new Deadline(limits.totalTimeout())) {
+            if (!authenticated(verifiedPrincipal)) {
+                result = Result.failure(Code.AUTHENTICATION_REQUIRED, null);
+            } else {
+                result = admitted(verifiedPrincipal, operation, arguments, deadline);
+            }
+        }
+        var event = new Event(UUID.randomUUID(), operation == null ? null : operation.operation().operationId(),
+                result.code(), result.upstreamStatus(), System.nanoTime() - start);
+        auditDelivery.execute(() -> {
+            try {
+                audit.record(event);
+            } catch (RuntimeException ignored) {
+            }
+        });
+        return result;
+    }
+
+    public JsonNode outputSchema(String verifiedPrincipal, String operationId, int status) {
+        var operation = visibleOperation(verifiedPrincipal, operationId);
+        if (operation == null || !operation.binding().enabled() || !operation.binding().reviewedRead()
+                || !operation.binding().identityGrantedTo().contains(verifiedPrincipal)
+                || !DirectTransport.isRead(operation.operation().method())) {
+            return null;
+        }
+        var reply = operation.replies().get(status);
+        return reply == null || reply.output() == null ? null : reply.output().schema();
+    }
+
+    private ReviewedOperation.Prepared visibleOperation(String principal, String operationId) {
+        if (!authenticated(principal) || operationId == null || operationId.length() > 256) {
+            return null;
+        }
+        var operation = operations.get(operationId);
+        return operation != null && operation.binding().visibleTo().contains(principal) ? operation : null;
+    }
+
+    private static boolean authenticated(String principal) {
+        return principal != null && principal.length() <= 256 && !principal.isBlank();
+    }
+
+    private Result admitted(String principal, ReviewedOperation.Prepared operation, JsonNode arguments, Deadline deadline) {
+        var limit = admission.acquire(principal);
+        if (limit != null) {
+            return new Result(Code.RATE_LIMIT_EXCEEDED, null, null, limit);
+        }
+        var work = new CompletableFuture<Result>();
+        Thread worker;
+        try {
+            worker = Thread.startVirtualThread(() -> {
+                Result result;
+                try {
+                    result = run(principal, operation, arguments, deadline);
+                } catch (RuntimeException failure) {
+                    result = Result.failure(Code.UPSTREAM_UNAVAILABLE, null);
+                } finally {
+                    admission.release();
+                }
+                work.complete(result);
+            });
+        } catch (RuntimeException failure) {
+            admission.release();
+            throw failure;
+        }
+        try {
+            return work.get(deadline.remaining(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException timeout) {
+            worker.interrupt();
+            return Result.failure(Code.UPSTREAM_TIMEOUT, null);
+        } catch (InterruptedException interrupted) {
+            worker.interrupt();
+            Thread.currentThread().interrupt();
+            return Result.failure(Code.UPSTREAM_TIMEOUT, null);
+        } catch (ExecutionException failure) {
+            return Result.failure(Code.UPSTREAM_UNAVAILABLE, null);
+        }
+    }
+
+    private Result run(String principal, ReviewedOperation.Prepared prepared, JsonNode arguments, Deadline deadline) {
+        if (prepared == null) {
+            return Result.failure(Code.OPERATION_NOT_FOUND, null);
+        }
+        var operation = prepared.operation();
+        var binding = prepared.binding();
+        if (!binding.enabled() || !binding.reviewedRead() || !DirectTransport.isRead(operation.method())
+                || !binding.identityGrantedTo().contains(principal)) {
+            return Result.failure(Code.ACCESS_DENIED, null);
+        }
+        try {
+            deadline.millis();
+            var snapshot = checkedArguments(arguments);
+            var request = Arguments.serialize(prepared, snapshot, limits.requestBytes());
+            if (!scopes.permits(principal, operation.operationId(), binding.identity(), snapshot, request.path())) {
+                return Result.failure(Code.ACCESS_DENIED, null);
+            }
+            var socket = DirectTransport.connect(request, binding.fixtureHttp(), tls, deadline,
+                    Math.toIntExact(limits.connectTimeout().toMillis()));
+            var authorized = Credentials.apply(request, prepared, credentials, deadline);
+            return DirectTransport.exchange(socket, authorized, deadline,
+                    response -> Responses.handle(response, prepared, limits.responseBytes()));
+        } catch (Failure failure) {
+            return Result.failure(failure.code(), null);
+        } catch (SocketTimeoutException timeout) {
+            return Result.failure(Code.UPSTREAM_TIMEOUT, null);
+        } catch (IOException failure) {
+            return Result.failure(Code.UPSTREAM_UNAVAILABLE, null);
+        }
+    }
+
+    private JsonNode checkedArguments(JsonNode arguments) throws Failure {
+        try {
+            return ReviewedOperation.JSON.readTree(ReviewedOperation.boundedJson(arguments, limits.requestBytes()));
+        } catch (IOException malformed) {
+        }
+        throw new Failure(Code.INVALID_ARGUMENTS);
+    }
+
+    private static final class Admission {
+        private final Semaphore slots;
+        private final int requestsPerMinute;
+        private final Map<String, Integer> counts = new java.util.HashMap<>();
+        private long windowStart = System.nanoTime();
+
+        Admission(Limits limits) {
+            slots = new Semaphore(limits.concurrency());
+            requestsPerMinute = limits.requestsPerMinute();
+        }
+
+        synchronized LimitCategory acquire(String principal) {
+            long now = System.nanoTime();
+            if (now - windowStart >= TimeUnit.MINUTES.toNanos(1)) {
+                windowStart = now;
+                counts.clear();
+            }
+            int count = counts.getOrDefault(principal, 0);
+            if (count >= requestsPerMinute || count == 0 && counts.size() >= 4096) {
+                return LimitCategory.PRINCIPAL_RATE;
+            }
+            if (!slots.tryAcquire()) {
+                return LimitCategory.CONCURRENCY;
+            }
+            counts.put(principal, count + 1);
+            return null;
+        }
+
+        void release() {
+            slots.release();
+        }
+    }
+}

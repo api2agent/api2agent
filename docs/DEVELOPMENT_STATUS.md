@@ -1,12 +1,12 @@
 # Development status
 
-As of 28 November 2026, the foundation and local OpenAPI conversion have implementation evidence. SPEC-003 has an execution contract. Subsequent specifications await individual approval.
+As of 28 November 2026, the foundation, local OpenAPI conversion and isolated REST executor have implementation evidence. Subsequent specifications await individual approval.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
 | SPEC-001 Foundation | In Progress | Local build, boundary checks, compatibility tests and HTTP fixture verified. Hosted CI and maintainer acceptance pending. |
 | SPEC-002 Conversion | Verified locally | Local compatibility, diagnostics and export verified. Hosted CI and maintainer acceptance pending. |
-| SPEC-003 Execution | In progress | [Execution contract and expected decisions](specs/003-rest-execution/execution-contract.md). Executor and acceptance tests pending. |
+| SPEC-003 Execution | Verified locally | [Execution contract](specs/003-rest-execution/execution-contract.md) and [acceptance evidence](specs/003-rest-execution/tasks.md). Maintainer acceptance and hosted CI pending. |
 | SPEC-004 Security | Proposed | Specification only |
 | SPEC-005 MCP | Proposed | Specification only |
 | SPEC-006 A2A | Proposed | Specification only |
@@ -59,3 +59,14 @@ The [compatibility matrix](OPENAPI_COMPATIBILITY.md) defines the supported subse
 The contract branch `feature/003-execution-security-contract` starts at `65bf37c`. Its [decision table](specs/003-rest-execution/execution-contract.md#decision-table) defines expected secret lookups, HTTP request counts and results for AC1 through AC4. The client API review identified a direct-connection design. Peer binding and credential ordering still require integration tests.
 
 The baseline command `.\mvnw.cmd -o -B -ntp clean verify` passed all 25 existing tests locally with zero failures, errors or skips. This increment changes documentation only. The next executor work item starts with failing fixture tests for the approved read and the zero-request denials. Concrete security providers remain in SPEC-004.
+
+## Isolated REST executor on 28 November 2026
+
+The executor branch `feature/003-rest-execution` starts at `69635fb`. The new module consumes the reviewed version 2 artifact and executes a bounded read against loopback HTTP or HTTPS. The acceptance cases observe requests and credential access independently. The OpenAPI exporter retains decimal precision when removing schema defaults.
+
+- `.\mvnw.cmd -o -B -ntp -pl api2agent-rest -am test` initially failed at test compilation because the executor was absent. The first authorized read and zero-request denial test passed after implementation.
+- `.\mvnw.cmd -o -B -ntp "-Dmaven.compiler.showDeprecation=true" clean verify` passed 20 conversion, 12 execution and five foundation tests with zero failures, errors or skips. The execution suite covers the [decision table](specs/003-rest-execution/execution-contract.md#decision-table), both schema dialects and cancellation while a credential callback is active.
+- `.\mvnw.cmd -o -B -ntp -pl api2agent-rest -am org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree -Dscope=runtime` resolved the runtime graph. An OSV batch query reported zero known findings across 13 external Maven coordinates. `jdeps --print-module-deps api2agent-core/target/api2agent-core-0.1.0-SNAPSHOT.jar` reported only `java.base`.
+- Local staged checks use `git diff --cached --check` and `git diff --cached | gitleaks stdin --redact --no-banner`. Maintainer acceptance and hosted CI remain pending.
+
+SPEC-004 owns the concrete authentication and credential providers, external destination enforcement and production audit integration. The isolated executor only connects to loopback and delivers sanitized audit events through a bounded queue.

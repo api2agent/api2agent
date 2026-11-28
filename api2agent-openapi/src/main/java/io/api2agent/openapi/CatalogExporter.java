@@ -1,6 +1,7 @@
 package io.api2agent.openapi;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -13,7 +14,8 @@ import java.util.TreeMap;
 import static io.api2agent.openapi.OpenApiFields.*;
 
 final class CatalogExporter {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
 
     JsonNode export(CatalogReview review, JsonNode configuration) throws InvalidOpenApiException, JsonProcessingException {
         fields(configuration, "version", "metadataReviewed", "allowPartial", "operations");
