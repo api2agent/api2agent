@@ -1,0 +1,35 @@
+# SPEC-007 — Studio wizard and verification
+
+Status: Proposed
+Approval: Pending
+Dependencies: SPEC-002 through SPEC-006
+
+## Scope and value
+Local embedded visual setup, operation inspection, mock/live testing; no multi-tenant console.
+
+## Requirements
+
+| ID | Requirement |
+| --- | --- |
+| SPEC-007/R1 | Implement import, connection, agent mode/protocol, permissions and verification steps; infer fields where possible. |
+| SPEC-007/R2 | Show endpoints, mapping, generated card/tools, typed argument form, sanitized results and trace. |
+| SPEC-007/R3 | Execute real mock fixture and explicitly authorized live reads using protocol clients; per-operation verification report. |
+| SPEC-007/R4 | Protect temporary secrets, admin endpoints and browser data; production Studio disabled by default. |
+
+## Acceptance criteria
+
+| ID | Requirement | Given / When / Then |
+| --- | --- | --- |
+| SPEC-007/AC1 | SPEC-007/R1 | Given supported spec, when wizard completed, then configuration produced with only missing fields requested and unapproved operations blocked. |
+| SPEC-007/AC2 | SPEC-007/R2 | Given selected operation, when inspecting protocols, then displayed schemas and request mapping match actual runtime. |
+| SPEC-007/AC3 | SPEC-007/R3 | Given demo fixture or explicitly selected sandbox, when verified, then actual independent round trip is recorded with MOCK/LIVE status and untested operations distinguished. |
+| SPEC-007/AC4 | SPEC-007/R4 | Given temporary secret and runtime profile, when browser storage/export/admin endpoints inspected, then secret absent and production admin inaccessible. |
+
+## Contracts and constraints
+Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
+
+## Open decisions and validation
+Build accessible UI with React/TypeScript, no fake live result; test backend and browser integration.
+
+## Evidence
+Pending; no implementation or tests executed.

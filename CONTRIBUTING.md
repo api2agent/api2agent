@@ -1,0 +1,3 @@
+# Contributing
+
+The project is initially private. External contribution processes are proposed for the public launch. Read AGENTS.md, the SDD process, the relevant feature spec and ADRs before opening a change. Use English, feature branches, Conventional Commits, small reviewable diffs, tests first, and evidence-backed status updates. Do not add code comments; express intent in names, tests, specs and ADRs. Preserve required license notices and upstream attribution. Do not introduce customer credentials or production specs in examples. Report security issues privately. Do not publish or merge without maintainer approval.

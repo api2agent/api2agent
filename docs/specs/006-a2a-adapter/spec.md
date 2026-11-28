@@ -1,0 +1,33 @@
+# SPEC-006 — A2A discovery and structured invocation
+
+Status: Proposed
+Approval: Pending
+Dependencies: SPEC-002; SPEC-003; SPEC-004
+
+## Scope and value
+A2A-compatible deterministic service, not autonomous agent. No unsupported plain-text interpretation.
+
+## Requirements
+
+| ID | Requirement |
+| --- | --- |
+| SPEC-006/R1 | Generate valid Agent Card with supported binding, modes, security and capabilities. |
+| SPEC-006/R2 | Specify versioned open structured extension and operation catalog; reject incompatible input honestly. |
+| SPEC-006/R3 | Execute supported messages through shared core and map immediate result/task semantics correctly; bounded state only if needed. |
+
+## Acceptance criteria
+
+| ID | Requirement | Given / When / Then |
+| --- | --- | --- |
+| SPEC-006/AC1 | SPEC-006/R1 | Given the runtime, when independent client discovers its Agent Card, then card validates against pinned spec and advertises only implemented features. |
+| SPEC-006/AC2 | SPEC-006/R2 | Given extension-aware client with valid structured payload, when called, then the original fixture returns expected filtered result; unsupported text is rejected clearly. |
+| SPEC-006/AC3 | SPEC-006/R3 | Given denied/invalid request, when sent via A2A, then protocol-defined failure occurs and zero unauthorized HTTP requests are made. |
+
+## Contracts and constraints
+Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
+
+## Open decisions and validation
+Confirm extension URI and supported SDK binding; run relevant TCK/ITK, document actual scope and generic-client limitation.
+
+## Evidence
+Pending; no implementation or tests executed.

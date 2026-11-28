@@ -1,0 +1,40 @@
+# Initial acceptance traceability
+
+Test names are proposed identifiers, not implemented tests. Each must link to actual executable test and command/result before acceptance.
+
+| Requirement | Acceptance | Proposed test ID | Status |
+| --- | --- | --- | --- |
+| SPEC-001/R1 | SPEC-001/AC1 | 001-ac1 | Not Started |
+| SPEC-001/R2 | SPEC-001/AC2 | 001-ac2 | Not Started |
+| SPEC-001/R3 | SPEC-001/AC3 | 001-ac3 | Not Started |
+| SPEC-001/R4 | SPEC-001/AC4 | 001-ac4 | Not Started |
+| SPEC-002/R1 | SPEC-002/AC1 | 002-ac1 | Not Started |
+| SPEC-002/R2 | SPEC-002/AC2 | 002-ac2 | Not Started |
+| SPEC-002/R3 | SPEC-002/AC3 | 002-ac3 | Not Started |
+| SPEC-002/R4 | SPEC-002/AC4 | 002-ac4 | Not Started |
+| SPEC-003/R1 | SPEC-003/AC1 | 003-ac1 | Not Started |
+| SPEC-003/R2 | SPEC-003/AC2 | 003-ac2 | Not Started |
+| SPEC-003/R3 | SPEC-003/AC3 | 003-ac3 | Not Started |
+| SPEC-003/R4 | SPEC-003/AC4 | 003-ac4 | Not Started |
+| SPEC-004/R1 | SPEC-004/AC1 | 004-ac1 | Not Started |
+| SPEC-004/R2 | SPEC-004/AC2 | 004-ac2 | Not Started |
+| SPEC-004/R3 | SPEC-004/AC3 | 004-ac3 | Not Started |
+| SPEC-004/R4 | SPEC-004/AC4 | 004-ac4 | Not Started |
+| SPEC-005/R1 | SPEC-005/AC1 | 005-ac1 | Not Started |
+| SPEC-005/R2 | SPEC-005/AC2 | 005-ac2 | Not Started |
+| SPEC-005/R3 | SPEC-005/AC3 | 005-ac3 | Not Started |
+| SPEC-006/R1 | SPEC-006/AC1 | 006-ac1 | Not Started |
+| SPEC-006/R2 | SPEC-006/AC2 | 006-ac2 | Not Started |
+| SPEC-006/R3 | SPEC-006/AC3 | 006-ac3 | Not Started |
+| SPEC-007/R1 | SPEC-007/AC1 | 007-ac1 | Not Started |
+| SPEC-007/R2 | SPEC-007/AC2 | 007-ac2 | Not Started |
+| SPEC-007/R3 | SPEC-007/AC3 | 007-ac3 | Not Started |
+| SPEC-007/R4 | SPEC-007/AC4 | 007-ac4 | Not Started |
+| SPEC-008/R1 | SPEC-008/AC1 | 008-ac1 | Not Started |
+| SPEC-008/R2 | SPEC-008/AC2 | 008-ac2 | Not Started |
+| SPEC-008/R3 | SPEC-008/AC3 | 008-ac3 | Not Started |
+| SPEC-008/R4 | SPEC-008/AC4 | 008-ac4 | Not Started |
+| SPEC-009/R1 | SPEC-009/AC1 | 009-ac1 | Not Started |
+| SPEC-009/R2 | SPEC-009/AC2 | 009-ac2 | Not Started |
+| SPEC-009/R3 | SPEC-009/AC3 | 009-ac3 | Not Started |
+| SPEC-009/R4 | SPEC-009/AC4 | 009-ac4 | Not Started |
