@@ -1,7 +1,7 @@
 # SPEC-003 — Deterministic REST executor
 
-Status: Proposed
-Approval: Pending
+Status: In progress
+Approval: Execution and security contract only
 Dependencies: SPEC-002; security interfaces coordinated with SPEC-004
 
 ## Scope and value
@@ -29,7 +29,7 @@ Validate, authorize and execute reviewed read operations. No production writes o
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
 
 ## Open decisions and validation
-Start with read-only public fixture; integrate real policy and credentials before external deployment.
+The [execution contract](execution-contract.md) defines the executor and security boundaries. Prove connection enforcement against isolated endpoints before enabling any external destination.
 
 ## Evidence
-Pending; no implementation or tests executed.
+The [decision table](execution-contract.md#decision-table) specifies observable results and call counts for AC1 through AC4. Executable acceptance evidence is pending.

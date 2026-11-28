@@ -12,10 +12,10 @@ The foundation links to executable checks and their results. Later test IDs are 
 | SPEC-002/R2 | SPEC-002/AC2 | [CatalogConversionTest](../api2agent-openapi/src/test/java/io/api2agent/openapi/CatalogConversionTest.java) | Verified locally |
 | SPEC-002/R3 | SPEC-002/AC3 | [CatalogConversionTest](../api2agent-openapi/src/test/java/io/api2agent/openapi/CatalogConversionTest.java) | Verified locally |
 | SPEC-002/R4 | SPEC-002/AC4 | [CatalogConversionTest](../api2agent-openapi/src/test/java/io/api2agent/openapi/CatalogConversionTest.java) | Verified locally |
-| SPEC-003/R1 | SPEC-003/AC1 | 003-ac1 | Not Started |
-| SPEC-003/R2 | SPEC-003/AC2 | 003-ac2 | Not Started |
-| SPEC-003/R3 | SPEC-003/AC3 | 003-ac3 | Not Started |
-| SPEC-003/R4 | SPEC-003/AC4 | 003-ac4 | Not Started |
+| SPEC-003/R1 | SPEC-003/AC1 | [003-ac1 expected observations](specs/003-rest-execution/execution-contract.md#decision-table) | Design defined, executable test pending |
+| SPEC-003/R2 | SPEC-003/AC2 | [003-ac2 expected observations](specs/003-rest-execution/execution-contract.md#decision-table) | Design defined, executable test pending |
+| SPEC-003/R3 | SPEC-003/AC3 | [003-ac3 expected observations](specs/003-rest-execution/execution-contract.md#decision-table) | Design defined, executable test pending |
+| SPEC-003/R4 | SPEC-003/AC4 | [003-ac4 expected observations](specs/003-rest-execution/execution-contract.md#decision-table) | Design defined, executable test pending |
 | SPEC-004/R1 | SPEC-004/AC1 | 004-ac1 | Not Started |
 | SPEC-004/R2 | SPEC-004/AC2 | 004-ac2 | Not Started |
 | SPEC-004/R3 | SPEC-004/AC3 | 004-ac3 | Not Started |
