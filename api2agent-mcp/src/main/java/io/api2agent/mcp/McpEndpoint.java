@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.api2agent.security.SecuredInvocation;
+import io.api2agent.transport.BoundedUpload;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
@@ -166,7 +167,7 @@ public final class McpEndpoint extends HttpServlet {
             } else if (request.getContentLengthLong() > configuration.maxMessageBytes()) {
                 response.setStatus(413);
             } else {
-                var body = new McpUpload(request, configuration.maxMessageBytes(), configuration.uploadTimeout(),
+                var body = new BoundedUpload(request, configuration.maxMessageBytes(), configuration.uploadTimeout(),
                         bytes -> dispatch(request, response, authorization, caller, bytes), admission::release);
                 body.start(response);
                 async = true;

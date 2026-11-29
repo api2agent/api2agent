@@ -6,6 +6,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public final class SecuredInvocation {
     private final JwtCallerAuthentication authentication;
@@ -17,8 +18,13 @@ public final class SecuredInvocation {
     }
 
     public RestExecutor.Result execute(List<String> authorizationHeaders, String operationId, JsonNode arguments) {
+        return execute(authorizationHeaders, operationId, arguments, result -> true);
+    }
+
+    public RestExecutor.Result execute(List<String> authorizationHeaders, String operationId, JsonNode arguments,
+                                       Predicate<RestExecutor.Result> acceptedResponse) {
         var principal = authentication.authenticate(authorizationHeaders);
-        return executor.execute(principal == null ? null : principal.subject(), operationId, arguments);
+        return executor.execute(principal == null ? null : principal.subject(), operationId, arguments, acceptedResponse);
     }
 
     public JsonNode outputSchema(List<String> authorizationHeaders, String operationId, int status) {
@@ -56,6 +62,10 @@ public final class SecuredInvocation {
 
         public boolean current() {
             return principal.expiresAt().isAfter(authentication.now());
+        }
+
+        public RestExecutor.Result reject(String visibleId, RestExecutor.Code code, long started) {
+            return executor.reject(principal.subject(), visibleId, code, started);
         }
     }
 }

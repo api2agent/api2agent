@@ -9,6 +9,11 @@
     <dependencies>
         <dependency>
             <groupId>io.api2agent</groupId>
+            <artifactId>api2agent-transport</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.api2agent</groupId>
             <artifactId>api2agent-security</artifactId>
             <version>${project.version}</version>
         </dependency>
