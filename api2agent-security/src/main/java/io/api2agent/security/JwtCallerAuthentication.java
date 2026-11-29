@@ -40,12 +40,16 @@ public final class JwtCallerAuthentication {
 
     private final NimbusJwtDecoder decoder;
     private final Clock clock;
+    private final URI issuer;
+    private final String audience;
 
     public JwtCallerAuthentication(URI issuer, String audience, RSAPublicKey trustedKey, Clock clock) {
         if (!validIssuer(issuer) || !validSubject(audience) || trustedKey == null || trustedKey.getModulus().bitLength() < 2048) {
             throw new IllegalArgumentException("Invalid inbound identity configuration.");
         }
         this.clock = Objects.requireNonNull(clock);
+        this.issuer = issuer;
+        this.audience = audience;
         decoder = NimbusJwtDecoder.withPublicKey(trustedKey).signatureAlgorithm(SignatureAlgorithm.RS256).validateType(false).build();
         var claimTypes = MappedJwtClaimSetConverter.withDefaults(Map.of(
                 JwtClaimNames.ISS, value -> value, JwtClaimNames.SUB, value -> value, JwtClaimNames.AUD, value -> value));
@@ -82,7 +86,7 @@ public final class JwtCallerAuthentication {
                 return null;
             }
             var jwt = decoder.decode(token);
-            return new VerifiedPrincipal(jwt.getSubject(), jwt.getExpiresAt());
+            return new VerifiedPrincipal(jwt.getSubject(), jwt.getExpiresAt(), scopes(jwt.getClaims().get("scope")));
         } catch (IOException | IllegalArgumentException | JwtException invalid) {
             return null;
         } finally {
@@ -90,8 +94,22 @@ public final class JwtCallerAuthentication {
         }
     }
 
+    private static Set<String> scopes(Object claim) {
+        if (!(claim instanceof String value) || value.isEmpty()) {
+            return Set.of();
+        }
+        var tokens = List.of(value.split(" ", -1));
+        return tokens.stream().allMatch(token -> !token.isEmpty() && token.chars()
+                .allMatch(character -> character >= '!' && character <= '~' && character != '"' && character != '\\'))
+                ? Set.copyOf(tokens) : Set.of();
+    }
+
     Instant now() {
         return clock.instant();
+    }
+
+    boolean matches(URI expectedIssuer, URI expectedAudience) {
+        return issuer.toString().equals(expectedIssuer.toString()) && audience.equals(expectedAudience.toString());
     }
 
     static boolean validSubject(String value) {
@@ -165,7 +183,7 @@ public final class JwtCallerAuthentication {
                 || "JWT".equals(header) && "Bearer".equals(claim);
     }
 
-    record VerifiedPrincipal(String subject, Instant expiresAt) {
+    record VerifiedPrincipal(String subject, Instant expiresAt, Set<String> scopes) {
         @Override
         public String toString() {
             return "Verified caller";

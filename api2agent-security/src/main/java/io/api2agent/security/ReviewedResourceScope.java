@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.rest.RestExecutor;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -44,11 +45,17 @@ public final class ReviewedResourceScope implements RestExecutor.ScopePolicy {
     private record Resource(String principal, String operation, String identity, String path) {}
 
     private final Map<Resource, Set<JsonNode>> profilesByResource;
+    private final Map<Entitlement, Set<Resource>> resourcesByEntitlement;
+
+    private record Entitlement(String principal, String operation, String identity) {}
 
     public ReviewedResourceScope(Set<Grant> grants) {
         profilesByResource = Set.copyOf(grants).stream().collect(Collectors.groupingBy(
                 grant -> new Resource(grant.principal(), grant.operation(), grant.identity(), grant.concretePath()),
                 Collectors.mapping(grant -> grant.nonPathArguments, Collectors.toUnmodifiableSet())));
+        resourcesByEntitlement = profilesByResource.keySet().stream().collect(Collectors.groupingBy(
+                resource -> new Entitlement(resource.principal(), resource.operation(), resource.identity()),
+                Collectors.toUnmodifiableSet()));
     }
 
     @Override
@@ -57,6 +64,13 @@ public final class ReviewedResourceScope implements RestExecutor.ScopePolicy {
         var profiles = profilesByResource.get(new Resource(verifiedPrincipal, operation, identity, requestPath));
         return profiles != null && validatedArguments != null && validatedArguments.isObject()
                 && !validatedArguments.has("body") && profiles.contains(profile(validatedArguments.path("parameters")));
+    }
+
+    @Override
+    public boolean hasGrant(String principal, String operation, String identity, BiPredicate<String, JsonNode> applicable) {
+        return resourcesByEntitlement.getOrDefault(new Entitlement(principal, operation, identity), Set.of()).stream()
+                .anyMatch(resource -> profilesByResource.get(resource).stream()
+                        .anyMatch(profile -> applicable.test(resource.path(), profile.deepCopy())));
     }
 
     private static ObjectNode profile(JsonNode parameters) {
