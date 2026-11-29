@@ -20,9 +20,9 @@ The foundation links to executable checks and their results. Later test IDs are 
 | SPEC-004/R2 | SPEC-004/AC2 | [Secret and outbound credential evidence](specs/004-security/tasks.md) | Verified locally |
 | SPEC-004/R3 | SPEC-004/AC3 | [Token lifetime, isolation and HTTPS evidence](specs/004-security/tasks.md) | Verified locally |
 | SPEC-004/R4 | SPEC-004/AC4 | [Address, input, secret path and browser checks](specs/004-security/tasks.md) | Verified at the transport and administration guard boundaries |
-| SPEC-005/R1 | SPEC-005/AC1 | 005-ac1 | Not Started |
-| SPEC-005/R2 | SPEC-005/AC2 | 005-ac2 | Not Started |
-| SPEC-005/R3 | SPEC-005/AC3 | 005-ac3 | Not Started |
+| SPEC-005/R1 | SPEC-005/AC1 | [Authorized catalog reference](specs/005-mcp-adapter/reference-2025-11-25.json) | Design defined, adapter test pending |
+| SPEC-005/R2 | SPEC-005/AC2 | [Client round-trip contract](specs/005-mcp-adapter/protocol-contract.md) | Design defined, interoperability test pending |
+| SPEC-005/R3 | SPEC-005/AC3 | [Failure and call-count expectations](specs/005-mcp-adapter/protocol-contract.md#observable-outcomes) | Design defined, adapter test pending |
 | SPEC-006/R1 | SPEC-006/AC1 | 006-ac1 | Not Started |
 | SPEC-006/R2 | SPEC-006/AC2 | 006-ac2 | Not Started |
 | SPEC-006/R3 | SPEC-006/AC3 | 006-ac3 | Not Started |

@@ -1,7 +1,7 @@
 # SPEC-005 — MCP tools and independent interoperability
 
-Status: Proposed
-Approval: Pending
+Status: In progress
+Approval: MCP protocol contract and reference cases
 Dependencies: SPEC-002; SPEC-003; SPEC-004
 
 ## Scope and value
@@ -27,7 +27,7 @@ Expose typed tools via pinned MCP transport; no parallel execution engine.
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
 
 ## Open decisions and validation
-Pin transport/version; validate MCP Inspector and independent client; include OAuth protected-resource metadata where required.
+The [protocol contract](protocol-contract.md) defines stateless Streamable HTTP, protected-resource metadata, authorized tool discovery, invocation and failure mapping for revision 2025-11-25.
 
 ## Evidence
-Pending; no implementation or tests executed.
+The [versioned exchanges](reference-2025-11-25.json) have been checked against the pinned MCP definitions. AC1–AC3 require a running adapter and independent client evidence.
