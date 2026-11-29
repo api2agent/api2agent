@@ -1,4 +1,4 @@
-package io.api2agent.mcp;
+package io.api2agent.transport;
 
 import jakarta.servlet.AsyncContext;
 import jakarta.servlet.AsyncEvent;
@@ -12,9 +12,9 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-final class McpUpload implements ReadListener, AsyncListener {
+public final class BoundedUpload implements ReadListener, AsyncListener {
     @FunctionalInterface
-    interface Dispatch {
+    public interface Dispatch {
         void accept(byte[] bytes) throws IOException;
     }
 
@@ -30,7 +30,7 @@ final class McpUpload implements ReadListener, AsyncListener {
     private ServletInputStream input;
     private AsyncContext async;
 
-    McpUpload(HttpServletRequest request, int maximum, Duration timeout, Dispatch dispatch, Runnable release) {
+    public BoundedUpload(HttpServletRequest request, int maximum, Duration timeout, Dispatch dispatch, Runnable release) {
         this.request = request;
         this.maximum = maximum;
         this.timeout = timeout;
@@ -38,7 +38,7 @@ final class McpUpload implements ReadListener, AsyncListener {
         this.release = release;
     }
 
-    void start(HttpServletResponse response) throws IOException {
+    public void start(HttpServletResponse response) throws IOException {
         input = request.getInputStream();
         async = request.startAsync(request, response);
         try {

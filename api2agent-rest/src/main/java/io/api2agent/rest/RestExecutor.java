@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 import javax.net.ssl.SSLContext;
 
 public final class RestExecutor {
@@ -159,6 +160,12 @@ public final class RestExecutor {
     }
 
     public Result execute(String verifiedPrincipal, String operationId, JsonNode arguments) {
+        return execute(verifiedPrincipal, operationId, arguments, result -> true);
+    }
+
+    public Result execute(String verifiedPrincipal, String operationId, JsonNode arguments,
+                          Predicate<Result> acceptedResponse) {
+        Objects.requireNonNull(acceptedResponse);
         long start = System.nanoTime();
         var operation = visibleOperation(verifiedPrincipal, operationId);
         Result result;
@@ -166,9 +173,23 @@ public final class RestExecutor {
             if (!authenticated(verifiedPrincipal)) {
                 result = Result.failure(Code.AUTHENTICATION_REQUIRED, null);
             } else {
-                result = admitted(verifiedPrincipal, operation, arguments, deadline);
+                result = admitted(verifiedPrincipal, operation, arguments, deadline, acceptedResponse);
             }
         }
+        record(verifiedPrincipal, operation, result, start);
+        return result;
+    }
+
+    public Result reject(String verifiedPrincipal, String visibleId, Code code, long start) {
+        if (code != Code.ACCESS_DENIED && code != Code.INVALID_ARGUMENTS) {
+            throw new IllegalArgumentException("Unsupported preflight rejection.");
+        }
+        var result = Result.failure(code, null);
+        record(verifiedPrincipal, visibleOperation(verifiedPrincipal, visibleId), result, start);
+        return result;
+    }
+
+    private void record(String verifiedPrincipal, ReviewedOperation.Prepared operation, Result result, long start) {
         var event = new Event(UUID.randomUUID(), Instant.now(), auditActor(verifiedPrincipal),
                 operation == null ? null : operation.operation().operationId(), result.code(), result.upstreamStatus(),
                 System.nanoTime() - start);
@@ -178,7 +199,6 @@ public final class RestExecutor {
             } catch (RuntimeException ignored) {
             }
         });
-        return result;
     }
 
     public JsonNode outputSchema(String verifiedPrincipal, String operationId, int status) {
@@ -252,7 +272,8 @@ public final class RestExecutor {
         }
     }
 
-    private Result admitted(String principal, ReviewedOperation.Prepared operation, JsonNode arguments, Deadline deadline) {
+    private Result admitted(String principal, ReviewedOperation.Prepared operation, JsonNode arguments, Deadline deadline,
+                            Predicate<Result> acceptedResponse) {
         var limit = admission.acquire(principal);
         if (limit != null) {
             return new Result(Code.RATE_LIMIT_EXCEEDED, null, null, limit);
@@ -264,6 +285,9 @@ public final class RestExecutor {
                 Result result;
                 try {
                     result = run(principal, operation, arguments, deadline);
+                    if (result.code() == null && !acceptedResponse.test(result)) {
+                        result = Result.failure(Code.RESPONSE_SCHEMA_MISMATCH, result.upstreamStatus());
+                    }
                 } catch (RuntimeException failure) {
                     result = Result.failure(Code.UPSTREAM_UNAVAILABLE, null);
                 } finally {

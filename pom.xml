@@ -17,7 +17,9 @@
         <module>api2agent-openapi</module>
         <module>api2agent-rest</module>
         <module>api2agent-security</module>
+        <module>api2agent-transport</module>
         <module>api2agent-mcp</module>
+        <module>api2agent-a2a</module>
         <module>api2agent-tests</module>
     </modules>
     <properties>

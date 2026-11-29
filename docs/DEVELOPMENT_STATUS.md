@@ -1,6 +1,6 @@
 # Development status
 
-As of 29 November 2026, the foundation, local OpenAPI conversion, REST executor, security module and MCP adapter have implementation evidence. SPEC-006 has a verified A2A protocol contract.
+As of 29 November 2026, the foundation, local OpenAPI conversion, REST executor, security module, MCP adapter and A2A adapter have implementation evidence.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
@@ -9,7 +9,7 @@ As of 29 November 2026, the foundation, local OpenAPI conversion, REST executor,
 | SPEC-003 Execution | Verified locally | [Execution contract](specs/003-rest-execution/execution-contract.md) and [acceptance evidence](specs/003-rest-execution/tasks.md). Maintainer acceptance and hosted CI pending. |
 | SPEC-004 Security | Verified locally | [Runtime contract](specs/004-security/runtime-contract.md), [acceptance checks](specs/004-security/tasks.md) and local Keycloak evidence. Maintainer acceptance and hosted CI pending. |
 | SPEC-005 MCP | Verified locally | [Protocol contract](specs/005-mcp-adapter/protocol-contract.md) and [independent client and conformance evidence](specs/005-mcp-adapter/interoperability.md). Maintainer acceptance pending. |
-| SPEC-006 A2A | In progress | [Versioned extension](extensions/structured-invocation/v1.md) and static reference checks verified. Runtime acceptance pending. |
+| SPEC-006 A2A | Verified locally | [Versioned extension](extensions/structured-invocation/v1.md) and [independent client and TCK results](specs/006-a2a-adapter/interoperability.md). Maintainer acceptance pending. |
 | SPEC-007 Studio and verification | Proposed | Specification only |
 | SPEC-008 CLI and deployment | Proposed | Specification only |
 | SPEC-009 Release hardening | Proposed | Specification only |
@@ -106,3 +106,14 @@ The contract branch `feature/006-a2a-contract` starts at `74f8487`. The maintain
 - Two contract tests first failed on the missing reference file. The completed `.\mvnw.cmd -o -B -ntp -pl api2agent-tests test -Dtest=A2aContractTest` run passed three checks covering the pinned SDK message types, the JSON-RPC reader and the reference input and output schemas.
 - `.\mvnw.cmd -o -B -ntp clean verify` passed 72 tests across the reactor. The checks use existing pinned test dependencies.
 - The next increment implements the HTTP adapter and runs independent A2A client and conformance tests. The [implementation plan](specs/006-a2a-adapter/plan.md) records the required failure cases and outbound counters.
+
+## A2A adapter on 29 November 2026
+
+The adapter branch `feature/006-a2a-adapter` starts at `700b6b8`. Its Spring Boot registration serves the public Agent Card, caller-filtered catalog and A2A 1.0 JSON-RPC binding. SDK payload processing preserves immediate A2A messages. The shared pipeline performs authorization, REST execution and sanitized audit. MCP and A2A reuse the same bounded upload listener and read schemas.
+
+- The HTTP tests failed first on the missing adapter. A separate regression test captured the direct-message failure with `returnImmediately` before the fix. The targeted command `.\mvnw.cmd -o -B -ntp -pl api2agent-a2a,api2agent-mcp -am test -Dtest=A2aHttpTest,McpEndpointTest -Dsurefire.failIfNoSpecifiedTests=false` covers both registrations.
+- `.\mvnw.cmd -o -B -ntp clean verify` passed 78 tests with zero failures, errors or skips. Staged whitespace and Gitleaks checks passed.
+- The [independent client and TCK results](specs/006-a2a-adapter/interoperability.md) record versions, selected scenarios, exclusions, artifact digest and upstream counters.
+- `.\mvnw.cmd -o -B -ntp -pl api2agent-a2a -am org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree -Dscope=runtime` resolved the runtime dependencies. The OSV batch query reported zero known findings across 54 external coordinates.
+
+Production TLS and identity-provider verification remain deployment gates. The next specification is SPEC-007, subject to individual approval.
