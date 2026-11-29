@@ -6,7 +6,13 @@ import io.api2agent.openapi.CatalogArtifact;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -77,7 +83,8 @@ public final class RestExecutor {
         }
     }
 
-    public record Event(UUID correlationId, String operation, Code outcome, Integer upstreamStatus, long elapsedNanos) {}
+    public record Event(UUID correlationId, Instant timestamp, String actor, String operation, Code outcome,
+                        Integer upstreamStatus, long elapsedNanos) {}
 
     @FunctionalInterface
     public interface Audit {
@@ -95,7 +102,7 @@ public final class RestExecutor {
         String resolve(CredentialRequest credential) throws IOException;
     }
 
-    public record CredentialRequest(String identity, URI destination, String schemeId, SecurityScheme scheme,
+    public record CredentialRequest(String operationId, String identity, URI destination, String schemeId, SecurityScheme scheme,
                                     String reference, List<String> scopes, Duration remaining) {
         public CredentialRequest {
             scopes = List.copyOf(scopes);
@@ -111,20 +118,27 @@ public final class RestExecutor {
     private final Limits limits;
     private final ScopePolicy scopes;
     private final CredentialProvider credentials;
-    private final SSLContext tls;
+    private final OutboundNetwork network;
     private final Audit audit;
+    private final byte[] auditSalt = new byte[32];
     private final ThreadPoolExecutor auditDelivery = new ThreadPoolExecutor(0, 1, 10, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(128), Thread.ofVirtual().factory(), new ThreadPoolExecutor.DiscardPolicy());
     private final Admission admission;
 
     public RestExecutor(CatalogArtifact artifact, String reviewedDigest, Map<String, Binding> bindings, Limits limits,
                         ScopePolicy scopes, CredentialProvider credentials, SSLContext tls, Audit audit) throws IOException {
+        this(artifact, reviewedDigest, bindings, limits, scopes, credentials, OutboundNetwork.fixture(tls), audit);
+    }
+
+    public RestExecutor(CatalogArtifact artifact, String reviewedDigest, Map<String, Binding> bindings, Limits limits,
+                        ScopePolicy scopes, CredentialProvider credentials, OutboundNetwork network, Audit audit) throws IOException {
         operations = ReviewedOperation.load(artifact, reviewedDigest, Map.copyOf(bindings));
         this.limits = Objects.requireNonNull(limits);
         this.scopes = Objects.requireNonNull(scopes);
         this.credentials = Objects.requireNonNull(credentials);
-        this.tls = Objects.requireNonNull(tls);
+        this.network = Objects.requireNonNull(network);
         this.audit = Objects.requireNonNull(audit);
+        new SecureRandom().nextBytes(auditSalt);
         admission = new Admission(limits);
     }
 
@@ -139,8 +153,9 @@ public final class RestExecutor {
                 result = admitted(verifiedPrincipal, operation, arguments, deadline);
             }
         }
-        var event = new Event(UUID.randomUUID(), operation == null ? null : operation.operation().operationId(),
-                result.code(), result.upstreamStatus(), System.nanoTime() - start);
+        var event = new Event(UUID.randomUUID(), Instant.now(), auditActor(verifiedPrincipal),
+                operation == null ? null : operation.operation().operationId(), result.code(), result.upstreamStatus(),
+                System.nanoTime() - start);
         auditDelivery.execute(() -> {
             try {
                 audit.record(event);
@@ -171,6 +186,19 @@ public final class RestExecutor {
 
     private static boolean authenticated(String principal) {
         return principal != null && principal.length() <= 256 && !principal.isBlank();
+    }
+
+    private String auditActor(String principal) {
+        if (!authenticated(principal)) {
+            return null;
+        }
+        try {
+            var digest = MessageDigest.getInstance("SHA-256");
+            digest.update(auditSalt);
+            return HexFormat.of().formatHex(digest.digest(principal.getBytes(StandardCharsets.UTF_8)), 0, 16);
+        } catch (NoSuchAlgorithmException unavailable) {
+            return null;
+        }
     }
 
     private Result admitted(String principal, ReviewedOperation.Prepared operation, JsonNode arguments, Deadline deadline) {
@@ -227,7 +255,7 @@ public final class RestExecutor {
             if (!scopes.permits(principal, operation.operationId(), binding.identity(), snapshot, request.path())) {
                 return Result.failure(Code.ACCESS_DENIED, null);
             }
-            var socket = DirectTransport.connect(request, binding.fixtureHttp(), tls, deadline,
+            var socket = network.connect(request.server(), request.target(), binding.fixtureHttp(), deadline,
                     Math.toIntExact(limits.connectTimeout().toMillis()));
             var authorized = Credentials.apply(request, prepared, credentials, deadline);
             return DirectTransport.exchange(socket, authorized, deadline,

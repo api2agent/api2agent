@@ -1,0 +1,40 @@
+{
+  "realm": "api2agent-fixture",
+  "enabled": true,
+  "sslRequired": "none",
+  "defaultSignatureAlgorithm": "RS256",
+  "accessTokenLifespan": 300,
+  "clients": [
+    {
+      "clientId": "fixture-reader",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${API2AGENT_KEYCLOAK_FIXTURE_SECRET}",
+      "protocolMappers": [
+        {
+          "name": "fixture-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "api2agent-fixture",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "82ada4d1-d199-4259-a251-b0a8e66681dd",
+      "username": "service-account-fixture-reader",
+      "enabled": true,
+      "serviceAccountClientId": "fixture-reader"
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package io.api2agent.rest;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.api2agent.core.OperationCatalog.Parameter;
+import io.api2agent.core.ReservedHeaders;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
@@ -12,15 +13,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 final class Arguments {
     private static final Set<String> GROUPS = Set.of("path", "query", "headers", "cookies");
-    private static final Set<String> RESERVED_HEADERS = Set.of("authorization", "proxy-authorization", "cookie",
-            "set-cookie", "host", "connection", "content-length", "content-type", "accept", "transfer-encoding",
-            "expect", "upgrade", "te", "trailer", "keep-alive", "forwarded", "proxy-connection");
     private static final String HEX = "0123456789ABCDEF";
 
     record Mapping(Parameter parameter, Shapes shape) {}
@@ -72,7 +69,7 @@ final class Arguments {
                 default -> throw new Failure(RestExecutor.Code.UNSUPPORTED_OPERATION);
             };
             String name = parameter.name();
-            if (!available.get(group).add(name) || group.equals("headers") && reserved(name)) {
+            if (!available.get(group).add(name) || group.equals("headers") && ReservedHeaders.contains(name)) {
                 throw new Failure(RestExecutor.Code.UNSUPPORTED_OPERATION);
             }
             JsonNode value = parameters.path(group).path(name);
@@ -154,11 +151,6 @@ final class Arguments {
     static boolean headerValue(String value) {
         return value.length() <= 8192 && value.chars().allMatch(character -> character >= 0x20 && character < 0x7f)
                 && value.equals(value.strip());
-    }
-
-    static boolean reserved(String name) {
-        String lower = name.toLowerCase(Locale.ROOT);
-        return RESERVED_HEADERS.contains(lower) || lower.startsWith("sec-") || lower.startsWith("x-forwarded-");
     }
 
     private static String joinEncoded(List<String> values) throws Failure {

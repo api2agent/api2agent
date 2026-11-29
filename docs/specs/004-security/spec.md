@@ -1,7 +1,7 @@
 # SPEC-004 — Inbound, credentials and secret providers
 
-Status: Proposed
-Approval: Pending
+Status: Verified locally
+Approval: Implementation approved on 29 November 2026
 Dependencies: SPEC-001; SPEC-002; SPEC-003 interfaces
 
 ## Scope and value
@@ -29,7 +29,7 @@ Secure access using existing identity and secret infrastructure. No internal vau
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
 
 ## Open decisions and validation
-Use Keycloak fixture; test shared-identity boundaries; explicitly exclude individual-resource delegation; verify MCP auth requirements with SPEC-005.
+Use the [security runtime contract](runtime-contract.md) for production assembly and the [Keycloak fixture](keycloak-fixture.md) for issuer interoperability. Per-user delegation remains outside the approved shared identity model. MCP authentication metadata and protocol integration belong to SPEC-005.
 
 ## Evidence
-Pending; no implementation or tests executed.
+The [task evidence](tasks.md) covers AC1 through AC4 at the library and fixture boundaries. Studio route enforcement and rendering remain part of SPEC-007.

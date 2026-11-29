@@ -1,13 +1,13 @@
 # Development status
 
-As of 28 November 2026, the foundation, local OpenAPI conversion and isolated REST executor have implementation evidence. Subsequent specifications await individual approval.
+As of 29 November 2026, the foundation, local OpenAPI conversion, REST executor and security module have implementation evidence. Subsequent specifications await individual approval.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
 | SPEC-001 Foundation | In Progress | Local build, boundary checks, compatibility tests and HTTP fixture verified. Hosted CI and maintainer acceptance pending. |
 | SPEC-002 Conversion | Verified locally | Local compatibility, diagnostics and export verified. Hosted CI and maintainer acceptance pending. |
 | SPEC-003 Execution | Verified locally | [Execution contract](specs/003-rest-execution/execution-contract.md) and [acceptance evidence](specs/003-rest-execution/tasks.md). Maintainer acceptance and hosted CI pending. |
-| SPEC-004 Security | Proposed | Specification only |
+| SPEC-004 Security | Verified locally | [Runtime contract](specs/004-security/runtime-contract.md), [acceptance checks](specs/004-security/tasks.md) and local Keycloak evidence. Maintainer acceptance and hosted CI pending. |
 | SPEC-005 MCP | Proposed | Specification only |
 | SPEC-006 A2A | Proposed | Specification only |
 | SPEC-007 Studio and verification | Proposed | Specification only |
@@ -70,3 +70,14 @@ The executor branch `feature/003-rest-execution` starts at `69635fb`. The new mo
 - Local staged checks use `git diff --cached --check` and `git diff --cached | gitleaks stdin --redact --no-banner`. Maintainer acceptance and hosted CI remain pending.
 
 SPEC-004 owns the concrete authentication and credential providers, external destination enforcement and production audit integration. The isolated executor only connects to loopback and delivers sanitized audit events through a bounded queue.
+
+## Security runtime on 29 November 2026
+
+The security branch `feature/004-security` starts at `6e235fa`. The production assembly uses provisioned JWT trust, explicit service identity and resource grants, reference-based credentials, separate reviewed business and token routes, and sanitized audit output. The local administration guard checks listener, peer, origin, authenticated session and CSRF. Studio adapter wiring and content rendering remain in SPEC-007.
+
+- Focused tests initially failed for missing transport and authentication classes, an unreviewed tenant argument and an upstream routing override header. The controls now reject the denied cases. Tests cover exact peer binding, token and business redirect isolation, output redaction, protected browser sessions, token cache expiry and mounted file boundaries.
+- `.\mvnw.cmd -o -B -ntp clean verify` passed 20 conversion, 16 REST, 22 security and five foundation tests with zero failures, errors or skips.
+- The opt-in [Keycloak test](specs/004-security/keycloak-fixture.md) verified a signed access token from Keycloak 26.7.3. It accepted the configured audience and rejected a different audience. The default reactor remains offline and uses deterministic signed fixtures.
+- The pinned runtime dependency graph was resolved with `.\mvnw.cmd -o -B -ntp -pl api2agent-security -am org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree -Dscope=runtime`. The OSV batch query reported zero known findings across 37 coordinates in the security module graph. Staged changes passed the whitespace and Gitleaks checks.
+
+Use trusted writers for the mounted roots and their ancestors, independent runtime egress policy and a reviewed TLS trust store. The next protocol item is SPEC-005 after approval. The isolated tests leave deployment-specific egress and identity configuration for environment verification.

@@ -16,10 +16,10 @@ The foundation links to executable checks and their results. Later test IDs are 
 | SPEC-003/R2 | SPEC-003/AC2 | [Authorization, credential counts and TLS evidence](specs/003-rest-execution/tasks.md) | Verified on loopback |
 | SPEC-003/R3 | SPEC-003/AC3 | [Limits and ambiguous-write evidence](specs/003-rest-execution/tasks.md) | Verified on loopback |
 | SPEC-003/R4 | SPEC-003/AC4 | [Status, schema, projection and audit evidence](specs/003-rest-execution/tasks.md) | Verified on loopback |
-| SPEC-004/R1 | SPEC-004/AC1 | 004-ac1 | Not Started |
-| SPEC-004/R2 | SPEC-004/AC2 | 004-ac2 | Not Started |
-| SPEC-004/R3 | SPEC-004/AC3 | 004-ac3 | Not Started |
-| SPEC-004/R4 | SPEC-004/AC4 | 004-ac4 | Not Started |
+| SPEC-004/R1 | SPEC-004/AC1 | [Verified caller and grant evidence](specs/004-security/tasks.md) | Verified with signed fixtures and local Keycloak |
+| SPEC-004/R2 | SPEC-004/AC2 | [Secret and outbound credential evidence](specs/004-security/tasks.md) | Verified locally |
+| SPEC-004/R3 | SPEC-004/AC3 | [Token lifetime, isolation and HTTPS evidence](specs/004-security/tasks.md) | Verified locally |
+| SPEC-004/R4 | SPEC-004/AC4 | [Address, input, secret path and browser checks](specs/004-security/tasks.md) | Verified at the transport and administration guard boundaries |
 | SPEC-005/R1 | SPEC-005/AC1 | 005-ac1 | Not Started |
 | SPEC-005/R2 | SPEC-005/AC2 | 005-ac2 | Not Started |
 | SPEC-005/R3 | SPEC-005/AC3 | 005-ac3 | Not Started |

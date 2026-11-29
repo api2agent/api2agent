@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -156,9 +157,11 @@ class CatalogConversionTest {
 
     @Test
     void reportsReservedHeadersAndHttpResponsesWithImpossibleBodies() throws Exception {
-        var reserved = converter.inspect(write("api.yaml", SOURCE.replace("name: tag, in: header",
-                "name: Authorization, in: header")));
-        assertEquals("UNSUPPORTED", reserved.operations().getFirst().status().name());
+        for (String name : List.of("Authorization", "X-HTTP-Method-Override", "X-Original-URL", "X-Rewrite-URL")) {
+            var reserved = converter.inspect(write("api.yaml", SOURCE.replace("name: tag, in: header",
+                    "name: " + name + ", in: header")));
+            assertEquals("UNSUPPORTED", reserved.operations().getFirst().status().name());
+        }
         var head = converter.inspect(write("api.yaml", SOURCE.replace("    get:\n      parameters:", "    head:\n      parameters:")));
         assertEquals("UNSUPPORTED", head.operations().stream().filter(operation -> operation.method().equals("HEAD"))
                 .findFirst().orElseThrow().status().name());
