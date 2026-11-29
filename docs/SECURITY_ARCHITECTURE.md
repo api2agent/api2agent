@@ -27,3 +27,5 @@ Record timestamp, verified principal identifier (minimized), operation ID, corre
 ## Release gates
 
 Security unit/integration tests: invalid/expired/wrong audience JWT, caller cannot use unauthorized service identity, disabled operation blocked before HTTP, upstream denial preserved, no cross-agent credential cache, SSRF and malicious refs, redirects, header injection, path escape, secret path escape, token/log leak, input/output limits, read-only and no write retry. Verify mock data isolated and Studio disabled in runtime. SBOM, dependency/image scanning, secret scan including history before public release, signatures and provenance, private disclosure policy. No unresolved critical/high exploitable issue or failing mandatory security test at publication; document residual risks and obtain approval.
+
+The [implemented security runtime contract](specs/004-security/runtime-contract.md) covers pinned JWT trust, service identity grants, credential transport, mount assumptions, audit and the local administration guard. Protocol and Studio adapters apply these boundaries when exposing routes.

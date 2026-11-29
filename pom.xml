@@ -16,6 +16,7 @@
         <module>api2agent-core</module>
         <module>api2agent-openapi</module>
         <module>api2agent-rest</module>
+        <module>api2agent-security</module>
         <module>api2agent-tests</module>
     </modules>
     <properties>
