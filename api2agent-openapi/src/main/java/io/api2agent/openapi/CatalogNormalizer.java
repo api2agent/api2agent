@@ -8,6 +8,7 @@ import io.api2agent.core.OperationCatalog.Parameter;
 import io.api2agent.core.OperationCatalog.RequestBody;
 import io.api2agent.core.OperationCatalog.Response;
 import io.api2agent.core.OperationCatalog.Status;
+import io.api2agent.core.ReservedHeaders;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -20,9 +21,6 @@ import static io.api2agent.openapi.OpenApiFields.*;
 final class CatalogNormalizer {
     private static final Set<String> METHODS = Set.of("get", "put", "post", "delete", "options", "head", "patch", "trace");
     private static final Set<String> PATH_FIELDS = Set.of("summary", "description", "parameters", "servers");
-    private static final Set<String> PROTECTED_HEADERS = Set.of("authorization", "proxy-authorization", "cookie",
-            "set-cookie", "host", "connection", "content-length", "content-type", "accept", "transfer-encoding",
-            "expect", "upgrade", "te", "trailer", "keep-alive", "forwarded", "proxy-connection");
     private static final String TEMPLATE = "/(?:(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\\{[A-Za-z_][A-Za-z0-9_.-]*\\})"
             + "(?:/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\\{[A-Za-z_][A-Za-z0-9_.-]*\\}))*/?)?";
     private static final java.util.regex.Pattern PLACEHOLDER = java.util.regex.Pattern.compile("\\{([^{}]+)\\}");
@@ -185,8 +183,7 @@ final class CatalogNormalizer {
     }
 
     static boolean protectedHeader(String name) {
-        String lower = name.toLowerCase(Locale.ROOT);
-        return PROTECTED_HEADERS.contains(lower) || lower.startsWith("x-forwarded-") || lower.startsWith("sec-");
+        return ReservedHeaders.contains(name);
     }
 
     private static String parameterKey(String location, String name) {

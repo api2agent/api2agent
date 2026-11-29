@@ -136,6 +136,10 @@ class ExecutionDecisionsTest {
             assertEquals(0, redirect.requests.get());
             assertTrue(delivered.await(4, TimeUnit.SECONDS));
             assertEquals(scenarios.size(), events.size());
+            assertNotNull(events.getFirst().timestamp());
+            assertTrue(events.getFirst().actor().matches("[0-9a-f]{32}"));
+            assertEquals(1, events.stream().map(RestExecutor.Event::actor).distinct().count());
+            assertFalse(events.toString().contains("reader"));
             assertFalse(events.toString().contains("fixture-value"));
             assertFalse(events.toString().contains("upstream-private"));
             assertFalse(events.toString().contains("p-1"));
@@ -263,18 +267,21 @@ class ExecutionDecisionsTest {
         try (var fixture = new Fixture(null, exchange -> {
             assertEquals("POST", exchange.getRequestMethod());
             assertEquals("fixture-value", exchange.getRequestHeaders().getFirst("X-Product-Key"));
-        }); var deadline = new Deadline(Duration.ofSeconds(3))) {
+        })) {
             var raw = new Arguments.Request("POST", java.net.URI.create(fixture.url()), "/products",
                     List.of(), Map.of(), List.of(), null);
-            var socket = DirectTransport.connect(raw, true, SSLContext.getDefault(), deadline, 1000);
             var artifact = artifact(fixture.url());
             var prepared = ReviewedOperation.load(artifact, artifact.sha256(), Map.of(ID, binding(true, true))).get(ID);
-            var authorized = Credentials.apply(raw, prepared, credential -> {
-                lookedUp.incrementAndGet();
-                return "fixture-value";
-            }, deadline);
-            assertEquals(OUTCOME_UNKNOWN, DirectTransport.exchange(socket, authorized, deadline,
-                    response -> fail("The fixture drops its response")).code());
+            var tls = SSLContext.getDefault();
+            try (var deadline = new Deadline(Duration.ofSeconds(3))) {
+                var socket = DirectTransport.connect(raw, true, tls, deadline, 1000);
+                var authorized = Credentials.apply(raw, prepared, credential -> {
+                    lookedUp.incrementAndGet();
+                    return "fixture-value";
+                }, deadline);
+                assertEquals(OUTCOME_UNKNOWN, DirectTransport.exchange(socket, authorized, deadline,
+                        response -> fail("The fixture drops its response")).code());
+            }
             assertEquals(1, fixture.requests.get());
             assertEquals(1, lookedUp.get());
         }
@@ -298,6 +305,55 @@ class ExecutionDecisionsTest {
             assertNull(invoke(accepted, "reader", ID, INPUT).code());
             assertEquals(1, lookups.get());
             assertEquals(1, fixture.requests.get());
+        }
+    }
+
+    @Test
+    void tokenExchangeUsesTheExactTlsEndpointAndBoundsTheResponse() throws Exception {
+        var tls = tlsContexts();
+        var status = new AtomicInteger(200);
+        var payload = new AtomicReference<>("{\"token_type\":\"Bearer\"}");
+        var observed = new AtomicReference<List<String>>();
+        try (var redirected = new Fixture(tls[0], exchange -> respond(exchange, 200, "application/json", "{}"));
+             var fixture = new Fixture(tls[0], exchange -> {
+                 observed.set(List.of(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
+                         exchange.getRequestHeaders().getFirst("Authorization"),
+                         new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                 exchange.getResponseHeaders().set("Location", redirected.url());
+                 respond(exchange, status.get(), "application/json", payload.get());
+             })) {
+            var endpoint = java.net.URI.create("https://localhost:" + fixture.server.getAddress().getPort() + "/oidc/token");
+            var network = OutboundNetwork.tokenFixture(tls[1], endpoint);
+            var headers = Map.of("Authorization", "Basic Zml4dHVyZTpmaXh0dXJl");
+            var content = "grant_type=client_credentials&scope=catalog.read".getBytes(StandardCharsets.UTF_8);
+            assertEquals(payload.get(), new String(network.postForm(endpoint, headers, content, Duration.ofSeconds(3)),
+                    StandardCharsets.UTF_8));
+            assertEquals(List.of("POST", "/oidc/token", headers.get("Authorization"),
+                    new String(content, StandardCharsets.UTF_8)), observed.get());
+            assertThrows(IOException.class, () -> network.postForm(endpoint.resolve("other"), headers, content,
+                    Duration.ofSeconds(3)));
+            assertEquals(1, fixture.requests.get());
+            status.set(302);
+            assertThrows(IOException.class, () -> network.postForm(endpoint, headers, content, Duration.ofSeconds(3)));
+            assertEquals(0, redirected.requests.get());
+            status.set(200);
+            payload.set(" ".repeat(65_537));
+            assertThrows(IOException.class, () -> network.postForm(endpoint, headers, content, Duration.ofSeconds(3)));
+            assertEquals(3, fixture.requests.get());
+        }
+    }
+
+    @Test
+    void productionDeniesAnUnconfiguredRouteBeforeCredentialAccess() throws Exception {
+        try (var fixture = new Fixture(null, exchange -> respond(exchange, 204, null, ""))) {
+            var artifact = artifact(fixture.url());
+            var network = new OutboundNetwork(Set.of(), SSLContext.getDefault());
+            var executor = new RestExecutor(artifact, artifact.sha256(),
+                    Map.of(ID, RestExecutorTest.binding(true, true, false)), limits(2, 60),
+                    (p, o, i, a, path) -> true, this::key, network, event -> {});
+            assertEquals(ACCESS_DENIED, invoke(executor, "reader", ID, INPUT).code());
+            assertEquals(0, lookups.get());
+            assertEquals(0, fixture.requests.get());
         }
     }
 

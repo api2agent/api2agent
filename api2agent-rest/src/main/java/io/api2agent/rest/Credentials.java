@@ -19,8 +19,8 @@ final class Credentials {
             for (var entry : new TreeMap<>(authentication.schemes()).entrySet()) {
                 String id = entry.getKey();
                 var scheme = entry.getValue();
-                String value = provider.resolve(new RestExecutor.CredentialRequest(binding.identity(), request.server(),
-                        id, scheme, binding.references().get(id), authentication.scopes().get(id),
+                String value = provider.resolve(new RestExecutor.CredentialRequest(prepared.operation().operationId(),
+                        binding.identity(), request.server(), id, scheme, binding.references().get(id), authentication.scopes().get(id),
                         java.time.Duration.ofMillis(deadline.millis())));
                 if (value == null || value.isBlank() || value.length() > 4096) {
                     throw new Failure(RestExecutor.Code.UPSTREAM_AUTH_FAILED);

@@ -10,6 +10,7 @@ import io.api2agent.core.OperationCatalog.Parameter;
 import io.api2agent.core.OperationCatalog.RequestBody;
 import io.api2agent.core.OperationCatalog.Response;
 import io.api2agent.core.OperationCatalog.SecurityScheme;
+import io.api2agent.core.ReservedHeaders;
 import io.api2agent.openapi.CatalogArtifact;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -21,6 +22,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 record ReviewedOperation(String operationId, String method, String pathTemplate, URI serverUrl,
@@ -110,11 +112,10 @@ record ReviewedOperation(String operationId, String method, String pathTemplate,
         var auth = authentication;
         if (!auth.schemes.keySet().equals(auth.scopes.keySet())
                 || !auth.schemes.keySet().equals(binding.references().keySet())
-                || auth.schemes.isEmpty() != auth.noAuthentication
-                || auth.schemes.values().stream().anyMatch(scheme -> "header".equals(scheme.location())
-                    && Arguments.reserved(scheme.name()))) {
+                || auth.schemes.isEmpty() != auth.noAuthentication) {
             throw new IllegalArgumentException("Credential binding differs from the selected alternative.");
         }
+        verifyCredentialPlacement();
         var mappings = new java.util.ArrayList<Arguments.Mapping>();
         for (var parameter : parameters) {
             mappings.add(new Arguments.Mapping(parameter, new Shapes(parameter.schema(), false)));
@@ -129,6 +130,23 @@ record ReviewedOperation(String operationId, String method, String pathTemplate,
         }
         return new Prepared(this, binding, List.copyOf(mappings), Map.copyOf(replies),
                 requestBody == null ? null : new Shapes(requestBody.schema(), false));
+    }
+
+    private void verifyCredentialPlacement() {
+        var positions = new java.util.HashSet<String>();
+        for (var parameter : parameters) {
+            positions.add(wireField(parameter.location(), parameter.name()));
+        }
+        for (var scheme : authentication.schemes().values()) {
+            String position = scheme.location() == null ? "header:authorization" : wireField(scheme.location(), scheme.name());
+            if ("header".equals(scheme.location()) && ReservedHeaders.contains(scheme.name()) || !positions.add(position)) {
+                throw new IllegalArgumentException("Credential binding overlaps a reserved or occupied field.");
+            }
+        }
+    }
+
+    private static String wireField(String location, String name) {
+        return location + ":" + ("header".equals(location) ? name.toLowerCase(Locale.ROOT) : name);
     }
 
     private static String sha256(byte[] bytes) {

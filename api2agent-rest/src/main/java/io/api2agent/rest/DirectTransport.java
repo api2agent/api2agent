@@ -1,15 +1,10 @@
 package io.api2agent.rest;
 
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.Proxy;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URI;
-import java.util.Arrays;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSocket;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpException;
@@ -29,50 +24,11 @@ final class DirectTransport {
 
     static Socket connect(Arguments.Request request, boolean fixtureHttp, SSLContext tls,
                           Deadline deadline, int connectMillis) throws IOException, Failure {
-        URI server = request.server();
-        URI target = request.target();
-        String base = server.getRawPath().replaceFirst("/$", "");
-        if (!"https".equals(server.getScheme()) || server.getHost() == null || server.getUserInfo() != null
-                || server.getRawQuery() != null || server.getRawFragment() != null
-                || !base.matches("(?:/[A-Za-z0-9_-][A-Za-z0-9._~-]*)*")
-                || !target.getRawPath().startsWith(base + "/")
-                || !server.getRawAuthority().equals(target.getRawAuthority())) {
-            throw new Failure(RestExecutor.Code.ACCESS_DENIED);
-        }
-
-        String host = server.getHost();
-        if (!host.equalsIgnoreCase("localhost") && !host.equals("127.0.0.1") && !host.equals("[::1]")) {
-            throw new Failure(RestExecutor.Code.ACCESS_DENIED);
-        }
-        InetAddress[] peers = InetAddress.getAllByName(host);
-        if (peers.length == 0 || Arrays.stream(peers).anyMatch(address -> !address.isLoopbackAddress())) {
-            throw new Failure(RestExecutor.Code.ACCESS_DENIED);
-        }
-        int port = server.getPort() == -1 ? 443 : server.getPort();
-        if (port < 1 || port > 65535) {
-            throw new Failure(RestExecutor.Code.ACCESS_DENIED);
-        }
-        var socket = new Socket(Proxy.NO_PROXY);
-        deadline.register(socket);
-        socket.connect(new InetSocketAddress(peers[0], port), Math.min(connectMillis, deadline.millis()));
-        if (!peers[0].equals(socket.getInetAddress()) || port != socket.getPort()) {
-            throw new Failure(RestExecutor.Code.ACCESS_DENIED);
-        }
-        socket.setSoTimeout(deadline.millis());
-        if (fixtureHttp) {
-            return socket;
-        }
-        var secured = (SSLSocket) tls.getSocketFactory().createSocket(socket, host, port, true);
-        var parameters = secured.getSSLParameters();
-        parameters.setEndpointIdentificationAlgorithm("HTTPS");
-        secured.setSSLParameters(parameters);
-        secured.startHandshake();
-        deadline.millis();
-        return secured;
+        return OutboundNetwork.fixture(tls).connect(request.server(), request.target(), fixtureHttp, deadline, connectMillis);
     }
 
     static RestExecutor.Result exchange(Socket socket, Arguments.Request request, Deadline deadline,
-                                        ResponseHandler handler) throws IOException, Failure {
+                                        ResponseHandler<RestExecutor.Result> handler) throws IOException, Failure {
         URI target = request.target();
         var message = new BasicClassicHttpRequest(request.method(), target.getRawPath()
                 + (target.getRawQuery() == null ? "" : "?" + target.getRawQuery()));
@@ -89,10 +45,8 @@ final class DirectTransport {
             message.setHeader("Content-Type", "application/json");
             message.setHeader("Content-Length", Integer.toString(request.body().length));
         }
-        socket.setSoTimeout(deadline.millis());
-        try (var connection = CONNECTIONS.createConnection(socket)) {
-            var response = HTTP_EXECUTOR.execute(message, connection, HttpCoreContext.create());
-            return handler.handle(response);
+        try {
+            return exchange(socket, message, deadline, handler);
         } catch (HttpException failure) {
             return failure(request.method(), false);
         } catch (SocketTimeoutException timeout) {
@@ -102,6 +56,15 @@ final class DirectTransport {
                 return failure(request.method(), false);
             }
             throw failure;
+        }
+    }
+
+    static <T> T exchange(Socket socket, BasicClassicHttpRequest message, Deadline deadline, ResponseHandler<T> handler)
+            throws IOException, HttpException, Failure {
+        socket.setSoTimeout(deadline.millis());
+        try (var connection = CONNECTIONS.createConnection(socket)) {
+            var response = HTTP_EXECUTOR.execute(message, connection, HttpCoreContext.create());
+            return handler.handle(response);
         }
     }
 
@@ -116,7 +79,7 @@ final class DirectTransport {
     }
 
     @FunctionalInterface
-    interface ResponseHandler {
-        RestExecutor.Result handle(ClassicHttpResponse response) throws IOException, Failure;
+    interface ResponseHandler<T> {
+        T handle(ClassicHttpResponse response) throws IOException, Failure;
     }
 }
