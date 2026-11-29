@@ -1,6 +1,6 @@
 # MVP backlog
 
-SPEC-001 is approved and under verification. SPEC-002 through SPEC-005 are verified locally and await maintainer acceptance. Subsequent specifications await individual approval. See [development status](DEVELOPMENT_STATUS.md) for evidence. Dependencies are logical gates. Feature branches are created from the approved current base.
+SPEC-001 is approved and under verification. SPEC-002 through SPEC-005 are verified locally and await maintainer acceptance. SPEC-006 has a verified protocol contract. Its runtime increment and subsequent specifications await approval. See [development status](DEVELOPMENT_STATUS.md) for evidence. Dependencies are logical gates. Feature branches are created from the approved current base.
 
 | Spec | Branch | Depends on | Outcome |
 | --- | --- | --- | --- |

@@ -23,9 +23,9 @@ The foundation links to executable checks and their results. Later test IDs are 
 | SPEC-005/R1 | SPEC-005/AC1 | `McpEndpointTest`, [client discovery](specs/005-mcp-adapter/interoperability.md#recorded-results) | Verified locally |
 | SPEC-005/R2 | SPEC-005/AC2 | `McpEndpointTest`, [client round trips and conformance](specs/005-mcp-adapter/interoperability.md#recorded-results) | Verified locally |
 | SPEC-005/R3 | SPEC-005/AC3 | `McpEndpointTest`, [tool failures and counters](specs/005-mcp-adapter/interoperability.md#recorded-results) | Verified locally |
-| SPEC-006/R1 | SPEC-006/AC1 | 006-ac1 | Not Started |
-| SPEC-006/R2 | SPEC-006/AC2 | 006-ac2 | Not Started |
-| SPEC-006/R3 | SPEC-006/AC3 | 006-ac3 | Not Started |
+| SPEC-006/R1 | SPEC-006/AC1 | [Agent Card fixture](specs/006-a2a-adapter/reference-1.0.json), `A2aContractTest` | Static contract verified, live discovery pending |
+| SPEC-006/R2 | SPEC-006/AC2 | [Structured invocation v1](extensions/structured-invocation/v1.md), `A2aContractTest` | Static messages verified, live round trip pending |
+| SPEC-006/R3 | SPEC-006/AC3 | [Failure and call-count expectations](specs/006-a2a-adapter/plan.md) | Contract defined, runtime negative tests pending |
 | SPEC-007/R1 | SPEC-007/AC1 | 007-ac1 | Not Started |
 | SPEC-007/R2 | SPEC-007/AC2 | 007-ac2 | Not Started |
 | SPEC-007/R3 | SPEC-007/AC3 | 007-ac3 | Not Started |

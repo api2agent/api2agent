@@ -1,0 +1,264 @@
+{
+  "card": {
+    "name": "Reviewed API reads",
+    "description": "Access reviewed read operations through structured messages.",
+    "supportedInterfaces": [
+      {
+        "url": "https://agent.example/a2a",
+        "protocolBinding": "JSONRPC",
+        "protocolVersion": "1.0"
+      }
+    ],
+    "version": "1.0.0",
+    "capabilities": {
+      "extensions": [
+        {
+          "uri": "https://github.com/api2agent/api2agent/blob/main/docs/extensions/structured-invocation/v1.md",
+          "required": true,
+          "description": "Structured operation discovery and invocation.",
+          "params": {
+            "catalogUrl": "https://agent.example/a2a/catalog"
+          }
+        }
+      ]
+    },
+    "securitySchemes": {
+      "caller": {
+        "httpAuthSecurityScheme": {
+          "scheme": "Bearer",
+          "bearerFormat": "JWT"
+        }
+      }
+    },
+    "securityRequirements": [
+      {
+        "schemes": {
+          "caller": {
+            "list": []
+          }
+        }
+      }
+    ],
+    "defaultInputModes": [
+      "application/json"
+    ],
+    "defaultOutputModes": [
+      "application/json"
+    ],
+    "skills": [
+      {
+        "id": "invoke-reviewed-read",
+        "name": "Invoke a reviewed read",
+        "description": "Run a read from the caller's authorized operation catalog.",
+        "tags": [
+          "structured-read"
+        ]
+      }
+    ]
+  },
+  "readerCatalog": {
+    "extension": "https://github.com/api2agent/api2agent/blob/main/docs/extensions/structured-invocation/v1.md",
+    "operations": [
+      {
+        "operationId": "getProduct",
+        "description": "Read a product by ID.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": 200
+                },
+                "body": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "status",
+                "body"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": 204
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "emptyCatalog": {
+    "extension": "https://github.com/api2agent/api2agent/blob/main/docs/extensions/structured-invocation/v1.md",
+    "operations": []
+  },
+  "serviceHeaders": {
+    "A2A-Version": "1.0",
+    "A2A-Extensions": "https://github.com/api2agent/api2agent/blob/main/docs/extensions/structured-invocation/v1.md",
+    "Content-Type": "application/json"
+  },
+  "request": {
+    "jsonrpc": "2.0",
+    "id": "rpc-1",
+    "method": "SendMessage",
+    "params": {
+      "message": {
+        "messageId": "request-1",
+        "role": "ROLE_USER",
+        "extensions": [
+          "https://github.com/api2agent/api2agent/blob/main/docs/extensions/structured-invocation/v1.md"
+        ],
+        "parts": [
+          {
+            "mediaType": "application/json",
+            "data": {
+              "operation": "getProduct",
+              "parameters": {
+                "path": {
+                  "id": "p-1"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "configuration": {
+        "acceptedOutputModes": [
+          "application/json"
+        ]
+      }
+    }
+  },
+  "successes": [
+    {
+      "jsonrpc": "2.0",
+      "id": "rpc-1",
+      "result": {
+        "message": {
+          "messageId": "response-1",
+          "contextId": "ctx-1",
+          "role": "ROLE_AGENT",
+          "extensions": [
+            "https://github.com/api2agent/api2agent/blob/main/docs/extensions/structured-invocation/v1.md"
+          ],
+          "parts": [
+            {
+              "mediaType": "application/json",
+              "data": {
+                "status": 200,
+                "body": {
+                  "id": "p-1"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "rpc-1",
+      "result": {
+        "message": {
+          "messageId": "response-2",
+          "contextId": "ctx-1",
+          "role": "ROLE_AGENT",
+          "extensions": [
+            "https://github.com/api2agent/api2agent/blob/main/docs/extensions/structured-invocation/v1.md"
+          ],
+          "parts": [
+            {
+              "mediaType": "application/json",
+              "data": {
+                "status": 204
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "invalidArguments": {
+    "parameters": {
+      "path": {
+        "id": 7
+      }
+    }
+  },
+  "missingExtension": {
+    "jsonrpc": "2.0",
+    "id": "rpc-1",
+    "error": {
+      "code": -32008,
+      "message": "Declare the required structured invocation extension.",
+      "data": [
+        {
+          "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+          "reason": "EXTENSION_SUPPORT_REQUIRED",
+          "domain": "a2a-protocol.org"
+        }
+      ]
+    }
+  },
+  "upstreamDenied": {
+    "jsonrpc": "2.0",
+    "id": "rpc-1",
+    "error": {
+      "code": 1002,
+      "message": "Reviewed read failed.",
+      "data": {
+        "code": "UPSTREAM_AUTH_FAILED",
+        "upstreamStatus": 403
+      }
+    }
+  }
+}

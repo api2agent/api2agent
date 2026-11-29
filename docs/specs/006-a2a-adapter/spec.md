@@ -1,7 +1,7 @@
 # SPEC-006 — A2A discovery and structured invocation
 
-Status: Proposed
-Approval: Pending
+Status: In progress
+Approval: Protocol contract and reference cases. The maintainer confirmed the extension URI and namespace on 29 November 2026.
 Dependencies: SPEC-002; SPEC-003; SPEC-004
 
 ## Scope and value
@@ -27,7 +27,7 @@ A2A-compatible deterministic service, not autonomous agent. No unsupported plain
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
 
 ## Open decisions and validation
-Confirm extension URI and supported SDK binding; run relevant TCK/ITK, document actual scope and generic-client limitation.
+The [versioned contract](../../extensions/structured-invocation/v1.md) fixes the extension URI and A2A 1.0 JSON-RPC binding. The adapter increment owns live client and conformance validation.
 
 ## Evidence
-Pending; no implementation or tests executed.
+The [reference exchanges](reference-1.0.json) have executable checks against SDK 1.5.1.Final and the caller-visible JSON schemas. Live AC1–AC3 remain pending.
