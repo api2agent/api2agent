@@ -113,10 +113,14 @@ final class Arguments {
         require(body == null ? modelBody == null || !modelBody.required()
                 : modelBody != null && "application/json".equals(modelBody.mediaType()) && prepared.body().accepts(body));
         byte[] data = body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8);
-        String base = operation.serverUrl().getRawPath().replaceFirst("/$", "");
-        var request = new Request(operation.method(), operation.serverUrl(), base + path, query, headers, cookies, data);
+        var request = new Request(operation.method(), operation.serverUrl(), absolutePath(operation, path),
+                query, headers, cookies, data);
         require(request.fitsWireLimits() && request.target().toASCIIString().length() <= maxBytes);
         return request;
+    }
+
+    static String absolutePath(ReviewedOperation operation, String path) {
+        return operation.serverUrl().getRawPath().replaceFirst("/$", "") + path;
     }
 
     private static void only(JsonNode object, Set<String> keys) throws Failure {

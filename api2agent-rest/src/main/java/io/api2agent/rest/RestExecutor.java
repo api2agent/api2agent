@@ -2,6 +2,7 @@ package io.api2agent.rest;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.api2agent.core.OperationCatalog.SecurityScheme;
+import io.api2agent.core.OperationCatalog.Parameter;
 import io.api2agent.openapi.CatalogArtifact;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
@@ -25,6 +26,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.function.BiPredicate;
 import javax.net.ssl.SSLContext;
 
 public final class RestExecutor {
@@ -95,6 +97,20 @@ public final class RestExecutor {
     public interface ScopePolicy {
         boolean permits(String verifiedPrincipal, String operation, String identity, JsonNode validatedArguments,
                         String requestPath);
+
+        default boolean hasGrant(String verifiedPrincipal, String operation, String identity,
+                                 BiPredicate<String, JsonNode> applicable) {
+            return false;
+        }
+    }
+
+    public record ToolResponse(int status, String dialect, String projectedSchema) {}
+
+    public record ToolOperation(String name, List<Parameter> parameters, List<ToolResponse> responses) {
+        public ToolOperation {
+            parameters = List.copyOf(parameters);
+            responses = List.copyOf(responses);
+        }
     }
 
     @FunctionalInterface
@@ -174,6 +190,41 @@ public final class RestExecutor {
         }
         var reply = operation.replies().get(status);
         return reply == null || reply.output() == null ? null : reply.output().schema();
+    }
+
+    public List<ToolOperation> reviewedReadOperations() {
+        return operations.values().stream().filter(RestExecutor::exposableRead)
+                .sorted(java.util.Comparator.comparing(prepared -> prepared.operation().operationId()))
+                .map(prepared -> new ToolOperation(prepared.operation().operationId(), prepared.operation().parameters(),
+                        prepared.replies().entrySet().stream().filter(entry -> successful(entry.getKey()))
+                                .sorted(Map.Entry.comparingByKey()).map(entry -> toolResponse(entry.getKey(), entry.getValue()))
+                                .toList()))
+                .toList();
+    }
+
+    public boolean discoverable(String principal, String operationId) {
+        var prepared = visibleOperation(principal, operationId);
+        if (prepared == null || !exposableRead(prepared) || !prepared.binding().identityGrantedTo().contains(principal)) {
+            return false;
+        }
+        return scopes.hasGrant(principal, operationId, prepared.binding().identity(),
+                (path, profile) -> GrantArguments.applicable(prepared, path, profile, limits.requestBytes()));
+    }
+
+    private static boolean exposableRead(ReviewedOperation.Prepared prepared) {
+        var operation = prepared.operation();
+        return prepared.binding().enabled() && prepared.binding().reviewedRead() && DirectTransport.isRead(operation.method())
+                && (operation.requestBody() == null || !operation.requestBody().required())
+                && prepared.replies().keySet().stream().anyMatch(RestExecutor::successful);
+    }
+
+    private static boolean successful(int status) {
+        return status >= 200 && status < 300;
+    }
+
+    private static ToolResponse toolResponse(int status, ReviewedOperation.Reply reply) {
+        return reply.output() == null ? new ToolResponse(status, null, null)
+                : new ToolResponse(status, reply.response().schema().dialect(), reply.output().schema().toString());
     }
 
     private ReviewedOperation.Prepared visibleOperation(String principal, String operationId) {

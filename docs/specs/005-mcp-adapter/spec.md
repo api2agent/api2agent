@@ -1,7 +1,7 @@
 # SPEC-005 — MCP tools and independent interoperability
 
-Status: In progress
-Approval: MCP protocol contract and reference cases
+Status: Verified locally, awaiting maintainer acceptance
+Approval: MCP protocol contract, reference cases and adapter implementation
 Dependencies: SPEC-002; SPEC-003; SPEC-004
 
 ## Scope and value
@@ -30,4 +30,4 @@ Follow AGENTS.md, applicable ADRs, technical specification, security architectur
 The [protocol contract](protocol-contract.md) defines stateless Streamable HTTP, protected-resource metadata, authorized tool discovery, invocation and failure mapping for revision 2025-11-25.
 
 ## Evidence
-The [versioned exchanges](reference-2025-11-25.json) have been checked against the pinned MCP definitions. AC1–AC3 require a running adapter and independent client evidence.
+The [versioned exchanges](reference-2025-11-25.json) have been checked against the pinned MCP definitions. [Interoperability evidence](interoperability.md) records AC1–AC3 against the running adapter and isolated upstream.
