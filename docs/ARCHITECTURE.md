@@ -28,7 +28,7 @@ Suggested Maven modules; add only when required by an approved spec. `core` has 
 | --- | --- |
 | api2agent-core | Universal Operation Model, ports, immutable execution context and normalized errors |
 | api2agent-openapi | Secure parsing, dialect handling, normalization, compatibility report |
-| api2agent-http | HTTP serialization, validated destination, bounded response handling |
+| api2agent-rest | Shared REST execution, HTTP serialization, validated destination and bounded response handling |
 | api2agent-security | Authenticated principal, operation policy, credential provider and secret SPI |
 | api2agent-a2a | Agent Card, binding and structured invocation mapping |
 | api2agent-mcp | Discovery, typed tools and result mapping |

@@ -1,7 +1,7 @@
 # SPEC-003 — Deterministic REST executor
 
-Status: In progress
-Approval: Execution and security contract only
+Status: Verified locally
+Approval: Execution contract and isolated executor increment
 Dependencies: SPEC-002; security interfaces coordinated with SPEC-004
 
 ## Scope and value
@@ -32,4 +32,4 @@ Follow AGENTS.md, applicable ADRs, technical specification, security architectur
 The [execution contract](execution-contract.md) defines the executor and security boundaries. Prove connection enforcement against isolated endpoints before enabling any external destination.
 
 ## Evidence
-The [decision table](execution-contract.md#decision-table) specifies observable results and call counts for AC1 through AC4. Executable acceptance evidence is pending.
+The [decision table](execution-contract.md#decision-table) specifies observable results and call counts for AC1 through AC4. The [task evidence](tasks.md) links the executable cases. External execution and concrete security providers remain scheduled for SPEC-004.

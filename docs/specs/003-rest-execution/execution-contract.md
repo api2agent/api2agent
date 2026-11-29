@@ -1,6 +1,6 @@
 # Reviewed REST execution contract
 
-This contract defines the common invocation path for SPEC-003 and the security services it consumes from SPEC-004. Its decision table specifies expected observations for future executable tests.
+This contract defines the common invocation path for SPEC-003 and the security services it consumes from SPEC-004. Its decision table specifies the observable results of the isolated acceptance tests.
 
 ## Deployment inputs
 
@@ -59,4 +59,12 @@ Start with the technical specification's targets of 5 seconds to connect, 30 sec
 
 For E01 the fixture returns `{"id":"p-1","name":"Sample product"}`. Validate the upstream schema before projecting `/id`. Apply field selection to nested objects and array items, omit unknown and write-only fields, and derive the advertised output schema from the same selection. For errors, return a stable code and safe metadata only. Audit may record a minimized verified principal ID, operation ID, protocol, correlation ID, decision, outcome, latency and upstream status. Exclude bodies, raw targets, headers, credentials and exception text from logs, traces and metric labels.
 
-The executor implementation must turn these rows into isolated acceptance tests, inspect fixture and provider counts, and verify output and telemetry with synthetic restricted values. Concrete inbound authentication and secret-provider integration belong to SPEC-004. External execution stays disabled until those controls pass their own acceptance tests.
+## Implementation boundary
+
+`RestExecutor` consumes the version 2 export, its independently reviewed digest and immutable operation bindings. A trusted inbound adapter must supply the verified principal handle and reject malformed or oversized envelopes before constructing the normalized argument tree. A scope policy receives validated arguments and the final encoded request path. Its grant must cover the actual upstream route, including concrete paths that can take precedence over templates and operations omitted from the export. If route ownership cannot be established, the scope policy must deny the request. See [OpenAPI path matching](https://spec.openapis.org/oas/v3.1.0#path-templating-matching).
+
+The isolated transport uses a direct Java socket and Apache HttpCore 5.4.3 for HTTP/1.1. It checks all resolved addresses, connects to the selected numeric peer, compares the actual peer and port, and performs hostname-verified TLS on the same connection before credential resolution. It closes the connection after one request. Only loopback hosts can connect. A reviewed binding can explicitly allow plain HTTP for the synthetic fixture. External destinations require the controls in SPEC-004.
+
+The credential port receives the reviewed reference, effective identity, business destination, selected scheme, scopes and remaining budget. A provider must honor interruption and its budget. It supplies an API key, Base64 Basic payload or Bearer token for the selected scheme. A client-credentials provider must validate its own separately reviewed token destination and effective token scopes. An imported token URL is metadata. A stalled provider retains its concurrency slot until it returns, while the timed-out invocation closes its socket and prevents any later send.
+
+The output schema uses the same recursive projection as the result. Array selection applies the pointer to each item. Audit delivery uses a bounded queue with one worker. A saturated queue can drop events to keep execution bounded. The isolated audit event carries an operation identifier when visible, a generated correlation ID, outcome, upstream status and duration.
