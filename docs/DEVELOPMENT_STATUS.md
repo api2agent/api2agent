@@ -1,6 +1,6 @@
 # Development status
 
-As of 29 November 2026, the foundation, local OpenAPI conversion, REST executor and security module have implementation evidence. Subsequent specifications await individual approval.
+As of 29 November 2026, the foundation, local OpenAPI conversion, REST executor and security module have implementation evidence. SPEC-005 has a protocol contract. Subsequent specifications await individual approval.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ As of 29 November 2026, the foundation, local OpenAPI conversion, REST executor 
 | SPEC-002 Conversion | Verified locally | Local compatibility, diagnostics and export verified. Hosted CI and maintainer acceptance pending. |
 | SPEC-003 Execution | Verified locally | [Execution contract](specs/003-rest-execution/execution-contract.md) and [acceptance evidence](specs/003-rest-execution/tasks.md). Maintainer acceptance and hosted CI pending. |
 | SPEC-004 Security | Verified locally | [Runtime contract](specs/004-security/runtime-contract.md), [acceptance checks](specs/004-security/tasks.md) and local Keycloak evidence. Maintainer acceptance and hosted CI pending. |
-| SPEC-005 MCP | Proposed | Specification only |
+| SPEC-005 MCP | In progress | [Protocol contract and expected observations](specs/005-mcp-adapter/protocol-contract.md). Adapter and independent client acceptance pending. |
 | SPEC-006 A2A | Proposed | Specification only |
 | SPEC-007 Studio and verification | Proposed | Specification only |
 | SPEC-008 CLI and deployment | Proposed | Specification only |
@@ -81,3 +81,9 @@ The security branch `feature/004-security` starts at `6e235fa`. The production a
 - The pinned runtime dependency graph was resolved with `.\mvnw.cmd -o -B -ntp -pl api2agent-security -am org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree -Dscope=runtime`. The OSV batch query reported zero known findings across 37 coordinates in the security module graph. Staged changes passed the whitespace and Gitleaks checks.
 
 Use trusted writers for the mounted roots and their ancestors, independent runtime egress policy and a reviewed TLS trust store. The next protocol item is SPEC-005 after approval. The isolated tests leave deployment-specific egress and identity configuration for environment verification.
+
+## MCP contract on 29 November 2026
+
+The contract branch `feature/005-mcp-contract` starts at `f9a5131`. Inspection with `jar tf` and `javap` confirmed the stateless servlet transport, per-request tool callbacks and list filter in the local 2.2.0 SDK. The baseline wrapper build `.\mvnw.cmd -o -B -ntp clean verify` passed 63 existing tests.
+
+Python jsonschema 4.26.0 validated ten [reference exchanges](specs/005-mcp-adapter/reference-2025-11-25.json) using the request, result and envelope definitions of the [official revision schema](https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2025-11-25/schema/2025-11-25/schema.json), SHA-256 `1ffe4c5577974012f5fa02af14ea88df4b7146679df1abaaad497c8d9230ca8a`. Draft 2020-12 checks also verified the sample tool schemas, the invalid argument case, projected successful outputs and their text equivalents. The adapter increment must demonstrate the HTTP exchanges, filtering, call counts and independent client round trip specified in the [acceptance handoff](specs/005-mcp-adapter/protocol-contract.md#adapter-acceptance-handoff).
