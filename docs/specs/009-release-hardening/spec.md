@@ -4,6 +4,8 @@ Status: Local candidate verified, publication approval pending
 Approval: Local candidate implementation requested by the maintainer. Publication requires a separate decision.
 Dependencies: SPEC-001 through SPEC-008
 
+Publication also requires the [Studio UX corrective contract](../007-studio-verification/ux-contract.md) to pass its verification and maintainer visual review. Rebuild and verify the OCI candidate after integrating the corrected Studio.
+
 ## Scope and value
 Quality, supply-chain and community readiness; no publication without explicit approval.
 

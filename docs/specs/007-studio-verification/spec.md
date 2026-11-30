@@ -1,5 +1,7 @@
 # SPEC-007 — Studio wizard and verification
 
+[Studio UX corrective contract](ux-contract.md) governs the guided wizard and visual acceptance for the release candidate.
+
 Status: Verified locally, awaiting maintainer acceptance
 Approval: Studio implementation requested by the maintainer.
 Dependencies: SPEC-002 through SPEC-006

@@ -1,5 +1,7 @@
 # Studio UX specification
 
+The [approved Studio UX corrective contract](specs/007-studio-verification/ux-contract.md) defines the five-step wizard, completion actions and visual acceptance. Its implementation plan and evidence are tracked with SPEC-007.
+
 A local embedded developer console, inspired by Swagger UI but not a clone. English UI, accessible keyboard navigation, clear empty/loading/error states, responsive desktop layout, no account signup. No frontend secret persistence, no remote telemetry. Production runtime excludes or disables Studio and administrative API by default. Initial single API/workspace; multi-API dashboard deferred.
 
 ## Wizard
@@ -9,7 +11,8 @@ A local embedded developer console, inspired by Swagger UI but not a clone. Engl
 3. Agent: choose name/version, A2A/MCP (at least one), deterministic mode. Future optional semantic/autonomous modes explicitly marked unavailable until implemented. No provider requirement for MVP.
 4. Review operations and security: explicit per-operation enable, safe-read review, writing blocked for first smoke test, caller policy and response allowlist. Unsupported cannot be selected. Explain what original API still authorizes. Partial conversion requires confirmation.
 5. Verify: generate valid sample arguments from user input, examples/defaults/enums/schema (clearly synthetic); ask for missing real resource IDs. Run actual protocol client against mock or authorized live sandbox. Show source, invocation, sanitized HTTP mapping, result, status, latency and diagnostics. No real API call without confirmation. Mock must be visibly labeled and cannot validate real connectivity/auth.
-6. Export: show generated files, deployment checklist, missing secret references and verified/untested operations. Do not mark ready for production just because a smoke test passes. Block export for unresolved required policy, missing references, unsafe/unsupported mapping unless explicitly excluded. Export excludes raw credentials and sensitive examples; warn if temporary secrets need replacement.
+
+The completion screen offers deployment export after the deployment policy and durable references pass validation. Export omits credentials and sensitive examples.
 
 ## Screens
 
