@@ -12,7 +12,7 @@ As of 30 November 2026, the foundation, local OpenAPI conversion, REST executor,
 | SPEC-006 A2A | Verified locally | [Versioned extension](extensions/structured-invocation/v1.md) and [independent client and TCK results](specs/006-a2a-adapter/interoperability.md). Maintainer acceptance pending. |
 | SPEC-007 Studio and verification | Local review | [Guided setup verification](specs/007-studio-verification/ux-evidence.md). Maintainer visual acceptance and hosted CI pending. |
 | SPEC-008 CLI and deployment | Verified locally | [Package and Compose verification](specs/008-deployment-cli/tasks.md). Maintainer acceptance and hosted CI pending. |
-| SPEC-009 Release hardening | Local candidate verified | [Candidate evidence and publication gates](specs/009-release-hardening/candidate-evidence.md). |
+| SPEC-009 Release hardening | Local candidate verified | [Candidate rebuilt with the guided Studio and publication gates](specs/009-release-hardening/candidate-evidence.md#candidate-with-guided-studio). |
 
 ## Foundation verification on 28 November 2026
 
