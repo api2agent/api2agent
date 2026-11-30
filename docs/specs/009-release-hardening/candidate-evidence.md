@@ -24,6 +24,22 @@ The exact OCI archive loaded into a rootless Linux amd64 Podman 5.8.1 server wit
 - The 120.73 s paced MCP run accepted all 100 invocations at concurrency four. Its p95 was 148.35 ms. Across 25 cgroup samples, memory rose from 133,402,624 to 138,391,552 bytes with a peak of 142,491,648 bytes.
 - The burst at concurrency eight accepted 60 requests and rate-limited 12. The upstream observed 200 requests in total, each with the expected mounted key and no caller Authorization header. This is a short synthetic reference workload.
 
+## Candidate with guided Studio
+
+- Date `30 November 2026`
+- Source commit `5adad67b44b52d565314af3275f6d88eff1ea84e`
+- OCI manifest `sha256:ab5f89b272e42ce3c85577bab01c5e7ebde5621fa81b0f7f3ec25677dfaa4c98`
+- Executable JAR `sha256:013d5e9e7e434895fb7b2d8378d5c4dca1c9b193b3eef64b681545dca7e968a6`
+
+| Check | Observed result |
+| --- | --- |
+| Integrated `develop` | `.\mvnw.cmd -o -B -ntp clean verify` passed 101 JVM and six TypeScript tests at merge `3b39296`. |
+| Studio | The clean reactor with both browser fixtures enabled passed 103 JVM and six TypeScript tests. Chromium verified Mock and Live for both protocols. The automated accessibility pass reported no violations on 11 screens. See [Studio acceptance evidence](../007-studio-verification/ux-evidence.md). |
+| Executable CLI | `java -jar JAR demo --check --json` returned `DEMO_VERIFIED` for the bundled MCP and A2A fixtures. |
+| Local candidate | `python -B scripts/release_candidate.py build --output DIRECTORY --ephemeral-key` passed image, dependency and secret scans and generated the CycloneDX SBOM and license inventory. Cosign verified the signature and the archive, manifest and SBOM subjects using the local candidate key. The dependency scans covered 75 packaged Java components, 108 OS packages, 253 Maven entries and 49 npm entries. |
+| Candidate verifier | `python -B scripts/release_candidate_test.py` passed all four tests. |
+| Linux installation | `verify_deployment.py --engine podman --image IMAGE --samples 5` started the signed OCI image through Compose on rootless Podman. The independent SDKs completed five MCP and five A2A calls. All ten HTTPS requests used the expected mounted key without forwarding caller authorization. The suite checked runtime health, container restrictions and startup denials. |
+
 ## Publication decision
 
 The local candidate gate passed. Publication remains blocked pending the corrected Studio visual review, independent human installation feedback, hosted CI, distribution license review, trusted release signing, verification of the private vulnerability channel and the maintainer's explicit go/no-go. See the [local candidate procedure](local-candidate.md).
