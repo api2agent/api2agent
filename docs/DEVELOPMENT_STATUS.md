@@ -157,3 +157,10 @@ The `feature/007-studio-test-recovery` branch starts at `1a42508`. A connection 
 
 - The uninterrupted local demo passed in Chromium. Injecting a connection reset on the first protocol request reproduced the reported message and showed that the browser sent the second protocol request. A separate reset while invalidating previous results prevented the next attempt from running. The cause of the originally reported interruption remains unconfirmed.
 - `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with a fresh `studio.browser.directory` passed 103 JVM and six TypeScript tests. Chromium passed both interruption regressions and the real Mock and Live round trips over MCP and A2A. The executable launcher returned `DEMO_VERIFIED` for `demo --check --json`.
+
+## Studio import diagnostics on 30 November 2026
+
+The `feature/007-studio-import-diagnostics` branch starts at `3f69baf`. Studio distinguishes unapproved URLs from unsupported document versions and leaves the current source intact after either rejection. The URL approval check still runs before outbound access.
+
+- The focused `StudioCorrectiveContractTest` run first failed on both diagnostics because each rejection returned `REVIEW_REQUIRED`. A separate single-read Petstore OpenAPI 3.0 example passed Mock over both protocols with an empty outbound destination policy. Public Petstore operations were not invoked.
+- `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with a fresh `studio.browser.directory` passed 104 JVM and six TypeScript tests. Chromium verified both new messages, approved HTTPS URL import, and the Mock and Live verification flows.

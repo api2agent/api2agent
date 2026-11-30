@@ -29,7 +29,9 @@ final class CatalogNormalizer {
         fields(doc, "openapi", "info", "paths", "servers", "security", "components", "tags", "externalDocs",
                 "jsonSchemaDialect");
         String revision = string(doc, "openapi");
-        require(revision.matches("3\\.[01]\\.(0|[1-9][0-9]{0,2})"), "Unsupported OpenAPI revision.");
+        if (!revision.matches("3\\.[01]\\.(0|[1-9][0-9]{0,2})")) {
+            throw InvalidOpenApiException.unsupportedVersion();
+        }
         if (doc.has("jsonSchemaDialect")) {
             require(revision.startsWith("3.1.") && string(doc, "jsonSchemaDialect")
                     .equals("https://spec.openapis.org/oas/3.1/dialect/base"), "Unsupported OpenAPI schema dialect.");

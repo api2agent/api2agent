@@ -27,6 +27,7 @@ Local embedded visual setup, operation inspection, mock/live testing; no multi-t
 | SPEC-007/AC3 | SPEC-007/R3 | Given demo fixture or explicitly selected sandbox, when verified, then actual independent round trip is recorded with MOCK/LIVE status and untested operations distinguished. |
 | SPEC-007/AC4 | SPEC-007/R4 | Given temporary secret and runtime profile, when browser storage/export/admin endpoints inspected, then secret absent and production admin inaccessible. |
 | SPEC-007/AC5 | SPEC-007/R3, R4 | Given a browser connection interruption during Test, show the error and stop the current run. The user can retry in the same active session after connectivity returns. Previous results are invalidated before any new invocation. |
+| SPEC-007/AC6 | SPEC-007/R1, R4 | An unapproved import URL and an imported Swagger 2.0 document receive distinct guidance. Both leave the current workspace intact. Unapproved URLs are refused before any download. |
 
 ## Contracts and constraints
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.

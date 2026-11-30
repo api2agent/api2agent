@@ -70,12 +70,33 @@ class StudioCorrectiveContractTest {
         try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
             browser.login();
             var state = imported(browser);
-            assertEquals(400, browser.request("POST", "/import", """
+            var denied = browser.request("POST", "/import", """
                     {"url":"https://127.0.0.1:65535/openapi.json"}
-                    """, true).statusCode());
+                    """, true);
+            assertEquals(400, denied.statusCode());
+            var error = JSON.readTree(denied.body());
+            assertEquals("IMPORT_URL_NOT_APPROVED", error.path("code").asText());
+            assertTrue(error.path("message").asText().contains("Upload a file"));
+            assertFalse(denied.body().contains("127.0.0.1"));
             var current = browser.json("GET", "/state", null);
             assertEquals(state.path("source"), current.path("source"));
             assertEquals(state.path("operations"), current.path("operations"));
+        }
+    }
+
+    @Test
+    void explainsTheUnsupportedSwaggerVersionWithoutReplacingTheSource() throws Exception {
+        try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            var state = imported(browser);
+            var legacy = JSON.createObjectNode().put("filename", "legacy.json")
+                    .put("source", "{\"swagger\":\"2.0\",\"info\":{\"title\":\"Inventory\",\"version\":\"1\"},\"paths\":{}}");
+            var rejected = browser.request("POST", "/import", legacy.toString(), true);
+            assertEquals(400, rejected.statusCode());
+            var error = JSON.readTree(rejected.body());
+            assertEquals("IMPORT_UNSUPPORTED_VERSION", error.path("code").asText());
+            assertTrue(error.path("message").asText().contains("OpenAPI 3.0 or 3.1"));
+            assertEquals(state.path("source"), browser.json("GET", "/state", null).path("source"));
         }
     }
 
