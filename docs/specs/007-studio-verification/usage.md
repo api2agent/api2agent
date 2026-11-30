@@ -4,14 +4,14 @@ Build from the repository root with Java 25, Node.js 24.15.0 and npm. Maven inst
 
 ```powershell
 .\mvnw.cmd -B -ntp clean verify
-java -jar api2agent-studio/target/api2agent-studio-0.1.0-SNAPSHOT-exec.jar
+java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
 ```
 
 The launcher binds to an ephemeral port on 127.0.0.1 and opens the local browser. The launch link exchanges a single-use bootstrap value for an administrator session. Studio removes the value from the address bar and uses a same-origin API. The session lasts up to ten minutes. Sign out or restart to clear the workspace and temporary credentials. Use `-Dapi2agent.studio.port=8765` before `-jar` to reserve a fixed loopback port.
 
-Load the demo fixture or import up to 64 KiB of OpenAPI JSON or YAML. Review an operation, its HTTPS connection, the protocol selection, the exact permitted resource, fixed non-path inputs and allowed response fields. The demo offers a real local `GET /products/p-1` fixture. The OpenAPI model supplies known servers, authentication alternatives and parameter types.
+Use the five steps to import up to 64 KiB of OpenAPI JSON or YAML, choose Mock or Live, name the agent and select protocols, approve exact read permissions, and run a test. **Try demo** loads the Ecommerce Agent with three read candidates and two blocked writes. `GET /products/123` returns a synthetic product through an actual isolated HTTP fixture. Mock is available for reviewed imports with supported response schemas and uses a loopback fixture without upstream credentials.
 
-Protocol inspection contacts the isolated MCP and A2A adapters and displays their actual discovery responses. Verification sends a protocol request through a loopback client, the selected adapter and the authorized REST executor. It reports the operation, protocol, mode, result, duration, safe status and configuration digest. Untested operations and modes are marked in the report. The output preview uses the reviewed REST projection.
+Protocol inspection contacts the isolated MCP and A2A adapters and displays their actual discovery responses. Run either protocol or **Both**. The results distinguish the modes and protocols, show the reviewed response projection and preserve untested operations in the verification report. Open Studio after a passing test to inspect the supported schemas, operation mapping and Playground.
 
 ## Provision a Live sandbox
 
@@ -27,17 +27,24 @@ Provision the HTTPS destination and exact literal peers in a local operator-owne
   ],
   "oauth": [
     {"issuer": "https://identity.example", "endpoint": "https://identity.example/token", "clientId": "studio-readonly"}
+  ],
+  "sources": [
+    {"address": "https://sandbox.example/v3/api-docs", "peers": ["192.0.2.10"]}
+  ],
+  "secretRoots": ["/run/secrets"],
+  "credentials": [
+    {"operation": "getProduct", "scheme": "productKey", "address": "https://sandbox.example/v1", "reference": "file:upstream_key"}
   ]
 }
 ```
 
-Use your sandbox URLs, reviewed peers and a client ID when the selected alternative uses OAuth client credentials. Enter temporary API keys, bearer tokens, Basic credentials in `username:password` form, or OAuth client secrets in Studio after review. Studio requires explicit placement consent for API keys in queries or cookies. Temporary values are scoped to the reviewed operation and authentication scheme. They expire with the session, and the export excludes them. Studio withholds projected responses that reflect a known temporary credential. Use non-sensitive resource and argument values in reviews intended for download.
+Use your sandbox URLs, reviewed peers and a client ID when the selected alternative uses OAuth client credentials. The optional `sources` list authorizes exact HTTPS document URLs separately from business and token routes. Source downloads accept JSON or YAML and require the configured TLS trust and numeric peers. Studio sends no source credentials and follows no redirects. The optional `credentials` list scopes a file or environment reference to an operation, scheme and destination. Files require approved roots. Enter temporary credentials through the masked controls in Connection. Studio requires explicit placement consent for API keys in queries or cookies. Temporary values expire with the session. Studio withholds projected responses that reflect protected credentials. Use non-sensitive resource and argument values in reviews intended for download.
 
 ```powershell
-java '-Dapi2agent.studio.sandbox=C:/path/to/studio-sandbox.json' -jar api2agent-studio/target/api2agent-studio-0.1.0-SNAPSHOT-exec.jar
+java '-Dapi2agent.studio.sandbox=C:/path/to/studio-sandbox.json' -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
 ```
 
-The configuration download contains the versioned operation artifact, its SHA-256, reviewed settings and a canonical configuration digest. SPEC-008 owns the deployable package and its permanent credential references. Studio runs through its explicit local launcher. The production administration boundary rejects its routes.
+The review download contains the versioned operation artifact, reviewed settings and canonical digests. With the CLI launcher, pass Live verification and complete Protected service in Security to export the deployment ZIP. The export uses the SPEC-008 package validator and excludes temporary credentials. Production runtime disables Studio.
 
 ## Verification commands
 
@@ -53,16 +60,16 @@ Use a new temporary directory for the independent browser fixture. The fixture w
 $evidence = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 New-Item -ItemType Directory $evidence | Out-Null
 $evidence
-.\mvnw.cmd -B -ntp -pl api2agent-studio -am test '-Dtest=StudioBrowserFixture' '-Dsurefire.failIfNoSpecifiedTests=false' "-Dstudio.browser.directory=$evidence"
+.\mvnw.cmd -B -ntp -pl api2agent-studio -am test '-Dtest=StudioBrowserFixture' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dstudio.browser.live=true' "-Dstudio.browser.directory=$evidence"
 ```
 
-In a second shell set `$evidence` to the printed directory and `$chrome` to the Chrome executable. The Playwright test checks the complete demo workflow, HTTP-only cookie, absence of persistent browser state, responsive layout and local-only network requests.
+In a second shell set `$evidence` to the printed directory and `$chrome` to the Chrome executable. The Playwright test records the wizard, protocol results and failure recovery on desktop and mobile. The optional Live fixture verifies the approved HTTPS source, authentication, and a deliberately failed read. Only the screenshot files should be shared for review.
 
 ```powershell
 $tools = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
-npm install --prefix $tools --no-audit --no-fund playwright@1.60.0
+npm install --prefix $tools --no-audit --no-fund playwright@1.60.0 axe-core@4.11.1
 try {
-    node api2agent-studio/src/test/interoperability/studio_browser.mjs $evidence "$tools/node_modules/playwright/index.mjs" $chrome
+    node api2agent-studio/src/test/interoperability/studio_browser.mjs $evidence "$tools/node_modules/playwright/index.mjs" $chrome "$tools/node_modules/axe-core/axe.min.js"
     if ($LASTEXITCODE -ne 0) { throw 'Studio browser verification failed.' }
 } finally {
     New-Item -ItemType File "$evidence/stop" -Force | Out-Null

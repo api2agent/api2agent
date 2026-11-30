@@ -1,51 +1,46 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { downloadConfiguration, StudioError, studioRequest, takeBootstrap } from './api'
-import { ErrorNotice, Status } from './controls'
-import { newDraft, reviewChanges, reviewPayload, reviewable } from './model'
-import type { Discovery, Json, Operation, ReportEntry, ReviewDraft, StudioState } from './model'
-import { Connection, ImportSource, OperationSummary, Permissions, Protocols, StageHeader } from './setup'
+import { downloadConfiguration, downloadDeployment, StudioError, studioRequest, takeBootstrap } from './api'
+import { ErrorNotice } from './controls'
+import { StudioInspection } from './inspection'
+import { fieldKey, knownPeers, newDraft, parameterSchema, responseFields, reviewPayload, reviewable } from './model'
+import type { Arguments, Discovery, Mode, Operation, ReportEntry, ReviewDraft, StudioState } from './model'
+import { StudioIcon } from './studio-icons'
 import { Verification } from './verification'
+import { AgentStep, ConnectionStep, ImportStep, SecurityStep } from './wizard-forms'
+import type { AccessSettings, AgentSettings, ConnectionSettings } from './wizard-forms'
 import './studio.css'
 
-const stages = [
-  { label: 'Import', title: 'Import an OpenAPI document', description: 'Bring in a source API and select a read operation to review.' },
-  { label: 'Connection', title: 'Review the upstream connection', description: 'Confirm the base URL and authentication required by the source API.' },
-  { label: 'Protocols', title: 'Choose agent protocols', description: 'Select the interfaces that can expose this operation.' },
-  { label: 'Permissions', title: 'Set operation permissions', description: 'Control the arguments, response fields, and destinations that the operation can use.' },
-  { label: 'Verification', title: 'Verify a protocol invocation', description: 'Inspect discovery and exercise the reviewed operation through a protocol client.' },
+const steps = [
+  { name: 'Import', title: 'Import your OpenAPI', help: 'Upload a file or enter its URL.', icon: 'file' },
+  { name: 'Connection', title: 'Connect to your API', help: 'Choose how to test the converted API.', icon: 'plug' },
+  { name: 'Agent', title: 'Configure your agent', help: '', icon: 'a2a' },
+  { name: 'Security', title: 'Choose what to expose', help: 'Only selected operations can be used.', icon: 'shield' },
+  { name: 'Test', title: 'Test your agent', help: 'Run a request through your converted API.', icon: 'play' },
 ] as const
 
-function Masthead({ signedIn, busy, signOut }: { signedIn: boolean; busy: boolean; signOut: () => void }) {
-  return <header className="masthead">
-    <div className="masthead-inner">
-      <div className="brand"><span className="brand-mark" aria-hidden="true"><span>{'{›}'}</span></span><span>API2Agent</span><span className="brand-divider" aria-hidden="true" /><span className="brand-product">Studio</span></div>
-      {signedIn && <div className="session-actions"><span className="session-status"><span aria-hidden="true" />Local session</span>
-        <button type="button" className="button sign-out" disabled={busy} onClick={signOut}>Sign out</button></div>}
-    </div>
-  </header>
+type Runner = <T>(task: () => Promise<T>, done?: (value: T) => void) => Promise<T | undefined>
+type Credential = { value: string } | { reference: string }
+
+const initialAccess: AccessSettings = {
+  kind: 'local', publicOrigin: '', issuer: '', publicKeyPem: '', runtimeImage: '', subjects: '', serviceIdentity: '', credentialRefs: {},
 }
 
-function SignIn({ error }: { error: string }) {
-  return <main className="signin-wrapper" id="main-content">
-    <section className="signin-surface" aria-labelledby="signin-title">
-      <h1 id="signin-title">Open your local Studio</h1>
-      <p className="muted">Start Studio from your terminal to open a new browser session.</p>
-      <ErrorNotice message={error} />
-    </section>
-  </main>
-}
-
-function selectDefault(state: StudioState): Operation | undefined {
-  return state.operations.find(operation => Object.hasOwn(state.reviews, operation.operationId))
-    ?? state.operations.find(reviewable) ?? state.operations[0]
+function Header({ connected, busy, mode, signOut }: { connected: boolean; busy: boolean; mode?: Mode; signOut: () => void }) {
+  return <header className="masthead"><div className="masthead-inner">
+    <div className="brand"><span className="brand-mark"><StudioIcon name="a2a" /></span><span>API2Agent <span className="brand-product">Studio</span></span></div>
+    {connected && <div className="session-actions">
+      {mode && <span className={`mode-chip mode-${mode.toLowerCase()}`}><StudioIcon name={mode === 'MOCK' ? 'box' : 'plug'} />{mode === 'MOCK' ? 'Mock' : 'Live'}</span>}
+      <button className="button quiet" type="button" disabled={busy} onClick={signOut}>Sign out</button>
+    </div>}
+  </div></header>
 }
 
 function App() {
   const [state, setState] = useState<StudioState>()
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [mode, setMode] = useState<Mode>()
   const [error, setError] = useState('')
   const pending = useRef(false)
 
@@ -57,8 +52,7 @@ function App() {
       try {
         setLoading(true)
         setError('')
-        if (bootstrap) setState(await studioRequest('/session', { method: 'POST', body: { bootstrap } }))
-        else setState(await studioRequest('/state'))
+        setState(bootstrap ? await studioRequest('/session', { method: 'POST', body: { bootstrap } }) : await studioRequest('/state'))
       } catch (failure) {
         if (bootstrap || !(failure instanceof StudioError && failure.status === 401)) setError((failure as Error).message)
       } finally {
@@ -75,23 +69,21 @@ function App() {
     return () => window.removeEventListener('hashchange', launch)
   }, [])
 
-  async function run<T>(operation: () => Promise<T>, success?: (result: T) => void): Promise<T | undefined> {
+  const run: Runner = async (task, done) => {
     if (pending.current) return undefined
     pending.current = true
     setBusy(true)
     setError('')
-    setMessage('')
     try {
-      const result = await operation()
-      success?.(result)
-      return result
+      const value = await task()
+      done?.(value)
+      return value
     } catch (failure) {
-      if (state && failure instanceof StudioError && failure.status === 401) {
+      if (failure instanceof StudioError && failure.status === 401) {
         setState(undefined)
-        setError('The Studio session expired. Sign in to continue.')
-      } else {
-        setError((failure as Error).message)
-      }
+        setMode(undefined)
+        setError('Open a new Studio session to continue.')
+      } else setError((failure as Error).message)
       return undefined
     } finally {
       pending.current = false
@@ -99,149 +91,297 @@ function App() {
     }
   }
 
-  function signOut() {
-    if (!state) return
-    void run(() => studioRequest('/session', { method: 'DELETE', csrf: state.csrf }), () => setState(undefined))
-  }
-
   return <>
     <a className="skip-link" href="#main-content">Skip to main content</a>
-    <Masthead signedIn={!!state} busy={busy} signOut={signOut} />
-    {loading ? <main id="main-content" className="signin-wrapper"><p role="status">Opening local Studio…</p></main> : state
-      ? <Workbench key={state.csrf} state={state} setState={setState} busy={busy} error={error} message={message} setMessage={setMessage} setError={setError} run={run} />
-      : <SignIn error={error} />}
+    <Header connected={!!state} busy={busy} mode={mode} signOut={() => {
+      if (state) void run(() => studioRequest('/session', { method: 'DELETE', csrf: state.csrf }), () => { setState(undefined); setMode(undefined) })
+    }} />
+    {loading ? <main id="main-content" className="signin-wrapper"><p role="status">Opening Studio…</p></main> : state
+      ? <Wizard key={state.csrf} state={state} setState={setState} busy={busy} error={error} run={run} setError={setError} showMode={setMode} />
+      : <main id="main-content" className="signin-wrapper"><section className="signin-surface">
+        <span className="source-symbol"><StudioIcon name="lock" /></span><h1>Open your local Studio</h1>
+        <p>Start Studio from your terminal to open a browser session.</p><ErrorNotice message={error} />
+      </section></main>}
   </>
 }
 
-function Workbench({ state, setState, busy, error, message, setMessage, setError, run }: {
-  state: StudioState
-  setState: (state: StudioState) => void
-  busy: boolean
-  error: string
-  message: string
-  setMessage: (message: string) => void
-  setError: (message: string) => void
-  run: <T>(operation: () => Promise<T>, success?: (result: T) => void) => Promise<T | undefined>
+function Wizard({ state, setState, busy, error, run, setError, showMode }: {
+  state: StudioState; setState: (value: StudioState) => void; busy: boolean; error: string; run: Runner;
+  setError: (value: string) => void; showMode: (mode?: Mode) => void;
 }) {
-  const initial = selectDefault(state)
-  const [selected, setSelected] = useState(initial?.operationId ?? '')
-  const [drafts, setDrafts] = useState<Record<string, ReviewDraft>>({})
   const [stage, setStage] = useState(0)
-  const [furthest, setFurthest] = useState(initial && Object.hasOwn(state.reviews, initial.operationId) ? 4 : 0)
+  const [furthest, setFurthest] = useState(Object.keys(state.reviews).length ? 4 : 0)
+  const [drafts, setDrafts] = useState<Record<string, ReviewDraft>>({})
+  const [selected, setSelected] = useState(Object.keys(state.reviews))
+  const [safeReadConfirmed, setSafeReadConfirmed] = useState(!!selected.length)
+  const [excluded, setExcluded] = useState(!!selected.length)
+  const [agent, setAgent] = useState<AgentSettings>(() => agentSettings(state))
+  const [connection, setConnection] = useState<ConnectionSettings>(() => connectionSettings(state))
+  const [access, setAccess] = useState(initialAccess)
+  const [testOperation, setTestOperation] = useState('')
+  const [inspection, setInspection] = useState(false)
+  const [connectionStatus, setConnectionStatus] = useState<{ ok: boolean; message: string }>()
+  const title = useRef<HTMLHeadingElement>(null)
+  const panel = useRef<HTMLElement>(null)
   const focus = useRef(false)
-  const stageContent = useRef<HTMLElement>(null)
-  const operation = state.operations.find(item => item.operationId === selected)
-  const review = operation && Object.hasOwn(state.reviews, selected) ? state.reviews[selected] : undefined
-  const draft = operation ? Object.hasOwn(drafts, selected) ? drafts[selected] : newDraft(operation, state.demo, review) : undefined
-  const inReview = operation && draft && reviewable(operation)
+  const invalidation = useRef<Promise<unknown> | undefined>(undefined)
+  const connectionOperation = state.operations.find(operation => state.demo && operation.operationId === 'getProduct')
+    ?? state.operations.find(operation => reviewable(operation) && (!!state.wizard?.serverUrl && operation.serverOptions.includes(state.wizard.serverUrl)))
+    ?? state.operations.find(reviewable)
+  const approved = state.operations.filter(item => Object.hasOwn(state.reviews, item.operationId))
+  const operation = approved.find(item => item.operationId === testOperation)
+    ?? approved.find(item => state.demo && item.operationId === 'getProduct')
+    ?? approved.find(item => item.parameters.every(parameter => !parameter.required)) ?? approved[0]
+  const connectionDraft = connectionOperation ? draftFor(connectionOperation) : undefined
 
   useEffect(() => {
-    if (focus.current) stageContent.current?.querySelector<HTMLElement>('#stage-title')?.focus()
+    if (focus.current) title.current?.focus()
     focus.current = false
-  }, [stage])
+    showMode(stage === 0 && !inspection ? undefined : connection.mode)
+  }, [stage, inspection, connection.mode, showMode])
 
   useEffect(() => {
-    if (error) stageContent.current?.querySelector<HTMLElement>('[role="alert"]')?.focus()
+    if (error) {
+      const invalid = panel.current?.querySelector<HTMLElement>('[aria-invalid="true"], input:invalid, select:invalid')
+      ;(invalid ?? panel.current?.querySelector<HTMLElement>('[role="alert"]'))?.focus()
+    }
   }, [error])
 
-  function navigate(index: number) {
-    if (stage === index) return
-    focus.current = true
-    setStage(index)
+  function post<T>(path: string, body: unknown) {
+    return studioRequest<T>(path, { method: 'POST', csrf: state.csrf, body })
+  }
+
+  function draftFor(item: Operation): ReviewDraft {
+    const review = state.reviews[item.operationId]
+    const value = drafts[item.operationId] ?? newDraft(item, state.demo, review)
+    if (connection.mode === 'LIVE') {
+      const serverUrl = value.serverUrl || state.wizard?.serverUrl || ''
+      return { ...value, serverUrl, peers: knownPeers(item, serverUrl).join('\n'), liveAllowed: true, protocols: agent.protocols }
+    }
+    const serverUrl = value.serverUrl || item.serverOptions[0] || 'https://mock.invalid'
+    const alternative = value.securityAlternative || (item.security.alternatives.length ? '0' : '')
+    const anonymous = !item.security.alternatives.length || !Object.keys(item.security.alternatives[Number(alternative)] ?? {}).length
+    const availableOutput = state.demo ? responseFields(item) : []
+    const defaultOutput = (availableOutput.find(field => field.pointer === '/id') ?? availableOutput[0])?.pointer ?? ''
+    return { ...value, serverUrl, securityAlternative: alternative, liveAllowed: false, peers: '',
+      confirmedNoAuthentication: anonymous, protocols: agent.protocols,
+      resourcePath: value.resourcePath || mockPath(item, serverUrl), outputPointers: review || drafts[item.operationId]?.outputPointers !== undefined
+        ? value.outputPointers : defaultOutput,
+      argumentProfile: { ...Object.fromEntries(item.parameters.filter(parameter => parameter.required && parameter.location !== 'path')
+        .map(parameter => [fieldKey(parameter), sampleInput(parameter)])), ...value.argumentProfile } }
+  }
+
+  function navigate(next: number) {
+    if (next !== stage || inspection) {
+      focus.current = true
+      setStage(next)
+      setInspection(false)
+    }
     setError('')
-    setMessage('')
   }
 
-  function advance(index: number) {
-    setFurthest(Math.max(index, furthest))
-    navigate(index)
+  function advance(next: number) {
+    setFurthest(value => Math.max(value, next))
+    navigate(next)
   }
 
-  function selectOperation(id: string) {
-    setSelected(id)
-    setError('')
-    setMessage('')
-    setFurthest(Object.hasOwn(state.reviews, id) && !Object.hasOwn(drafts, id) ? 4 : 0)
+  function changed(item?: string) {
+    setFurthest(value => Math.min(stage, value))
+    setConnectionStatus(undefined)
+    const hasEvidence = state.report.some(entry => (!item || item === entry.operation) && entry.status !== 'UNTESTED')
+    if (!hasEvidence) return
+    setState({ ...state, report: state.report.map(entry => !item || item === entry.operation
+      ? { operation: entry.operation, protocol: entry.protocol, mode: entry.mode, status: 'UNTESTED' } : entry) })
+    const request = (invalidation.current ?? Promise.resolve()).then(() => post('/invalidate-results', item ? { operation: item } : {}))
+    void request.catch(() => setError('Save the review again before running a new test.'))
+    invalidation.current = request
   }
 
-  function replaceState(next: StudioState) {
+  function replace(next: StudioState) {
     setState(next)
     setDrafts({})
-    const first = selectDefault(next)
-    setSelected(first?.operationId ?? '')
-    setFurthest(first && Object.hasOwn(next.reviews, first.operationId) ? 4 : 0)
-    setMessage(`${next.operations.length} ${next.operations.length === 1 ? 'operation' : 'operations'} loaded.`)
+    setSelected([])
+    setSafeReadConfirmed(false)
+    setExcluded(false)
+    setAgent(agentSettings(next))
+    setConnection(connectionSettings(next))
+    setAccess(initialAccess)
+    setConnectionStatus(undefined)
+    setFurthest(0)
+    setStage(0)
+    setInspection(false)
+    setTestOperation('')
+    invalidation.current = undefined
   }
 
-  function change(update: Partial<ReviewDraft>) {
-    if (!draft) return
-    setDrafts(previous => ({ ...previous, [selected]: { ...draft, ...update } }))
-    setFurthest(stage)
+  function changeDraft(item: Operation, update: Partial<ReviewDraft>) {
+    setDrafts(previous => ({ ...previous, [item.operationId]: { ...draftFor(item), ...update } }))
+    if (stage === 3) setSafeReadConfirmed(false)
+    changed()
+  }
+
+  function saveConnection(next: number) {
+    const destination = connection.mode === 'LIVE' ? connectionDraft?.serverUrl.trim() : ''
+    void run(async () => {
+      await invalidation.current
+      return post<StudioState>('/wizard', { ...connection, serverUrl: destination })
+    }, value => { setState(value); advance(next) })
+  }
+
+  function checkConnection() {
+    if (!connectionOperation || !connectionDraft) return
+    void run(async () => {
+      const serverUrl = connectionDraft.serverUrl.trim()
+      await invalidation.current
+      setState(await post<StudioState>('/wizard', { ...connection, serverUrl }))
+      return post<{ message: string }>('/check-connection', { operation: connectionOperation.operationId, serverUrl,
+        securityAlternative: connectionDraft.securityAlternative === '' ? undefined : Number(connectionDraft.securityAlternative) })
+    }, value => setConnectionStatus({ ok: true, message: value.message }))
+  }
+
+  async function saveCredential(item: Operation, scheme: string, credential: Credential) {
+    const settings = draftFor(item)
+    const next = await run(async () => {
+      await post('/secret', { operation: item.operationId, scheme, ...credential, serverUrl: settings.serverUrl.trim(),
+        securityAlternative: settings.securityAlternative === '' ? undefined : Number(settings.securityAlternative) })
+      return studioRequest<StudioState>('/state')
+    }, setState)
+    return !!next
   }
 
   function approve() {
-    if (!operation || !draft) return
     void run(async () => {
-      const payload = reviewPayload(operation, draft)
-      return reviewChanges(payload, review) ? studioRequest<StudioState>('/review', { method: 'POST', body: payload, csrf: state.csrf }) : state
-    }, next => {
-      setState(next)
-      setDrafts(previous => {
-        const updated = { ...previous }
-        delete updated[selected]
-        return updated
-      })
-      advance(4)
-      setMessage('Operation approved.')
-    })
+      await invalidation.current
+      const operations = state.operations.filter(item => selected.includes(item.operationId)).map(item => ({
+        ...reviewPayload(item, draftFor(item)), excludedUnsupported: excluded,
+      }))
+      return post<StudioState>('/reviews', { operations, confirmedRead: safeReadConfirmed })
+    }, value => { setState(value); setTestOperation(''); advance(4) })
   }
 
-  return <main className="workspace" id="main-content">
-    <div className="workspace-intro"><div><h1>API workspace</h1><p>Review and verify the REST operations you want to expose to agents.</p></div>
-      {state.operations.length > 0 && <div className="workspace-status"><Status tone={state.demo ? 'accent' : 'neutral'}>{state.demo ? 'Demo source' : 'OpenAPI source'}</Status>
-        <span>{Object.keys(state.reviews).length} of {state.operations.length} reviewed</span></div>}
-    </div>
-    <nav className="stage-nav" aria-label="Setup stages">
-      <ol>{stages.map((item, index) => <li key={item.label}>
-        <button type="button" className={`stage-button ${index === stage ? 'active-stage' : ''}`}
-          onClick={() => navigate(index)} disabled={busy || index > furthest} aria-current={index === stage ? 'step' : undefined}>
-          <span className="step-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>
-        </button>
-      </li>)}</ol>
-    </nav>
-    <div className="workspace-grid">
-      <section className="work-panel" ref={stageContent} aria-labelledby="stage-title">
-        <StageHeader title={stages[stage].title} description={stages[stage].description} />
-        <div className="work-body">
-          <ErrorNotice message={error} />
-          <div className="notice-slot" role="status">{busy ? 'Working with the local runtime…' : message}</div>
-          {stage === 0 && <>
-            <ImportSource state={state} selected={selected} busy={busy} selectOperation={selectOperation}
-              loadDemo={() => { void run(() => studioRequest<StudioState>('/demo', { method: 'POST', body: {}, csrf: state.csrf }), replaceState) }}
-              importSource={file => { void run(async () => studioRequest<StudioState>('/import', {
-                method: 'POST', body: { filename: file.name, source: await file.text() }, csrf: state.csrf,
-              }), replaceState) }} />
-            <div className="step-actions"><button type="button" className="button primary" disabled={busy || !inReview} onClick={() => advance(1)}>Continue to connection</button></div>
-          </>}
-          {inReview && stage === 1 && <Connection operation={operation} draft={draft} change={change} busy={busy} next={() => advance(2)} previous={() => navigate(0)} />}
-          {inReview && stage === 2 && <Protocols operation={operation} draft={draft} change={change} busy={busy} next={() => advance(3)} previous={() => navigate(1)} />}
-          {inReview && stage === 3 && <Permissions operation={operation} draft={draft} change={change} busy={busy} next={approve} previous={() => navigate(2)} approved={!!review} demo={state.demo} />}
-          {inReview && stage === 4 && review && <Verification key={selected} state={state} operation={operation} review={review} busy={busy}
-            previous={() => navigate(3)}
-            inspect={mode => run(() => studioRequest<Discovery>('/inspect', { method: 'POST', body: { operation: selected, mode }, csrf: state.csrf }))}
-            verify={(protocol, mode, confirmedLive, args) => run(() => studioRequest<ReportEntry>('/verify', {
-              method: 'POST', body: { operation: selected, protocol, mode, confirmedLive, arguments: args() }, csrf: state.csrf,
-            }), result => setState({ ...state, report: state.report.map(entry => entry.operation === selected && entry.mode === mode && entry.protocol === protocol ? result : entry) }))}
-            storeSecret={(scheme, value) => { void run(async () => {
-              await studioRequest('/secret', { method: 'POST', body: { operation: selected, scheme, value }, csrf: state.csrf })
-              return studioRequest<StudioState>('/state')
-            }, next => { setState(next); setMessage('Temporary credential set.') }) }}
-            download={() => { void run(() => studioRequest<Json>('/configuration'), downloadConfiguration) }} />}
-        </div>
-      </section>
-      <OperationSummary operation={operation} review={review} draft={draft} demo={state.demo} />
-    </div>
+  const report = state.report.filter(item => item.mode === 'LIVE' && item.status === 'PASSED')
+  const livePassed = approved.some(item => state.reviews[item.operationId].protocols.every(protocol =>
+    report.some(result => result.operation === item.operationId && result.protocol === protocol)))
+  const exportReason = !state.deploymentEnabled ? 'Open Studio from the CLI to export a deployment.'
+    : !livePassed ? 'Pass a Live test before exporting.'
+    : access.kind !== 'protected' || ![access.publicOrigin, access.issuer, access.publicKeyPem, access.runtimeImage, access.subjects, access.serviceIdentity].every(value => value.trim())
+      ? 'Complete Protected service in Security.'
+      : approved.some(item => state.reviews[item.operationId].credentials.some(scheme => !access.credentialRefs[`${item.operationId}:${scheme}`]?.startsWith('file:')))
+        ? 'Add a mounted file reference for each credential.' : ''
+  const inspect = (mode: Mode) => run(async () => {
+    await invalidation.current
+    return post<Discovery>('/inspect', { operation: operation?.operationId, mode })
+  })
+  const exportPackage = () => { if (!exportReason) void run(async () => {
+    await invalidation.current
+    await downloadDeployment(packageSettings(state, access), state.csrf)
+  }) }
+  const check = operation && <Verification key={`${operation.operationId}:${connection.mode}`} state={state} operation={operation}
+    review={state.reviews[operation.operationId]} busy={busy} mode={connection.mode} agentName={agent.name} selectOperation={setTestOperation}
+    inspect={inspect} verify={(protocol, mode, confirmedLive, args: Arguments) => run(async () => {
+      await invalidation.current
+      const result = await post<ReportEntry>('/verify', { operation: operation.operationId, protocol, mode, confirmedLive, arguments: args })
+      setState(await studioRequest<StudioState>('/state'))
+      return result
+    })} previous={() => navigate(3)} openStudio={inspection ? undefined : () => setInspection(true)}
+    download={exportPackage} exportReady={!exportReason} exportReason={exportReason} invalidateEvidence={() => changed(operation.operationId)}
+    downloadReview={state.demo ? undefined : () => { void run(() => studioRequest('/configuration'), downloadConfiguration) }} />
+
+  if (inspection && operation) return <main className="workspace workspace-inspection" id="main-content">
+    <ErrorNotice message={error} /><StudioInspection state={state} operation={operation} agentName={agent.name} busy={busy}
+      selectOperation={setTestOperation} inspect={inspect} mode={connection.mode} editConfiguration={() => navigate(3)}
+      exportReady={!exportReason} exportReason={exportReason} download={exportPackage} playground={check} />
   </main>
+
+  return <main className="workspace" id="main-content">
+    <nav className="stage-nav" aria-label="Setup steps"><ol>{steps.map((step, index) => <li key={step.name}>
+      <button className="stage-button" type="button" aria-current={index === stage ? 'step' : undefined} aria-label={step.name}
+        disabled={index > furthest || busy} onClick={() => navigate(index)}>
+        <span className="stage-dot"><StudioIcon name={index < stage ? 'check' : step.icon} /></span><span>{step.name}</span></button>
+    </li>)}</ol><div className="mobile-progress"><span>Step {stage + 1} of 5</span><strong>{steps[stage].name}</strong>
+      <progress value={stage + 1} max={5} aria-label="Setup progress" /></div></nav>
+    <section ref={panel} className="work-panel" aria-labelledby="stage-title" aria-busy={busy}>
+      <header className="stage-header"><h1 id="stage-title" tabIndex={-1} ref={title}>{steps[stage].title}</h1>
+        {steps[stage].help && <p>{steps[stage].help}</p>}</header>
+      {stage !== 0 && <ErrorNotice message={error} />}
+      {stage === 0 && <ImportStep state={state} source={state.source} approvedSources={state.approvedSources} busy={busy} error={error}
+        next={() => advance(1)} loadDemo={() => { void run(() => post<StudioState>('/demo', {}), replace) }}
+        importFile={file => { void run(async () => post<StudioState>('/import', { filename: file.name, source: await file.text() }), replace) }}
+        importUrl={url => { void run(() => post<StudioState>('/import', { url }), replace) }} />}
+      {stage === 1 && <ConnectionStep operation={connectionOperation} draft={connectionDraft} busy={busy}
+        connection={connection} changeConnection={update => { setConnection(value => ({ ...value, ...update })); changed() }}
+        change={update => { if (connectionOperation) changeDraft(connectionOperation, update) }}
+        checkConnection={checkConnection} connectionStatus={connectionStatus} liveAvailable={!state.demo}
+        credentialStates={connectionOperation ? state.credentialStatus?.[connectionOperation.operationId] : undefined}
+        saveCredential={connectionOperation ? (scheme, value) => saveCredential(connectionOperation, scheme, value) : undefined}
+        next={() => saveConnection(2)} previous={() => navigate(0)} />}
+      {stage === 2 && <AgentStep agent={agent} busy={busy} changeAgent={update => { setAgent(value => ({ ...value, ...update })); changed() }}
+        next={() => { void run(async () => { await invalidation.current; return post<StudioState>('/wizard', { agentName: agent.name.trim(), protocols: agent.protocols }) }, value => {
+          setState(value); advance(3)
+        }) }} previous={() => navigate(1)} />}
+      {stage === 3 && <SecurityStep state={state} selected={selected} drafts={Object.fromEntries(state.operations.filter(reviewable).map(item => [item.operationId, draftFor(item)]))}
+        select={value => { setSelected(value); changed() }} changeReview={(id, update) => {
+          const item = state.operations.find(candidate => candidate.operationId === id)
+          if (item) changeDraft(item, update)
+        }} safeReadConfirmed={safeReadConfirmed} setSafeReadConfirmed={value => { setSafeReadConfirmed(value); changed() }}
+        excluded={excluded} setExcluded={value => { setExcluded(value); changed() }} access={access}
+        changeAccess={update => { setAccess(value => ({ ...value, ...update })); changed() }} mode={connection.mode}
+        busy={busy} next={approve} previous={() => navigate(2)} />}
+      {stage === 4 && check}
+    </section>
+    {state.source && <div className="workspace-footer"><button type="button" className="button quiet" disabled={busy} onClick={() => {
+      if (window.confirm('Reset Studio? This clears your review and temporary credentials.')) void run(() => post<StudioState>('/reset', {}), replace)
+    }}><StudioIcon name="reset" />Start over</button></div>}
+  </main>
+}
+
+function agentSettings(state: StudioState): AgentSettings {
+  return { name: state.wizard?.agentName || state.source?.title || '', version: state.source?.version || '', protocols: state.wizard?.protocols ?? ['A2A', 'MCP'] }
+}
+
+function connectionSettings(state: StudioState): ConnectionSettings {
+  return { mode: state.wizard?.mode ?? 'MOCK', environment: state.wizard?.environment || 'sandbox',
+    destinationConfirmed: state.wizard?.destinationConfirmed ?? false, productionConfirmed: state.wizard?.productionConfirmed ?? false }
+}
+
+function sampleInput(parameter: Operation['parameters'][number]): string {
+  const schema = parameterSchema(parameter)
+  if (schema.type === 'array') return schema.items.type === 'string' ? '["sample"]' : schema.items.type === 'boolean' ? '[true]' : '[1]'
+  const example = schema.enum?.[0] ?? schema.default
+  if (example !== undefined) return typeof example === 'string' ? example : JSON.stringify(example)
+  return schema.type === 'string' ? 'sample' : schema.type === 'boolean' ? 'true' : String(schema.minimum ?? schema.maximum ?? 1)
+}
+
+function mockPath(operation: Operation, server: string): string {
+  const base = new URL(server).pathname.replace(/\/$/, '')
+  return base + operation.pathTemplate.replace(/\{([^}]+)\}/g, (original, name: string) => {
+    const parameter = operation.parameters.find(item => item.location === 'path' && item.name === name)
+    if (!parameter) return original
+    const value = sampleInput(parameter)
+    return parameterSchema(parameter).type === 'array'
+      ? (JSON.parse(value) as unknown[]).map(item => encodeURIComponent(String(item))).join(',') : encodeURIComponent(value)
+  })
+}
+
+function packageSettings(state: StudioState, access: AccessSettings) {
+  const tokenRoutes = new Map<string, string[]>()
+  const oauthClients: Record<string, { issuer: string; endpoint: string; clientId: string }> = {}
+  const operations = Object.fromEntries(Object.entries(state.reviews).map(([id, review]) => {
+    const operation = state.operations.find(item => item.operationId === id)
+    const credentials = Object.fromEntries(review.credentials.map(scheme => {
+      const profile = operation?.oauthClients?.[scheme]
+      if (profile) {
+        oauthClients[scheme] = { issuer: profile.issuer, endpoint: profile.tokenUrl, clientId: profile.clientId }
+        tokenRoutes.set(profile.tokenUrl, profile.peers ?? [])
+      }
+      return [scheme, access.credentialRefs[`${id}:${scheme}`].trim().replace(/^file:\/run\/secrets\//, 'file:')]
+    }))
+    return [id, { subjects: access.subjects.split(/\s*[,\n]\s*/).map(value => value.trim()).filter(Boolean),
+      serviceIdentity: access.serviceIdentity.trim(), peers: review.peers, credentials }]
+  }))
+  return { version: 1, publicOrigin: access.publicOrigin.trim(), issuer: access.issuer.trim(), publicKeyPem: access.publicKeyPem.trim(),
+    runtimeImage: access.runtimeImage.trim(), requiredMcpScopes: [], oauthClients,
+    tokenRoutes: [...tokenRoutes].map(([address, peers]) => ({ address, peers })), operations }
 }
 
 const mount = document.getElementById('root')

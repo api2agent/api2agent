@@ -4,16 +4,20 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.openapi.CatalogArtifact;
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static io.api2agent.cli.PackageJson.*;
 
@@ -46,8 +50,25 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
     }
 
     static void export(Path reviewPath, Path deployment, Path directory) throws IOException {
-        var review = review(reviewPath);
-        var config = object(readFile(deployment));
+        writeDirectory(directory, files(review(reviewPath), object(readFile(deployment))));
+    }
+
+    static byte[] archive(JsonNode review, JsonNode deployment) throws IOException {
+        var files = files(review(object(review).deepCopy()), object(deployment).deepCopy());
+        var encoded = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(encoded, StandardCharsets.UTF_8)) {
+            for (var entry : files.entrySet()) {
+                var item = new ZipEntry(entry.getKey());
+                item.setTimeLocal(LocalDateTime.of(1980, 1, 1, 0, 0));
+                zip.putNextEntry(item);
+                zip.write(entry.getValue());
+                zip.closeEntry();
+            }
+        }
+        return encoded.toByteArray();
+    }
+
+    private static Map<String, byte[]> files(Review review, ObjectNode config) throws IOException {
         fields(config, "version", "publicOrigin", "issuer", "publicKeyPem", "runtimeImage", "requiredMcpScopes",
                 "tokenRoutes", "oauthClients", "operations");
         version(config, "version", 1);
@@ -79,7 +100,7 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
         var hashes = lock.putObject("sha256");
         files.forEach((name, contents) -> hashes.put(name, sha256(contents)));
         files.put(LOCK, bytes(lock));
-        writeDirectory(directory, files);
+        return files;
     }
 
     static DeploymentPackage load(Path directory) throws IOException {
@@ -123,7 +144,10 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
     }
 
     private static Review review(Path file) throws IOException {
-        var document = object(readFile(file));
+        return review(object(readFile(file)));
+    }
+
+    private static Review review(ObjectNode document) throws IOException {
         fields(document, "version", "artifactSha256", "artifact", "reviews", "digest");
         version(document, "version", 1);
         var reviewHash = digest(document, "digest");

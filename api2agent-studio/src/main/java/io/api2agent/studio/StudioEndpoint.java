@@ -51,6 +51,7 @@ final class StudioEndpoint extends HttpServlet {
     private final Function<String, List<String>> bootstrap;
     private final StudioConnections connections;
     private final boolean loadDemo;
+    private final StudioDeployment deployment;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final Semaphore admission = new Semaphore(4);
     private final ScheduledThreadPoolExecutor cleanup = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().factory());
@@ -61,10 +62,16 @@ final class StudioEndpoint extends HttpServlet {
 
     StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections,
                    boolean loadDemo) {
+        this(boundary, bootstrap, connections, loadDemo, null);
+    }
+
+    StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections,
+                   boolean loadDemo, StudioDeployment deployment) {
         this.boundary = boundary;
         this.bootstrap = bootstrap;
         this.connections = connections;
         this.loadDemo = loadDemo;
+        this.deployment = deployment;
         cleanup.setRemoveOnCancelPolicy(true);
     }
 
@@ -141,6 +148,21 @@ final class StudioEndpoint extends HttpServlet {
                 return;
             }
             try {
+                if (path.equals("/api/deployment") && admin.method().equals("POST")) {
+                    if (deployment == null || !session.workspace().hasLiveEvidence()) {
+                        throw new IllegalArgumentException("Pass Live verification before exporting.");
+                    }
+                    var archive = deployment.export(session.workspace().configuration(), input);
+                    if (!boundary.permits(admin, session.guard(), csrf)) {
+                        error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
+                        return;
+                    }
+                    response.setContentType("application/zip");
+                    response.setHeader("Content-Disposition", "attachment; filename=api2agent-deployment.zip");
+                    response.setContentLength(archive.length);
+                    response.getOutputStream().write(archive);
+                    return;
+                }
                 var result = operation(path, admin.method(), id, session, input, response);
                 if (result != null) {
                     if (boundary.permits(admin, session.guard(), csrf)) {
@@ -164,7 +186,7 @@ final class StudioEndpoint extends HttpServlet {
         var workspace = session.workspace();
         if (method.equals("GET")) {
             return switch (path) {
-                case "/api/state" -> workspace.state(session.guard().csrfToken());
+                case "/api/state" -> state(session);
                 case "/api/configuration" -> workspace.configuration();
                 default -> missing(response);
             };
@@ -182,16 +204,34 @@ final class StudioEndpoint extends HttpServlet {
             case "/api/demo" -> {
                 fields(input);
                 workspace.demo();
-                yield workspace.state(session.guard().csrfToken());
+                yield state(session);
             }
             case "/api/import" -> {
                 workspace.importFile(input);
-                yield workspace.state(session.guard().csrfToken());
+                yield state(session);
             }
             case "/api/review" -> {
                 workspace.approve(input);
-                yield workspace.state(session.guard().csrfToken());
+                yield state(session);
             }
+            case "/api/reviews" -> {
+                workspace.approvals(input);
+                yield state(session);
+            }
+            case "/api/wizard" -> {
+                workspace.wizard(input);
+                yield state(session);
+            }
+            case "/api/invalidate-results" -> {
+                workspace.invalidate(input);
+                yield state(session);
+            }
+            case "/api/reset" -> {
+                fields(input);
+                workspace.reset();
+                yield state(session);
+            }
+            case "/api/check-connection" -> workspace.checkConnection(input);
             case "/api/secret" -> {
                 var ttl = Duration.between(Instant.now(), session.guard().expiresAt());
                 workspace.secret(input, ttl);
@@ -237,7 +277,11 @@ final class StudioEndpoint extends HttpServlet {
         cleanup.schedule(() -> expire(id, active), Math.max(0, remaining.toMillis()), TimeUnit.MILLISECONDS);
         response.setHeader("Set-Cookie", COOKIE + "=" + id + "; Path=/studio; HttpOnly; SameSite=Strict; Max-Age="
                 + Math.max(0, remaining.toSeconds()) + ("https".equals(request.scheme()) ? "; Secure" : ""));
-        json(response, 200, active.workspace().state(guard.csrfToken()));
+        json(response, 200, state(active));
+    }
+
+    private ObjectNode state(Session session) {
+        return session.workspace().state(session.guard().csrfToken()).put("deploymentEnabled", deployment != null);
     }
 
     private void expire(String id, Session session) {
@@ -271,9 +315,12 @@ final class StudioEndpoint extends HttpServlet {
 
     private static String guidance(String path) {
         return switch (path) {
-            case "/api/import" -> "Select a supported OpenAPI JSON or YAML file up to 64 KiB.";
-            case "/api/review" -> "Check the read operation, server, authentication, resource grant and output fields.";
+            case "/api/import" -> "Choose a valid OpenAPI JSON or YAML file up to 64 KB, or use an approved HTTPS URL.";
+            case "/api/review", "/api/reviews" -> "Check the selected reads, approved resources and response fields.";
             case "/api/secret" -> "Enter a value for a credential in the reviewed authentication alternative.";
+            case "/api/wizard" -> "Check the agent name, enabled protocols and approved connection.";
+            case "/api/check-connection" -> "Check the approved destination, authentication settings and credentials.";
+            case "/api/deployment" -> "Pass a Live test and finish the protected access settings and durable file references.";
             case "/api/verify", "/api/inspect" -> "Check the operation review, selected protocol, sandbox and Live confirmation.";
             default -> "Complete the operation review first.";
         };

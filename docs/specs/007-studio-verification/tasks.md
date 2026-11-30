@@ -11,3 +11,5 @@ Branch: `feature/007-studio-verification`
 | T5 | All | Run checks and record evidence | [Development status](../../DEVELOPMENT_STATUS.md) | Local checks and review complete |
 
 No task is complete until evidence is recorded.
+
+The corrective work uses the [guided setup plan](ux-plan.md) and the [UX verification matrix](ux-evidence.md). Maintainer visual acceptance is part of the publication gate.

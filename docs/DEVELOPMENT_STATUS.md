@@ -10,7 +10,7 @@ As of 30 November 2026, the foundation, local OpenAPI conversion, REST executor,
 | SPEC-004 Security | Verified locally | [Runtime contract](specs/004-security/runtime-contract.md), [acceptance checks](specs/004-security/tasks.md) and local Keycloak evidence. Maintainer acceptance and hosted CI pending. |
 | SPEC-005 MCP | Verified locally | [Protocol contract](specs/005-mcp-adapter/protocol-contract.md) and [independent client and conformance evidence](specs/005-mcp-adapter/interoperability.md). Maintainer acceptance pending. |
 | SPEC-006 A2A | Verified locally | [Versioned extension](extensions/structured-invocation/v1.md) and [independent client and TCK results](specs/006-a2a-adapter/interoperability.md). Maintainer acceptance pending. |
-| SPEC-007 Studio and verification | Verified locally | [Local launcher and verification commands](specs/007-studio-verification/usage.md) and [acceptance evidence](specs/007-studio-verification/tasks.md). Maintainer acceptance and hosted CI pending. |
+| SPEC-007 Studio and verification | Local review | [Guided setup verification](specs/007-studio-verification/ux-evidence.md). Maintainer visual acceptance and hosted CI pending. |
 | SPEC-008 CLI and deployment | Verified locally | [Package and Compose verification](specs/008-deployment-cli/tasks.md). Maintainer acceptance and hosted CI pending. |
 | SPEC-009 Release hardening | Local candidate verified | [Candidate evidence and publication gates](specs/009-release-hardening/candidate-evidence.md). |
 
@@ -140,3 +140,13 @@ The branch `feature/008-deployment-cli` starts at `30e1358`. The executable CLI 
 - The deployment exercise used the exported Compose configuration on Linux amd64, rootless Podman 5.8.1 server and Docker Compose 2.40.3. Both independent protocol SDKs invoked the real HTTPS fixture without compiling Java on the deployment host. Across ten successful upstream HTTPS reads, each used the mounted credential and excluded caller authorization. Missing credentials and altered package bytes stopped startup. The container ran with a read-only root, UID/GID 10001, dropped Linux capabilities, no new privileges and resource limits. The production listener served no Studio endpoint.
 
 The [operator guide](specs/008-deployment-cli/usage.md) documents the CLI, private mounts, trust boundaries and container verification commands. SPEC-009 records candidate results and publication gates.
+
+## Studio guided setup on 30 November 2026
+
+The branch `feature/007-studio-ux-alignment` starts at `88e1c59`. The five-step wizard uses local visual cues, one primary action per step, projected protocol results and a separate inspection workspace. The `studio` CLI command supplies the deployment ZIP exporter. Import and Live routes require separately provisioned destinations. Changing connection or protocol choices revokes the corresponding review and test evidence.
+
+- The clean Windows reactor passed 103 JVM tests, including the opt-in HTTPS and browser fixtures, and six TypeScript tests. The ZIP comparison confirmed the same file bytes as the CLI export. Staged whitespace and Gitleaks checks passed.
+- The independent Chromium test exercised Mock and Live over MCP and A2A. The synthetic HTTPS fixture observed two approved spec imports, four explicitly confirmed business reads and one OAuth token check. Two successful reads supplied projected responses and two deliberately missing resources returned HTTP 404. A separate YAML source replaced the earlier catalog and exposed only its own read candidates.
+- The browser checked keyboard entry, heading focus, layouts at 390, 768 and 1440 CSS pixels and no persistent browser storage or off-origin browser requests. axe-core 4.11.1 reported zero violations across 11 inspected screens within the configured WCAG rules.
+
+The [UX verification matrix](specs/007-studio-verification/ux-evidence.md) records the replay commands and the remaining manual and browser coverage. Maintainer visual acceptance remains a publication gate.

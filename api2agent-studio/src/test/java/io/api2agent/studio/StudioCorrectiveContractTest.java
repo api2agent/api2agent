@@ -1,0 +1,156 @@
+package io.api2agent.studio;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+import static io.api2agent.studio.StudioJson.JSON;
+import static org.junit.jupiter.api.Assertions.*;
+
+class StudioCorrectiveContractTest {
+    private static final String SOURCE = """
+            openapi: 3.1.0
+            info: {title: Inventory Control, version: '2.4'}
+            servers: [{url: 'https://inventory.example'}]
+            components:
+              securitySchemes:
+                storeKey: {type: apiKey, in: header, name: X-Store-Key}
+            security: [{storeKey: []}]
+            paths:
+              /inventory/{id}:
+                get:
+                  operationId: getInventory
+                  tags: [Inventory]
+                  parameters:
+                    - {name: id, in: path, required: true, schema: {type: string}}
+                  responses:
+                    '200':
+                      description: Available units
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            required: [stock]
+                            properties:
+                              stock:
+                                type: object
+                                required: [quantity]
+                                properties: {quantity: {type: integer, enum: [4]}}
+              /download:
+                get:
+                  operationId: getExport
+                  responses:
+                    '200':
+                      description: Download
+                      content:
+                        application/octet-stream:
+                          schema: {type: string}
+            """;
+
+    @Test
+    void displaysImportedMetadataAndRealCompatibilityCounts() throws Exception {
+        try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            var state = imported(browser);
+            assertEquals("Inventory Control", state.at("/source/title").textValue());
+            assertEquals("2.4", state.at("/source/version").textValue());
+            assertEquals("3.1.0", state.at("/source/openApiVersion").textValue());
+            assertEquals("inventory.yaml", state.at("/source/label").textValue());
+            assertEquals("FILE", state.at("/source/kind").textValue());
+            assertTrue(state.at("/source/sha256").asText("").matches("[a-f0-9]{64}"));
+            assertEquals(2, state.at("/source/counts/discovered").intValue());
+            assertEquals(1, state.at("/source/counts/unsupported").intValue());
+            assertTrue(state.path("reviews").isEmpty());
+        }
+    }
+
+    @Test
+    void importRejectsNonProvisionedSourceAndPreservesCurrentState() throws Exception {
+        try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            var state = imported(browser);
+            assertEquals(400, browser.request("POST", "/import", """
+                    {"url":"https://127.0.0.1:65535/openapi.json"}
+                    """, true).statusCode());
+            var current = browser.json("GET", "/state", null);
+            assertEquals(state.path("source"), current.path("source"));
+            assertEquals(state.path("operations"), current.path("operations"));
+        }
+    }
+
+    @Test
+    void runsBothProtocolsForAnImportedProtectedApiWithoutContactingItsOrigin() throws Exception {
+        try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            imported(browser);
+            browser.json("POST", "/wizard", """
+                    {"mode":"MOCK","agentName":"Inventory Agent","protocols":["A2A","MCP"]}
+                    """);
+            assertEquals(400, browser.request("POST", "/review", selection(false), true).statusCode());
+            browser.json("POST", "/review", selection(true));
+            for (String protocol : Set.of("A2A", "MCP")) {
+                var result = browser.json("POST", "/verify", """
+                        {"operation":"getInventory","mode":"MOCK","protocol":"%s","confirmedLive":false,
+                         "arguments":{"parameters":{"path":{"id":"in-stock"}}}}
+                        """.formatted(protocol));
+                assertEquals("PASSED", result.path("status").textValue(), result::toString);
+                assertTrue(result.path("synthetic").booleanValue());
+                assertEquals(4, result.at("/body/body/stock/quantity").intValue());
+            }
+        }
+    }
+
+    @Test
+    void protocolChangesRevokeApprovalsAndBlockExportOfStaleReview() throws Exception {
+        try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            imported(browser);
+            browser.json("POST", "/wizard", """
+                    {"mode":"MOCK","agentName":"Inventory Agent","protocols":["A2A","MCP"]}
+                    """);
+            browser.json("POST", "/review", selection(true));
+            assertEquals(200, browser.request("GET", "/configuration", null, false).statusCode());
+            var state = browser.json("POST", "/wizard", """
+                    {"protocols":["MCP"]}
+                    """);
+            assertEquals("MCP", state.at("/wizard/protocols/0").textValue());
+            assertTrue(state.path("reviews").isEmpty());
+            assertTrue(state.path("report").isEmpty());
+            assertEquals(400, browser.request("GET", "/configuration", null, false).statusCode());
+            assertEquals(403, browser.request("POST", "/reset", "{}", false).statusCode());
+            assertTrue(browser.json("POST", "/reset", "{}").path("operations").isEmpty());
+        }
+    }
+
+    @Test
+    void directDeploymentRequestCannotBypassCurrentLiveEvidence() throws Exception {
+        var exports = new AtomicInteger();
+        var connections = new StudioConnections(Set.of(), Set.of(), java.util.Map.of());
+        try (var studio = StudioServer.start(0, connections, false, (review, deployment) -> {
+            exports.incrementAndGet();
+            return new byte[0];
+        }); var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            imported(browser);
+            browser.json("POST", "/wizard", "{\"mode\":\"MOCK\"}");
+            browser.json("POST", "/review", selection(true));
+            assertEquals(400, browser.request("POST", "/deployment", "{}", true).statusCode());
+            assertEquals(0, exports.get());
+        }
+    }
+
+    private static JsonNode imported(StudioHttpTest.Browser browser) throws Exception {
+        return browser.json("POST", "/import", JSON.createObjectNode()
+                .put("filename", "inventory.yaml").put("source", SOURCE).toString());
+    }
+
+    private static String selection(boolean excludesUnsupported) {
+        return """
+                {"operation":"getInventory","serverUrl":"https://inventory.example","securityAlternative":0,
+                 "confirmedNoAuthentication":false,"protocols":["A2A","MCP"],"resourcePath":"/inventory/in-stock",
+                 "argumentProfile":{},"outputPointers":["/stock/quantity"],"peers":[],"liveAllowed":false,
+                 "excludedUnsupported":%b}
+                """.formatted(excludesUnsupported);
+    }
+}

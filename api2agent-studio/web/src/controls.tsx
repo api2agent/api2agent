@@ -78,18 +78,28 @@ function TypedField({ parameter, value, onChange, required, fixed }: {
   const schema = parameterSchema(parameter)
   const included = required || value !== undefined
   const help = schema.type === 'array' ? 'Enter a JSON array, including brackets.' : undefined
-  const input = schema.type === 'boolean'
+  const input = schema.type !== 'array' && schema.enum?.length
+    ? <select id={id} value={value ?? ''} onChange={event => onChange(event.target.value)} required={!fixed && required} disabled={!included}>
+      <option value="" disabled>Choose a value</option>{schema.enum.map(option => {
+        const text = typeof option === 'string' ? option : JSON.stringify(option)
+        return <option key={text} value={text}>{text}</option>
+      })}
+    </select>
+    : schema.type === 'boolean'
     ? <select id={id} value={value ?? ''} onChange={event => onChange(event.target.value)} required={!fixed} disabled={!included}>
       <option value="" disabled>Choose true or false</option><option value="true">true</option><option value="false">false</option>
     </select>
     : <input id={id} type={schema.type === 'number' || schema.type === 'integer' ? 'number' : 'text'}
       step={schema.type === 'integer' ? '1' : schema.type === 'number' ? 'any' : undefined}
+      min={schema.type === 'integer' || schema.type === 'number' ? schema.minimum : undefined}
+      max={schema.type === 'integer' || schema.type === 'number' ? schema.maximum : undefined}
+      minLength={schema.type === 'string' ? schema.minLength : undefined} maxLength={schema.type === 'string' ? schema.maxLength : undefined}
       onChange={event => onChange(event.target.value)} value={value ?? ''} disabled={!included}
       required={!fixed && included && (schema.type !== 'string' || value === undefined)} aria-describedby={help ? `${id}-hint` : undefined}
       autoComplete="off" spellCheck={false} />
   return <div className="typed-field">
     <div className="typed-label">
-      <label htmlFor={id}><code>{parameter.name}</code> <span>{typeLabel(parameter)}{required ? ' · required' : ''}</span></label>
+      <label htmlFor={id}>{parameter.name === 'id' ? 'ID' : parameter.name.replaceAll(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ')} <span>{typeLabel(parameter)}{required ? ' · required' : ''}</span></label>
       {!required && <label className="check inline-check"><input type="checkbox" checked={included}
         onChange={event => onChange(event.target.checked ? '' : undefined)} />{fixed ? 'Fix' : 'Include'} <span className="sr-only">{parameter.name}</span></label>}
     </div>

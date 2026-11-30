@@ -8,7 +8,7 @@ $cli = 'api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar'
 java -jar $cli demo
 ```
 
-The demo opens Studio on loopback with the synthetic product fixture selected. Review `getProduct`, select both protocols, and approve `/products/p-1` with `/id` as the permitted response field. Inspect the real tool and Agent Card, then run both Mock calls. On a headless host, run `java -jar $cli demo --check --json` for the same fixture exercised through both protocol clients. The sample makes no external calls and uses no external keys or model.
+The demo opens Studio on loopback with the synthetic Ecommerce Agent source. Review `getProduct`, select both protocols and approve `/products/123` with `/id` as the permitted response field. Select **Run test** to make both Mock calls. On a headless host, run `java -jar $cli demo --check --json` to exercise the same fixture through both protocol clients. The sample makes no external calls and uses no external keys or model.
 
 ## Export a production package
 

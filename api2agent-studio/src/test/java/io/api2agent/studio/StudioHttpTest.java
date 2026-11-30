@@ -57,9 +57,10 @@ class StudioHttpTest {
             assertEquals(401, browser.request("GET", "/state", null, false).statusCode());
             browser.login();
             var demo = browser.json("POST", "/demo", "{}");
-            assertEquals("getProduct", demo.at("/operations/0/operationId").asText());
+            var product = demo.path("operations").valueStream().filter(item -> "getProduct".equals(item.path("operationId").textValue())).findFirst().orElseThrow();
+            assertEquals(5, demo.at("/source/counts/discovered").intValue());
             assertEquals(400, browser.request("POST", "/verify", verify("MCP", "MOCK", false), true).statusCode());
-            var reviewed = browser.json("POST", "/review", review(demo.at("/operations/0/serverOptions/0").asText()));
+            var reviewed = browser.json("POST", "/review", review(product.at("/serverOptions/0").asText()).replace("p-1", "123"));
             assertEquals(4, reviewed.path("report").size());
             assertTrue(reviewed.path("report").valueStream().allMatch(item -> item.path("status").asText().equals("UNTESTED")));
             var inspect = browser.json("POST", "/inspect", "{\"operation\":\"getProduct\",\"mode\":\"MOCK\"}");
@@ -67,9 +68,9 @@ class StudioHttpTest {
             assertTrue(inspect.has("a2a"));
             assertEquals("getProduct", inspect.at("/a2aCatalog/operations/0/operationId").asText());
             for (String protocol : Set.of("MCP", "A2A")) {
-                var result = browser.json("POST", "/verify", verify(protocol, "MOCK", false));
+                var result = browser.json("POST", "/verify", verify(protocol, "MOCK", false).replace("\"p-1\"", "123"));
                 assertEquals("PASSED", result.path("status").asText(), result::toString);
-                assertEquals("p-1", result.at("/body/body/id").asText());
+                assertEquals(123, result.at("/body/body/id").intValue());
                 assertTrue(result.at("/body/body/name").isMissingNode());
             }
             assertEquals(400, browser.request("POST", "/verify", verify("MCP", "LIVE", false), true).statusCode());
@@ -87,7 +88,8 @@ class StudioHttpTest {
             assertEquals(401, browser.request("GET", "/state", null, false).statusCode());
             var state = JSON.readTree(browser.login().body());
             assertTrue(state.path("demo").booleanValue());
-            assertEquals("getProduct", state.at("/operations/0/operationId").textValue());
+            assertEquals("Ecommerce Agent", state.at("/source/title").textValue());
+            assertEquals(5, state.path("operations").size());
             assertTrue(state.path("reviews").isEmpty());
         }
     }

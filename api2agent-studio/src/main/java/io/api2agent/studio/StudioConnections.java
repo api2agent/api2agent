@@ -16,13 +16,37 @@ import java.util.stream.Collectors;
 import static io.api2agent.studio.StudioJson.*;
 
 record StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwork.Route> tokens,
-                         Map<URI, ScopedCredentials.OAuthClient> oauth) {
+                         Map<URI, ScopedCredentials.OAuthClient> oauth, Set<OutboundNetwork.Route> sources,
+                         Set<Path> secretRoots, Set<CredentialReference> credentialReferences) {
+    record CredentialReference(String operation, String scheme, URI address, String reference) {
+        CredentialReference {
+            if (operation.isBlank() || scheme.isBlank() || operation.length() > 128 || scheme.length() > 128
+                    || !reference.matches("env:[A-Za-z_][A-Za-z0-9_]{0,127}|file:[^\\p{Cntrl}]{1,1024}")) {
+                throw new IllegalArgumentException("Invalid provisioned credential reference.");
+            }
+        }
+    }
+
+    StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwork.Route> tokens,
+                      Map<URI, ScopedCredentials.OAuthClient> oauth) {
+        this(business, tokens, oauth, Set.of(), Set.of(), Set.of());
+    }
+
     StudioConnections {
         business = Set.copyOf(business);
         tokens = Set.copyOf(tokens);
         oauth = Map.copyOf(oauth);
+        sources = Set.copyOf(sources);
+        secretRoots = Set.copyOf(secretRoots);
+        credentialReferences = Set.copyOf(credentialReferences);
         requireUnique(business);
         requireUnique(tokens);
+        requireUnique(sources);
+        var destinations = business.stream().map(OutboundNetwork.Route::address).collect(Collectors.toUnmodifiableSet());
+        if (secretRoots.stream().anyMatch(root -> !root.isAbsolute())
+                || credentialReferences.stream().anyMatch(ref -> !destinations.contains(ref.address()))) {
+            throw new IllegalArgumentException("Invalid secret roots or credential destination.");
+        }
     }
 
     private static void requireUnique(Set<OutboundNetwork.Route> routes) {
@@ -41,7 +65,7 @@ record StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwor
                 throw new IllegalArgumentException("Sandbox configuration is too large.");
             }
             var document = request(bytes);
-            fields(document, "business", "tokens", "oauth");
+            fields(document, "business", "tokens", "oauth", "sources", "secretRoots", "credentials");
             var clients = new HashMap<URI, ScopedCredentials.OAuthClient>();
             for (var entry : array(document, "oauth")) {
                 fields(entry, "issuer", "endpoint", "clientId");
@@ -51,13 +75,25 @@ record StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwor
                     throw new IllegalArgumentException("Duplicate OAuth profile.");
                 }
             }
-            return new StudioConnections(routes(document, "business"), routes(document, "tokens"), clients);
+            var roots = document.has("secretRoots") ? strings(document, "secretRoots", 8).stream()
+                    .map(Path::of).collect(Collectors.toUnmodifiableSet()) : Set.<Path>of();
+            var references = array(document, "credentials").valueStream().map(entry -> {
+                fields(entry, "operation", "scheme", "address", "reference");
+                return new CredentialReference(text(entry, "operation"), text(entry, "scheme"),
+                        URI.create(text(entry, "address")), text(entry, "reference"));
+            }).collect(Collectors.toUnmodifiableSet());
+            return new StudioConnections(routes(document, "business"), routes(document, "tokens"), clients,
+                    routes(document, "sources"), roots, references);
         }
     }
 
     Set<InetAddress> peers(URI server) {
         return business.stream().filter(route -> route.address().equals(server)).findFirst()
                 .map(OutboundNetwork.Route::peers).orElse(Set.of());
+    }
+
+    boolean permitsReference(String operation, String scheme, URI address, String reference) {
+        return credentialReferences.contains(new CredentialReference(operation, scheme, address, reference));
     }
 
     private static Set<OutboundNetwork.Route> routes(JsonNode document, String field) {

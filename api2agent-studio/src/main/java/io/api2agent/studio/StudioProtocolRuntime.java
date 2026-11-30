@@ -167,20 +167,26 @@ final class StudioProtocolRuntime implements AutoCloseable {
         }
     }
 
+    private ObjectNode sentInvocation;
+
     ObjectNode verify(String protocol, String operation, ObjectNode arguments) {
         String selected = protocolName(protocol);
         if (!protocols.contains(selected)) {
             return failed("UNSUPPORTED_PROTOCOL", null, null);
         }
+        sentInvocation = null;
+        ObjectNode result;
         try {
-            return switch (selected) {
+            result = switch (selected) {
                 case "mcp" -> verifyMcp(operation, arguments);
                 case "a2a" -> verifyA2a(operation, arguments);
                 default -> throw protocolError();
             };
         } catch (IOException | RuntimeException failure) {
-            return failed(PROTOCOL_ERROR, null, null);
+            result = failed(PROTOCOL_ERROR, null, null);
         }
+        if (sentInvocation != null) result.set("requestPreview", sentInvocation);
+        return result;
     }
 
     private ObjectNode verifyMcp(String operation, ObjectNode arguments) throws IOException {
@@ -228,7 +234,12 @@ final class StudioProtocolRuntime implements AutoCloseable {
     private Reply mcp(String method, Object params, boolean negotiated) throws IOException {
         String id = UUID.randomUUID().toString();
         var request = new McpSchema.JSONRPCRequest(method, id, params);
-        return rpc(post(mcpRequest(negotiated), MCP_JSON.writeValueAsBytes(request)), id);
+        var bytes = MCP_JSON.writeValueAsBytes(request);
+        if (McpSchema.METHOD_TOOLS_CALL.equals(method)) {
+            sentInvocation = (ObjectNode) JSON.readTree(bytes);
+            ((ObjectNode) sentInvocation.path("params")).put("arguments", "[values hidden]");
+        }
+        return rpc(post(mcpRequest(negotiated), bytes), id);
     }
 
     private HttpRequest.Builder mcpRequest(boolean negotiated) throws IOException {
@@ -252,6 +263,8 @@ final class StudioProtocolRuntime implements AutoCloseable {
         String id = UUID.randomUUID().toString();
         var request = JSON.createObjectNode().put("jsonrpc", "2.0").put("id", id).put("method", "SendMessage");
         request.set("params", params);
+        sentInvocation = request.deepCopy();
+        ((ObjectNode) sentInvocation.at("/params/message/parts/0/data")).retain("operation");
         var reply = rpc(post(a2aRequest(A2aEndpoint.PATH), JSON.writeValueAsBytes(request)), id);
         if (reply.body().has("error") || reply.status() != 200) {
             return rpcFailure(reply);

@@ -3,16 +3,15 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const [directory, playwrightPath, executablePath] = process.argv.slice(2)
+const [directory, playwrightPath, executablePath, axePath] = process.argv.slice(2)
 const { chromium } = await import(pathToFileURL(playwrightPath))
-const { origin, launch } = JSON.parse(await readFile(join(directory, 'studio.json'), 'utf8'))
-const local = new URL(origin)
-assert.equal(local.hostname, '127.0.0.1')
+const { origin, launch, sandbox } = JSON.parse(await readFile(join(directory, 'studio.json'), 'utf8'))
+assert.equal(new URL(origin).hostname, '127.0.0.1')
 assert.equal(new URL(launch).origin, origin)
 
 const browser = await chromium.launch({ executablePath, args: ['--no-proxy-server'] })
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1024 }, acceptDownloads: true })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 950 }, acceptDownloads: true })
   const page = await context.newPage()
   const pageErrors = []
   const outbound = []
@@ -22,61 +21,204 @@ try {
     outbound.push(new URL(route.request().url()).origin)
     return route.abort()
   })
+  const axeSource = axePath ? await readFile(axePath, 'utf8') : undefined
+  const accessibility = []
+
+  async function screen(name, heading, focused = true) {
+    const title = page.getByRole('heading', { name: heading, exact: true })
+    await title.waitFor()
+    if (focused) await page.waitForFunction(() => document.activeElement?.id === 'stage-title')
+    for (const width of [1440, 768, 390]) {
+      await page.setViewportSize({ width, height: 950 })
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      if (width !== 768) await page.screenshot({ path: join(directory, `${name}-${width}.png`), fullPage: true })
+      if (axeSource && width === 1440) {
+        await page.evaluate(axeSource)
+        const violations = await page.evaluate(async () => (await window.axe.run({
+          runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
+        })).violations.map(entry => ({ id: entry.id, targets: entry.nodes.map(node => node.target) })))
+        accessibility.push({ screen: name, violations })
+        assert.deepEqual(violations, [], `${name} accessibility checks`)
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 950 })
+  }
+
   const visitor = await context.newPage()
   await visitor.goto(origin + '/studio/')
   await visitor.getByRole('heading', { name: 'Open your local Studio' }).waitFor()
   await visitor.close()
   await page.goto(launch)
-  await page.getByRole('heading', { name: 'API workspace' }).waitFor()
+  await screen('01-import', 'Import your OpenAPI', false)
   assert.equal(new URL(page.url()).hash, '')
   const cookies = await context.cookies()
   assert.equal(cookies.length, 1)
-  assert.equal(cookies[0].httpOnly, true)
-  assert.equal(cookies[0].sameSite, 'Strict')
+  assert.ok(cookies[0].httpOnly && cookies[0].sameSite === 'Strict')
+  const progress = page.getByRole('navigation', { name: 'Setup steps' })
+  assert.deepEqual(await progress.getByRole('button').allTextContents(), ['Import', 'Connection', 'Agent', 'Security', 'Test'])
+  assert.equal(await progress.getByRole('button', { name: 'Test' }).isDisabled(), true)
+  await page.keyboard.press('Tab')
+  assert.equal(await page.locator(':focus').innerText(), 'Skip to main content')
 
-  await page.getByRole('button', { name: 'Load demo fixture' }).click()
-  await page.getByRole('radio', { name: 'Select getProduct' }).waitFor()
-  await page.getByRole('button', { name: 'Continue to connection' }).click()
-  await page.getByRole('checkbox', { name: 'I confirm this operation can be called without upstream authentication.' }).check()
-  await page.getByRole('button', { name: 'Continue to protocols' }).click()
-  assert.equal(await page.getByLabel('Approved resource path').inputValue(), '/products/p-1')
-  await page.getByRole('button', { name: 'Continue to permissions' }).click()
-  assert.equal(await page.getByLabel('Allowed response fields').inputValue(), '/id')
-  await page.getByRole('button', { name: 'Approve operation' }).click()
-
-  const report = page.getByRole('table').last()
+  await page.locator('input[type="file"]').setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{') })
+  await page.getByRole('button', { name: 'Import API', exact: true }).click()
+  await page.getByRole('alert').waitFor()
+  await screen('01-invalid-source', 'Import your OpenAPI', false)
+  await page.getByRole('button', { name: 'Try demo', exact: true }).click()
+  await page.getByText('Ecommerce Agent', { exact: true }).first().waitFor()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await screen('02-connection', 'Connect to your API')
+  assert.equal(await page.getByRole('radio', { name: /Mock/ }).isChecked(), true)
+  assert.equal(await page.getByLabel('API base URL', { exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await screen('03-agent', 'Configure your agent')
+  assert.equal(await page.getByLabel('Agent name', { exact: true }).inputValue(), 'Ecommerce Agent')
+  assert.equal(await page.getByRole('checkbox', { name: /A2A/ }).isChecked(), true)
+  assert.equal(await page.getByRole('checkbox', { name: /MCP/ }).isChecked(), true)
+  await page.getByRole('checkbox', { name: /A2A/ }).uncheck()
+  await page.getByRole('checkbox', { name: /MCP/ }).uncheck()
+  assert.equal(await page.getByRole('button', { name: 'Continue', exact: true }).isDisabled(), true)
+  await page.getByRole('checkbox', { name: /A2A/ }).check()
+  await page.getByRole('checkbox', { name: /MCP/ }).check()
+  await page.getByText('Other modes', { exact: true }).click()
+  assert.equal(await page.getByText('Not available in this version', { exact: true }).count(), 2)
+  await page.getByText('Other modes', { exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await screen('04-security', 'Choose what to expose')
+  assert.equal(await page.getByRole('checkbox', { name: /createOrder/ }).isDisabled(), true)
+  assert.equal(await page.getByRole('checkbox', { name: /cancelOrder/ }).isDisabled(), true)
+  await page.getByRole('checkbox', { name: /getProduct|GET.*\/products\/\{id\}/i }).first().check()
+  await page.getByRole('checkbox', { name: /Only reviewed read operations are allowed/i }).check()
+  if (await page.getByRole('checkbox', { name: /exclude unsupported/i }).count()) {
+    await page.getByRole('checkbox', { name: /exclude unsupported/i }).check()
+  }
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await screen('05-test', 'Test your agent')
+  await page.getByRole('button', { name: 'Run test', exact: true }).click()
+  await page.getByText('Test passed', { exact: true }).waitFor()
+  assert.deepEqual(await page.locator('.test-outcome strong').allTextContents(), ['A2A', 'MCP'])
+  assert.equal(await page.locator('.test-outcome').getByText('PASS', { exact: true }).count(), 2)
+  await page.getByText('MCP result', { exact: true }).click()
+  const result = page.getByRole('region', { name: 'Test passed' })
+  const response = result.getByRole('tabpanel', { name: 'Response', exact: true }).locator('pre')
+  assert.match(await response.innerText(), /"id": 123/)
+  assert.doesNotMatch(await response.innerText(), /Example product/)
+  await screen('05-result', 'Test your agent', false)
+  assert.equal(await page.getByRole('button', { name: 'Export deployment' }).isDisabled(), true)
+  await page.getByRole('button', { name: 'Open Studio' }).click()
+  await page.getByRole('button', { name: 'Edit configuration' }).waitFor()
+  await page.getByRole('button', { name: 'A2A Agent Card', exact: true }).click()
   await page.getByRole('button', { name: 'Inspect protocols' }).click()
-  await page.getByText('MCP tool schema', { exact: true }).waitFor()
-  await page.getByText('A2A Agent Card', { exact: true }).waitFor()
-  await page.getByLabel('Protocol', { exact: true }).selectOption('MCP')
-  await page.getByRole('button', { name: 'Run mock verification' }).click()
-  await report.getByRole('row', { name: /getProduct MCP MOCK PASSED/ }).waitFor()
-  await page.getByLabel('Protocol', { exact: true }).selectOption('A2A')
-  await page.getByRole('button', { name: 'Run mock verification' }).click()
-  await report.getByRole('row', { name: /getProduct A2A MOCK PASSED/ }).waitFor()
-  assert.equal(await report.getByText('UNTESTED', { exact: true }).count(), 2)
-  const result = page.getByRole('region', { name: 'Invocation result' })
-  assert.ok((await result.innerText()).includes('p-1'))
-  assert.ok(!(await result.innerText()).includes('Sample product'))
+  await page.locator('pre').first().waitFor()
+  assert.match(await page.locator('pre').first().innerText(), /supportedInterfaces/)
+  await page.getByRole('button', { name: 'MCP Tools', exact: true }).click()
+  assert.match(await page.locator('pre').first().innerText(), /getProduct/)
 
-  const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Download configuration' }).click()
-  const file = await (await download).path()
-  const configuration = await readFile(file, 'utf8')
-  assert.match(JSON.parse(configuration).digest, /^[a-f0-9]{64}$/)
-  assert.ok(!configuration.includes('memory:') && !configuration.includes('csrf'))
+  async function importUrl(url) {
+    await page.getByRole('button', { name: 'Replace source' }).click()
+    await page.getByLabel('OpenAPI URL', { exact: true }).fill(url)
+    page.once('dialog', dialog => dialog.accept())
+    await page.getByRole('button', { name: 'Import API', exact: true }).click()
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  }
+
+  async function liveConnection(label) {
+    await page.getByRole('radio', { name: /Live/ }).check()
+    await page.getByLabel(label, { exact: true }).fill(sandbox.credential)
+    await page.getByRole('button', { name: 'Set credential' }).click()
+    await page.getByText(`${label} configured`, { exact: true }).waitFor()
+    assert.equal(await page.getByLabel(label, { exact: true }).count(), 0)
+    await page.getByRole('checkbox', { name: 'I approve this destination' }).check()
+    await page.getByRole('button', { name: 'Check connection' }).click()
+  }
+
+  if (sandbox) {
+    await page.getByRole('button', { name: 'Edit configuration' }).click()
+    await progress.getByRole('button', { name: 'Import', exact: true }).click()
+    await importUrl(sandbox.source)
+    await liveConnection('API key')
+    await page.getByText('Connection configured. Access will be checked in Test.', { exact: true }).waitFor()
+    await screen('02-live-api-key', 'Connect to your API', false)
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByRole('checkbox', { name: /getProduct/i }).check()
+    await page.getByLabel('Approved resource path').fill('/products/p-1')
+    await page.getByRole('checkbox', { name: 'id', exact: true }).check()
+    await page.getByRole('checkbox', { name: /Only reviewed read/ }).check()
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    assert.equal(await page.getByRole('button', { name: 'Run test', exact: true }).isDisabled(), true)
+    await page.getByRole('checkbox', { name: /Run GET.*p-1/ }).check()
+    await page.getByRole('button', { name: 'Run test', exact: true }).click()
+    await page.getByText('Test passed', { exact: true }).waitFor()
+    assert.equal(await page.locator('.test-outcome').getByText('PASS', { exact: true }).count(), 2)
+    await page.getByText('MCP result', { exact: true }).click()
+    await page.getByRole('tab', { name: 'HTTP Trace', exact: true }).click()
+    await page.getByRole('tabpanel', { name: 'HTTP Trace', exact: true }).getByText('Correlation ID', { exact: true }).waitFor()
+    await screen('05-live-result', 'Test your agent', false)
+
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download review' }).click()
+    const review = await readFile(await (await download).path(), 'utf8')
+    assert.match(JSON.parse(review).digest, /^[a-f0-9]{64}$/)
+    assert.ok(!review.includes(sandbox.credential) && !review.includes('memory:') && !review.includes('csrf'))
+
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.getByLabel('Approved resource path').fill('/products/p-2')
+    await page.getByRole('checkbox', { name: /Only reviewed read/ }).check()
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    assert.equal(await page.getByText('Test passed', { exact: true }).count(), 0)
+    await page.getByRole('checkbox', { name: /Run GET.*p-2/ }).check()
+    await page.getByRole('button', { name: 'Run test', exact: true }).click()
+    await page.getByText('Test failed', { exact: true }).waitFor()
+    await page.getByText(/could not find this resource/).first().waitFor()
+    await screen('05-live-failure', 'Test your agent', false)
+
+    await progress.getByRole('button', { name: 'Import', exact: true }).click()
+    await importUrl(sandbox.oauthSource)
+    await liveConnection('Client Secret')
+    await page.getByText('Token obtained. API permissions will be checked in Test.', { exact: true }).waitFor()
+    await screen('02-live-oauth', 'Connect to your API', false)
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.getByRole('button', { name: 'Replace source' }).click()
+    await page.locator('input[type="file"]').setInputFiles({ name: 'warehouse.yaml', mimeType: 'application/yaml', buffer: Buffer.from(`
+openapi: 3.1.0
+info: {title: Warehouse, version: '3'}
+paths:
+  /stock:
+    get:
+      operationId: countStock
+      responses: {'204': {description: No content}}
+  /documents:
+    get:
+      operationId: getBinary
+      responses:
+        '200':
+          description: PDF download
+          content:
+            application/pdf:
+              schema: {type: string}
+`) })
+    page.once('dialog', dialog => dialog.accept())
+    await page.getByRole('button', { name: 'Import API', exact: true }).click()
+    await page.getByRole('heading', { name: 'Warehouse' }).waitFor()
+    for (let index = 0; index < 3; index++) await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByRole('heading', { name: 'Choose what to expose' }).waitFor()
+    assert.equal(await page.getByRole('checkbox', { name: /getBinary/i }).isDisabled(), true)
+    assert.equal(await page.getByRole('checkbox', { name: /countStock/i }).isEnabled(), true)
+    assert.equal(await page.getByText('getProduct', { exact: true }).count(), 0)
+    await page.reload()
+    await page.getByRole('heading', { name: 'Warehouse' }).waitFor()
+    assert.equal(await progress.getByRole('button', { name: 'Test' }).isDisabled(), true)
+  }
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
-  await page.screenshot({ path: join(directory, 'desktop.png'), fullPage: true })
-  await page.setViewportSize({ width: 390, height: 844 })
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-  await page.screenshot({ path: join(directory, 'mobile.png'), fullPage: true })
+  assert.deepEqual(pageErrors, [])
+  assert.deepEqual(outbound, [])
 
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('heading', { name: 'Open your local Studio' }).waitFor()
   assert.equal((await page.request.get(origin + '/studio/api/state')).status(), 401)
-  assert.deepEqual(pageErrors, [])
-  assert.deepEqual(outbound, [])
-  process.stdout.write('Studio Chromium flow passed for MCP and A2A.\n')
+  process.stdout.write(`Studio UX wizard, dual-protocol Mock${sandbox ? ' and Live' : ''}, layout and isolated session passed.\n`)
+  if (axeSource) process.stdout.write(`Accessibility checks passed on ${accessibility.length} screens.\n`)
 } finally {
   await browser.close()
 }
