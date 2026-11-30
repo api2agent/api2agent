@@ -6,7 +6,7 @@ API2Agent is a planned open-source bridge that turns existing REST APIs describe
 
 ## Status
 
-The repository includes a Java build, dependency compatibility tests, a synthetic local REST fixture and the [local OpenAPI catalog inspection and export](docs/specs/002-openapi-conversion/plan.md). Product commands, protocol endpoints and container images are planned. See [development status](docs/DEVELOPMENT_STATUS.md) for verified behavior and outstanding gates.
+The repository includes a Java build, local OpenAPI conversion, MCP and A2A endpoints, and Studio for reviewing and verifying approved operations. Use the [local Studio guide](docs/specs/007-studio-verification/usage.md) to run the demo or provision an HTTPS sandbox. See [development status](docs/DEVELOPMENT_STATUS.md) for verification evidence and outstanding gates.
 
 ## Intended workflow
 
@@ -14,7 +14,7 @@ Import an OpenAPI document, review compatibility, configure upstream access, exp
 
 ## Development
 
-With a Java 25 JDK on the path, run `./mvnw clean verify` from the repository root, or `.\mvnw.cmd clean verify` on Windows. The first build downloads Maven and dependencies. The tests run without accounts or credentials.
+With a Java 25 JDK, Node.js 24.15.0 and npm on the path, run `./mvnw clean verify` from the repository root, or `.\mvnw.cmd clean verify` on Windows. The first build downloads Maven and dependencies. The tests run without accounts or credentials.
 
 Start with [AGENTS.md](AGENTS.md), [Project context](docs/PROJECT_CONTEXT.md), [Spec-driven development](docs/SPEC_DRIVEN_DEVELOPMENT.md), [MVP backlog](docs/MVP_BACKLOG.md) and [Development status](docs/DEVELOPMENT_STATUS.md). Feature specs are under `docs/specs/`; decisions under `docs/adr/`.
 

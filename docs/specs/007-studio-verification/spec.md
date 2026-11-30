@@ -1,7 +1,7 @@
 # SPEC-007 — Studio wizard and verification
 
-Status: Proposed
-Approval: Pending
+Status: Verified locally, awaiting maintainer acceptance
+Approval: Studio implementation requested by the maintainer.
 Dependencies: SPEC-002 through SPEC-006
 
 ## Scope and value
@@ -32,4 +32,4 @@ Follow AGENTS.md, applicable ADRs, technical specification, security architectur
 Build accessible UI with React/TypeScript, no fake live result; test backend and browser integration.
 
 ## Evidence
-Pending; no implementation or tests executed.
+The [Studio guide](usage.md) documents the local launcher, approved sandbox provisioning and reproducible Live and browser checks. `StudioHttpTest`, `StudioProtocolRuntimeTest` and the React model tests cover the acceptance scenarios.

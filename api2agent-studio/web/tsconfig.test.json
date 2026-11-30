@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "node_modules/.studio-test"
+  },
+  "include": ["src/model.ts"]
+}

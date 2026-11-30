@@ -14,4 +14,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '25.0.5+100000002.0.LTS'
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '24.15.0'
+          package-manager-cache: false
       - run: ./mvnw --batch-mode --no-transfer-progress clean verify

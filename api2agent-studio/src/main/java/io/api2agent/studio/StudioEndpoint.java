@@ -1,0 +1,315 @@
+package io.api2agent.studio;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.api2agent.security.AdminBoundary;
+import io.api2agent.transport.BoundedUpload;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
+
+import static io.api2agent.studio.StudioJson.*;
+
+final class StudioEndpoint extends HttpServlet {
+    private static final String COOKIE = "API2AGENT_STUDIO";
+    private static final String CSRF = "X-Studio-CSRF";
+    private static final int MAX_BODY = 400_000;
+    private static final int MAX_SESSIONS = 8;
+    private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            + "img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+    private record Session(AdminBoundary.Session guard, StudioWorkspace workspace, ReentrantLock lock) implements AutoCloseable {
+        @Override
+        public void close() {
+            guard.close();
+            lock.lock();
+            try {
+                workspace.close();
+            } finally {
+                lock.unlock();
+            }
+        }
+    }
+
+    private final AdminBoundary boundary;
+    private final Function<String, List<String>> bootstrap;
+    private final StudioConnections connections;
+    private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final Semaphore admission = new Semaphore(4);
+    private final ScheduledThreadPoolExecutor cleanup = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().factory());
+
+    StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections) {
+        this.boundary = boundary;
+        this.bootstrap = bootstrap;
+        this.connections = connections;
+        cleanup.setRemoveOnCancelPolicy(true);
+    }
+
+    @Override
+    protected void service(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        headers(response);
+        String path = request.getPathInfo() == null ? "/" : request.getPathInfo();
+        var admin = admin(request);
+        if (!boundary.local(admin)) {
+            response.setStatus(404);
+            return;
+        }
+        if (!path.startsWith("/api/")) {
+            serveInterface(path, admin, response);
+            return;
+        }
+        boolean login = path.equals("/api/session") && request.getMethod().equals("POST");
+        var sessionId = cookie(request);
+        var session = sessionId == null ? null : sessions.get(sessionId);
+        var guard = session == null ? null : session.guard();
+        var csrf = Collections.list(request.getHeaders(CSRF));
+        if (login ? !boundary.permitsLogin(admin) : !boundary.permits(admin, guard, csrf)) {
+            error(response, login || boundary.active(guard) ? 403 : 401, "ACCESS_REQUIRED", "An authorized local Studio session is required.");
+            return;
+        }
+        if (!admission.tryAcquire()) {
+            error(response, 429, "STUDIO_BUSY", "Wait for the current Studio request to finish.");
+            return;
+        }
+        boolean async = false;
+        try {
+            if (request.getMethod().equals("POST")) {
+                if (!jsonContent(request)) {
+                    error(response, 415, "JSON_REQUIRED", "Send one UTF-8 JSON object.");
+                } else if (request.getContentLengthLong() > MAX_BODY) {
+                    error(response, 413, "REQUEST_TOO_LARGE", "The request exceeds the Studio limit.");
+                } else {
+                    var authorization = Collections.list(request.getHeaders("Authorization"));
+                    var upload = new BoundedUpload(request, MAX_BODY, Duration.ofSeconds(5), bytes ->
+                            dispatch(path, admin, sessionId, session, csrf, authorization, bytes, response), admission::release);
+                    upload.start(response);
+                    async = true;
+                }
+            } else {
+                dispatch(path, admin, sessionId, session, csrf, List.of(), new byte[0], response);
+            }
+        } finally {
+            if (!async) {
+                admission.release();
+            }
+        }
+    }
+
+    private void dispatch(String path, AdminBoundary.Request admin, String id, Session session, List<String> csrf,
+                          List<String> authorization, byte[] bytes, HttpServletResponse response) throws IOException {
+        ObjectNode input;
+        try {
+            input = request(bytes);
+        } catch (IOException | IllegalArgumentException malformed) {
+            error(response, 400, "INVALID_REQUEST", "Check the JSON request and its size.");
+            return;
+        }
+        if (path.equals("/api/session") && admin.method().equals("POST")) {
+            login(admin, response, authorization, input);
+            return;
+        }
+        if (!session.lock().tryLock()) {
+            error(response, 409, "SESSION_BUSY", "Wait for the current session operation to finish.");
+            return;
+        }
+        try {
+            if (sessions.get(id) != session || !boundary.permits(admin, session.guard(), csrf)) {
+                error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
+                return;
+            }
+            try {
+                var result = operation(path, admin.method(), id, session, input, response);
+                if (result != null) {
+                    if (boundary.permits(admin, session.guard(), csrf)) {
+                        json(response, 200, result);
+                    } else {
+                        error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
+                    }
+                }
+            } catch (IllegalArgumentException | IOException invalid) {
+                error(response, 400, "REVIEW_REQUIRED", guidance(path));
+            } catch (Exception unavailable) {
+                error(response, 500, "STUDIO_UNAVAILABLE", "Studio could not process the request.");
+            }
+        } finally {
+            session.lock().unlock();
+        }
+    }
+
+    private JsonNode operation(String path, String method, String id, Session session, ObjectNode input,
+                               HttpServletResponse response) throws Exception {
+        var workspace = session.workspace();
+        if (method.equals("GET")) {
+            return switch (path) {
+                case "/api/state" -> workspace.state(session.guard().csrfToken());
+                case "/api/configuration" -> workspace.configuration();
+                default -> missing(response);
+            };
+        }
+        if (method.equals("DELETE") && path.equals("/api/session")) {
+            expire(id, session);
+            response.setHeader("Set-Cookie", COOKIE + "=; Path=/studio; HttpOnly; SameSite=Strict; Max-Age=0");
+            response.setStatus(204);
+            return null;
+        }
+        if (!method.equals("POST")) {
+            return missing(response);
+        }
+        return switch (path) {
+            case "/api/demo" -> {
+                fields(input);
+                workspace.demo();
+                yield workspace.state(session.guard().csrfToken());
+            }
+            case "/api/import" -> {
+                workspace.importFile(input);
+                yield workspace.state(session.guard().csrfToken());
+            }
+            case "/api/review" -> {
+                workspace.approve(input);
+                yield workspace.state(session.guard().csrfToken());
+            }
+            case "/api/secret" -> {
+                var ttl = Duration.between(Instant.now(), session.guard().expiresAt());
+                workspace.secret(input, ttl);
+                response.setStatus(204);
+                yield null;
+            }
+            case "/api/verify" -> workspace.verify(input);
+            case "/api/inspect" -> workspace.inspect(input);
+            default -> missing(response);
+        };
+    }
+
+    private synchronized void login(AdminBoundary.Request request, HttpServletResponse response, List<String> authorization,
+                                    ObjectNode input) throws IOException {
+        if (sessions.size() >= MAX_SESSIONS) {
+            error(response, 429, "STUDIO_BUSY", "Close an existing Studio session.");
+            return;
+        }
+        if ((!input.isEmpty() && !(input.size() == 1 && input.path("bootstrap").isTextual() && authorization.isEmpty()))
+                || !boundary.permitsLogin(request)) {
+            error(response, 400, "INVALID_REQUEST", "Use the local Studio launch link or an administrator bearer.");
+            return;
+        }
+        var session = boundary.openSession(request, input.isEmpty() ? authorization : bootstrap.apply(input.path("bootstrap").textValue()));
+        if (session.isEmpty()) {
+            error(response, 401, "ACCESS_REQUIRED", "Start Studio on this device to open a new session.");
+            return;
+        }
+        var guard = session.orElseThrow();
+        var id = StudioLogin.nonce();
+        var active = new Session(guard, new StudioWorkspace(connections), new ReentrantLock());
+        sessions.put(id, active);
+        var remaining = Duration.between(Instant.now(), guard.expiresAt());
+        cleanup.schedule(() -> expire(id, active), Math.max(0, remaining.toMillis()), TimeUnit.MILLISECONDS);
+        response.setHeader("Set-Cookie", COOKIE + "=" + id + "; Path=/studio; HttpOnly; SameSite=Strict; Max-Age="
+                + Math.max(0, remaining.toSeconds()) + ("https".equals(request.scheme()) ? "; Secure" : ""));
+        json(response, 200, active.workspace().state(guard.csrfToken()));
+    }
+
+    private void expire(String id, Session session) {
+        if (sessions.remove(id, session)) {
+            session.close();
+        }
+    }
+
+    private void serveInterface(String path, AdminBoundary.Request admin, HttpServletResponse response) throws IOException {
+        if (!boundary.permitsShell(admin)) {
+            response.setStatus(404);
+            return;
+        }
+        if (!path.equals("/") && !path.matches("/assets/[A-Za-z0-9_-]+\\.(js|css)")) {
+            response.setStatus(404);
+            return;
+        }
+        var suffix = path.equals("/") ? "/index.html" : path;
+        try (var content = getClass().getResourceAsStream("/studio-web" + suffix)) {
+            if (content == null) {
+                response.setStatus(404);
+                return;
+            }
+            response.setContentType(path.equals("/") ? "text/html;charset=UTF-8"
+                    : path.endsWith(".js") ? "text/javascript;charset=UTF-8" : "text/css;charset=UTF-8");
+            if (admin.method().equals("GET")) {
+                content.transferTo(response.getOutputStream());
+            }
+        }
+    }
+
+    private static String guidance(String path) {
+        return switch (path) {
+            case "/api/import" -> "Select a supported OpenAPI JSON or YAML file up to 64 KiB.";
+            case "/api/review" -> "Check the read operation, server, authentication, resource grant and output fields.";
+            case "/api/secret" -> "Enter a value for a credential in the reviewed authentication alternative.";
+            case "/api/verify", "/api/inspect" -> "Check the operation review, selected protocol, sandbox and Live confirmation.";
+            default -> "Complete the operation review first.";
+        };
+    }
+
+    private static JsonNode missing(HttpServletResponse response) {
+        response.setStatus(404);
+        return null;
+    }
+
+    private static AdminBoundary.Request admin(HttpServletRequest request) {
+        return new AdminBoundary.Request(new InetSocketAddress(InetAddress.ofLiteral(request.getLocalAddr()), request.getLocalPort()),
+                new InetSocketAddress(InetAddress.ofLiteral(request.getRemoteAddr()), request.getRemotePort()), request.getScheme(),
+                Collections.list(request.getHeaders("Host")), Collections.list(request.getHeaders("Origin")), request.getMethod());
+    }
+
+    private static String cookie(HttpServletRequest request) {
+        if (request.getCookies() == null) {
+            return null;
+        }
+        var values = Arrays.stream(request.getCookies()).filter(cookie -> COOKIE.equals(cookie.getName()))
+                .map(Cookie::getValue).toList();
+        return values.size() == 1 && values.getFirst().matches("[A-Za-z0-9_-]{43}") ? values.getFirst() : null;
+    }
+
+    private static boolean jsonContent(HttpServletRequest request) {
+        var content = Collections.list(request.getHeaders("Content-Type"));
+        return request.getHeader("Content-Encoding") == null && content.size() == 1
+                && content.getFirst().matches("(?i)application/json(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|\"utf-8\"))?");
+    }
+
+    private static void headers(HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("Content-Security-Policy", CSP);
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setHeader("Referrer-Policy", "no-referrer");
+    }
+
+    private static void json(HttpServletResponse response, int status, JsonNode body) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write(body.toString());
+    }
+
+    private static void error(HttpServletResponse response, int status, String code, String message) throws IOException {
+        json(response, status, JSON.createObjectNode().put("code", code).put("message", message));
+    }
+
+    @Override
+    public void destroy() {
+        cleanup.shutdownNow();
+        sessions.forEach(this::expire);
+        super.destroy();
+    }
+}
