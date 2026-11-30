@@ -30,7 +30,7 @@ function SignIn({ error }: { error: string }) {
   return <main className="signin-wrapper" id="main-content">
     <section className="signin-surface" aria-labelledby="signin-title">
       <h1 id="signin-title">Open your local Studio</h1>
-      <p className="muted">Start or restart Studio from your terminal and open the one-time URL it prints.</p>
+      <p className="muted">Start Studio from your terminal to open a new browser session.</p>
       <ErrorNotice message={error} />
     </section>
   </main>

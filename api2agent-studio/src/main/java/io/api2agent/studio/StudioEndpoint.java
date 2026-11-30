@@ -50,14 +50,21 @@ final class StudioEndpoint extends HttpServlet {
     private final AdminBoundary boundary;
     private final Function<String, List<String>> bootstrap;
     private final StudioConnections connections;
+    private final boolean loadDemo;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final Semaphore admission = new Semaphore(4);
     private final ScheduledThreadPoolExecutor cleanup = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().factory());
 
     StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections) {
+        this(boundary, bootstrap, connections, false);
+    }
+
+    StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections,
+                   boolean loadDemo) {
         this.boundary = boundary;
         this.bootstrap = bootstrap;
         this.connections = connections;
+        this.loadDemo = loadDemo;
         cleanup.setRemoveOnCancelPolicy(true);
     }
 
@@ -216,6 +223,15 @@ final class StudioEndpoint extends HttpServlet {
         var guard = session.orElseThrow();
         var id = StudioLogin.nonce();
         var active = new Session(guard, new StudioWorkspace(connections), new ReentrantLock());
+        if (loadDemo) {
+            try {
+                active.workspace().demo();
+            } catch (IOException failure) {
+                active.close();
+                error(response, 500, "STUDIO_UNAVAILABLE", "Studio could not start the demo fixture.");
+                return;
+            }
+        }
         sessions.put(id, active);
         var remaining = Duration.between(Instant.now(), guard.expiresAt());
         cleanup.schedule(() -> expire(id, active), Math.max(0, remaining.toMillis()), TimeUnit.MILLISECONDS);

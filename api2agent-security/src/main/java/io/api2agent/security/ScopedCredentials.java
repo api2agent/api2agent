@@ -146,8 +146,20 @@ public final class ScopedCredentials implements CredentialProvider {
         }
     }
 
+    public static void checkRequiredSecrets(Set<Binding> bindings, SecretProvider provider) throws IOException {
+        for (var binding : bindings) {
+            var value = secret(provider, binding.reference());
+            if (binding.oauthClient() == null) {
+                staticCredential(binding, value);
+            }
+        }
+    }
+
     private String staticCredential(Binding binding) throws IOException {
-        String value = secret(binding.reference());
+        return staticCredential(binding, secret(secrets, binding.reference()));
+    }
+
+    private static String staticCredential(Binding binding, String value) throws IOException {
         return switch (binding.scheme().type()) {
             case "apiKey" -> value;
             case "basic" -> basic(value);
@@ -167,7 +179,7 @@ public final class ScopedCredentials implements CredentialProvider {
         if (cached != null) {
             return cached.value();
         }
-        String clientSecret = secret(binding.reference());
+        String clientSecret = secret(secrets, binding.reference());
         Instant started = clock.instant();
         long startedTicks = System.nanoTime();
         var acquired = OAuthTokens.acquire(binding.oauthClient(), binding.scopes(), clientSecret, exchange,
@@ -209,8 +221,8 @@ public final class ScopedCredentials implements CredentialProvider {
         }
     }
 
-    private String secret(String reference) throws IOException {
-        String value = secrets.resolve(reference);
+    private static String secret(SecretProvider provider, String reference) throws IOException {
+        String value = provider.resolve(reference);
         if (!reviewedText(value, SecretProviders.MAX_CHARACTERS)) {
             throw unavailable();
         }

@@ -1,0 +1,5 @@
+**
+!Dockerfile
+!api2agent-cli/
+!api2agent-cli/target/
+!api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar

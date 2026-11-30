@@ -81,6 +81,18 @@ class StudioHttpTest {
     }
 
     @Test
+    void demoLauncherLoadsTheFixtureOnlyAfterAuthentication() throws Exception {
+        var connections = new StudioConnections(Set.of(), Set.of(), Map.of());
+        try (var studio = StudioServer.start(0, connections, true); var browser = new Browser(studio)) {
+            assertEquals(401, browser.request("GET", "/state", null, false).statusCode());
+            var state = JSON.readTree(browser.login().body());
+            assertTrue(state.path("demo").booleanValue());
+            assertEquals("getProduct", state.at("/operations/0/operationId").textValue());
+            assertTrue(state.path("reviews").isEmpty());
+        }
+    }
+
+    @Test
     void enforcesLocalOriginCsrfAndSingleUseBootstrap() throws Exception {
         try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new Browser(studio)) {
             var login = browser.login();

@@ -19,3 +19,10 @@ jobs:
           node-version: '24.15.0'
           package-manager-cache: false
       - run: ./mvnw --batch-mode --no-transfer-progress clean verify
+      - name: Build the Linux amd64 runtime image
+        run: docker build --platform linux/amd64 --build-arg "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" --tag api2agent:verification .
+      - name: Verify the packaged runtime over MCP and A2A
+        run: |
+          python3 -m venv "$RUNNER_TEMP/api2agent-clients"
+          "$RUNNER_TEMP/api2agent-clients/bin/python" -m pip install --disable-pip-version-check -r api2agent-cli/src/test/interoperability/requirements.txt
+          "$RUNNER_TEMP/api2agent-clients/bin/python" api2agent-cli/src/test/interoperability/verify_deployment.py --image api2agent:verification
