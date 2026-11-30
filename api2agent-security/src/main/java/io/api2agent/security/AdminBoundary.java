@@ -51,6 +51,10 @@ public final class AdminBoundary {
             return csrfToken;
         }
 
+        public Instant expiresAt() {
+            return expiresAt;
+        }
+
         @Override
         public void close() {
             closed = true;
@@ -90,7 +94,7 @@ public final class AdminBoundary {
     }
 
     public Optional<Session> openSession(Request request, List<String> authorizationHeaders) {
-        if (!localRequest(request) || !"POST".equals(request.method()) || !sameOrigin(request.origins())) {
+        if (!permitsLogin(request)) {
             return Optional.empty();
         }
         var principal = authentication.authenticate(authorizationHeaders);
@@ -101,15 +105,32 @@ public final class AdminBoundary {
         return Optional.of(new Session(this, principal.expiresAt().isBefore(maximum) ? principal.expiresAt() : maximum));
     }
 
+    public boolean permitsLogin(Request request) {
+        return localRequest(request) && "POST".equals(request.method()) && sameOrigin(request.origins());
+    }
+
+    public boolean permitsShell(Request request) {
+        return localRequest(request) && READ_METHODS.contains(request.method())
+                && (request.origins().isEmpty() || sameOrigin(request.origins()));
+    }
+
+    public boolean local(Request request) {
+        return localRequest(request);
+    }
+
     public boolean permits(Request request, Session session, List<String> csrfHeaders) {
-        if (!localRequest(request) || session == null || session.owner != this || session.closed
-                || !authentication.now().isBefore(session.expiresAt)) {
+        if (!localRequest(request) || !active(session)) {
             return false;
         }
         if (READ_METHODS.contains(request.method())) {
             return request.origins().isEmpty() || sameOrigin(request.origins());
         }
         return WRITE_METHODS.contains(request.method()) && sameOrigin(request.origins()) && matchingCsrf(session, csrfHeaders);
+    }
+
+    public boolean active(Session session) {
+        return session != null && session.owner == this && !session.closed
+                && authentication.now().isBefore(session.expiresAt);
     }
 
     private boolean localRequest(Request request) {

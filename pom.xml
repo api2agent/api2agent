@@ -21,6 +21,7 @@
         <module>api2agent-mcp</module>
         <module>api2agent-a2a</module>
         <module>api2agent-tests</module>
+        <module>api2agent-studio</module>
     </modules>
     <properties>
         <java.version>25</java.version>

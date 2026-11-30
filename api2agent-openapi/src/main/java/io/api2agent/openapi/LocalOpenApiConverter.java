@@ -58,27 +58,43 @@ public final class LocalOpenApiConverter {
     }
 
     public CatalogReview inspect(Path file) throws IOException {
-        var document = read(file);
+        return inspectDocument(read(file));
+    }
+
+    public CatalogReview inspectUpload(String filename, byte[] bytes) throws IOException {
+        return inspectDocument(readDocument(filename, bytes));
+    }
+
+    private static CatalogReview inspectDocument(JsonNode document) throws IOException {
         OpenApiFields.object(document);
         var resolved = new LocalReferences(document).resolve();
         return new CatalogReview(new CatalogNormalizer().normalize(resolved));
     }
 
     public CatalogArtifact export(CatalogReview review, Path configuration) throws IOException {
-        var artifact = new CatalogExporter().export(review, read(configuration));
+        return exportReviewed(review, read(configuration));
+    }
+
+    public CatalogArtifact exportReviewed(CatalogReview review, JsonNode configuration) throws IOException {
+        var artifact = new CatalogExporter().export(review, configuration);
         byte[] canonical = JSON.writeValueAsBytes(OpenApiFields.canonical(artifact));
         return new CatalogArtifact(new String(canonical, StandardCharsets.UTF_8), sha256(canonical));
     }
 
     private static JsonNode read(Path file) throws IOException {
         file = checkedFile(file);
-        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            return readDocument(file.getFileName().toString(), input.readNBytes(MAX_BYTES + 1));
+        }
+    }
+
+    private static JsonNode readDocument(String filename, byte[] bytes) throws IOException {
+        String name = filename.toLowerCase(Locale.ROOT);
         boolean yaml = name.endsWith(".yaml") || name.endsWith(".yml");
         if (!yaml && !name.endsWith(".json")) {
             throw new InvalidOpenApiException("Expected a JSON or YAML file.");
         }
-        try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            byte[] bytes = input.readNBytes(MAX_BYTES + 1);
+        try {
             if (bytes.length > MAX_BYTES) {
                 throw new InvalidOpenApiException("Document exceeds the 64 KiB limit.");
             }

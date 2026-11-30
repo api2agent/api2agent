@@ -26,10 +26,10 @@ The foundation links to executable checks and their results. Later test IDs are 
 | SPEC-006/R1 | SPEC-006/AC1 | `A2aHttpTest`, [Agent Card and TCK results](specs/006-a2a-adapter/interoperability.md#results) | Verified locally |
 | SPEC-006/R2 | SPEC-006/AC2 | `A2aHttpTest`, [independent client round trip](specs/006-a2a-adapter/interoperability.md#results) | Verified locally |
 | SPEC-006/R3 | SPEC-006/AC3 | `A2aHttpTest`, [failure and call-count evidence](specs/006-a2a-adapter/interoperability.md#results) | Verified locally |
-| SPEC-007/R1 | SPEC-007/AC1 | 007-ac1 | Not Started |
-| SPEC-007/R2 | SPEC-007/AC2 | 007-ac2 | Not Started |
-| SPEC-007/R3 | SPEC-007/AC3 | 007-ac3 | Not Started |
-| SPEC-007/R4 | SPEC-007/AC4 | 007-ac4 | Not Started |
+| SPEC-007/R1 | SPEC-007/AC1 | `StudioHttpTest`, reviewed configuration and Chromium wizard | Verified locally |
+| SPEC-007/R2 | SPEC-007/AC2 | `StudioProtocolRuntimeTest`, contract inspection and typed arguments in Chromium | Verified locally |
+| SPEC-007/R3 | SPEC-007/AC3 | `StudioLiveFixture`, [Mock and Live checks](specs/007-studio-verification/usage.md#verification-commands) | Verified locally |
+| SPEC-007/R4 | SPEC-007/AC4 | `StudioHttpTest`, HTTPS credential reflection and browser storage checks | Verified locally |
 | SPEC-008/R1 | SPEC-008/AC1 | 008-ac1 | Not Started |
 | SPEC-008/R2 | SPEC-008/AC2 | 008-ac2 | Not Started |
 | SPEC-008/R3 | SPEC-008/AC3 | 008-ac3 | Not Started |

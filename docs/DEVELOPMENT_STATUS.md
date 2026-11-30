@@ -1,6 +1,6 @@
 # Development status
 
-As of 29 November 2026, the foundation, local OpenAPI conversion, REST executor, security module, MCP adapter and A2A adapter have implementation evidence.
+As of 30 November 2026, the foundation, local OpenAPI conversion, REST executor, security module, MCP adapter, A2A adapter and Studio have implementation evidence.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ As of 29 November 2026, the foundation, local OpenAPI conversion, REST executor,
 | SPEC-004 Security | Verified locally | [Runtime contract](specs/004-security/runtime-contract.md), [acceptance checks](specs/004-security/tasks.md) and local Keycloak evidence. Maintainer acceptance and hosted CI pending. |
 | SPEC-005 MCP | Verified locally | [Protocol contract](specs/005-mcp-adapter/protocol-contract.md) and [independent client and conformance evidence](specs/005-mcp-adapter/interoperability.md). Maintainer acceptance pending. |
 | SPEC-006 A2A | Verified locally | [Versioned extension](extensions/structured-invocation/v1.md) and [independent client and TCK results](specs/006-a2a-adapter/interoperability.md). Maintainer acceptance pending. |
-| SPEC-007 Studio and verification | Proposed | Specification only |
+| SPEC-007 Studio and verification | Verified locally | [Local launcher and verification commands](specs/007-studio-verification/usage.md) and [acceptance evidence](specs/007-studio-verification/tasks.md). Maintainer acceptance and hosted CI pending. |
 | SPEC-008 CLI and deployment | Proposed | Specification only |
 | SPEC-009 Release hardening | Proposed | Specification only |
 
@@ -117,3 +117,15 @@ The adapter branch `feature/006-a2a-adapter` starts at `700b6b8`. Its Spring Boo
 - `.\mvnw.cmd -o -B -ntp -pl api2agent-a2a -am org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree -Dscope=runtime` resolved the runtime dependencies. The OSV batch query reported zero known findings across 54 external coordinates.
 
 Production TLS and identity-provider verification remain deployment gates. The next specification is SPEC-007, subject to individual approval.
+
+## Studio and verification on 30 November 2026
+
+The Studio branch `feature/007-studio-verification` starts at `aff0047`. The separate loopback launcher serves a React wizard that imports an OpenAPI document, reviews exact read permissions, inspects the active protocol contracts and verifies approved calls with a synthetic REST fixture or a provisioned HTTPS sandbox. The configuration export is canonical and excludes temporary credentials.
+
+- The first focused Maven run failed at test compilation because the Studio launcher was absent. The full reactor command `.\mvnw.cmd -B -ntp clean verify` passed 83 JVM tests and six TypeScript tests with zero failures, errors or skips and built the executable archive.
+- The opt-in `StudioLiveFixture` checked a real HTTPS call through the authorized pipeline, explicit Live confirmation, scoped API key placement and redaction of a reflected temporary credential.
+- The independent Chromium run exercised the complete mock wizard over MCP and A2A, protocol discovery, response projection, configuration download, desktop and mobile layout, transient browser state and sign-out. The browser made no off-origin requests.
+- `.\mvnw.cmd -o -B -ntp -pl api2agent-studio -am org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree -Dscope=runtime` resolved the runtime graph. An OSV batch query reported zero known findings across 60 external Maven coordinates. `npm audit --json` reported zero findings for the Studio frontend lockfile.
+- The workflow passed `actionlint` 1.7.12. The staged change passed Git whitespace checks and a Gitleaks 8.30.1 secret scan.
+
+The [local Studio guide](specs/007-studio-verification/usage.md) covers launching the archive, provisioning HTTPS access and reproducing the independent browser and sandbox checks. Hosted CI and maintainer acceptance remain pending. Deployment packaging and permanent credential references are scheduled for SPEC-008, subject to approval.
