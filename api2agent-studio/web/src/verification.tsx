@@ -21,7 +21,7 @@ export interface VerificationProps {
   downloadReview?: () => void
   exportReady: boolean
   exportReason: string
-  invalidateEvidence: () => void
+  invalidateEvidence: (clearPreviousTest?: boolean) => void
 }
 
 export function Verification({ state, operation, review, busy, mode, agentName, selectOperation, inspect, verify, previous,
@@ -55,13 +55,13 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
       return
     }
     setWorking(true)
-    invalidateEvidence()
+    invalidateEvidence(true)
     try {
       const contracts = await inspect(mode)
       if (!contracts) return
       setDiscovery(contracts)
       for (const selected of chosen) {
-        await verify(selected, mode, confirmed, args)
+        if (!await verify(selected, mode, confirmed, args)) return
       }
     } finally {
       setConfirmed(false)

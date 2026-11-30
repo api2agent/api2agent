@@ -150,3 +150,10 @@ The branch `feature/007-studio-ux-alignment` starts at `88e1c59`. The five-step 
 - The browser checked keyboard entry, heading focus, layouts at 390, 768 and 1440 CSS pixels and no persistent browser storage or off-origin browser requests. axe-core 4.11.1 reported zero violations across 11 inspected screens within the configured WCAG rules.
 
 The [UX verification matrix](specs/007-studio-verification/ux-evidence.md) records the replay commands and the remaining manual and browser coverage. Maintainer visual acceptance remains a publication gate.
+
+## Studio test recovery on 30 November 2026
+
+The `feature/007-studio-test-recovery` branch starts at `1a42508`. A connection error during verification now stops the current run. An explicit retry removes stale results for the selected operation before issuing a new invocation. Live requests still require fresh confirmation.
+
+- The uninterrupted local demo passed in Chromium. Injecting a connection reset on the first protocol request reproduced the reported message and showed that the browser sent the second protocol request. A separate reset while invalidating previous results prevented the next attempt from running. The cause of the originally reported interruption remains unconfirmed.
+- `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with a fresh `studio.browser.directory` passed 103 JVM and six TypeScript tests. Chromium passed both interruption regressions and the real Mock and Live round trips over MCP and A2A. The executable launcher returned `DEMO_VERIFIED` for `demo --check --json`.
