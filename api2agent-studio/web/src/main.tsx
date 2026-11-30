@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { downloadConfiguration, downloadDeployment, StudioError, studioRequest, takeBootstrap } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
-import { fieldKey, knownPeers, newDraft, parameterSchema, responseFields, reviewPayload, reviewable } from './model'
+import { fieldKey, knownPeers, newDraft, parameterSchema, responseFields, reviewPayload, reviewable, sampleInput } from './model'
 import type { Arguments, Discovery, Mode, Operation, ReportEntry, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { Verification } from './verification'
@@ -360,14 +360,6 @@ function agentSettings(state: StudioState): AgentSettings {
 function connectionSettings(state: StudioState): ConnectionSettings {
   return { mode: state.wizard?.mode ?? 'MOCK', environment: state.wizard?.environment || 'sandbox',
     destinationConfirmed: state.wizard?.destinationConfirmed ?? false, productionConfirmed: state.wizard?.productionConfirmed ?? false }
-}
-
-function sampleInput(parameter: Operation['parameters'][number]): string {
-  const schema = parameterSchema(parameter)
-  if (schema.type === 'array') return schema.items.type === 'string' ? '["sample"]' : schema.items.type === 'boolean' ? '[true]' : '[1]'
-  const example = schema.enum?.[0] ?? schema.default
-  if (example !== undefined) return typeof example === 'string' ? example : JSON.stringify(example)
-  return schema.type === 'string' ? 'sample' : schema.type === 'boolean' ? 'true' : String(schema.minimum ?? schema.maximum ?? 1)
 }
 
 function mockPath(operation: Operation, server: string): string {

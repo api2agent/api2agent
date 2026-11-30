@@ -144,6 +144,9 @@ final class StudioMock implements AutoCloseable {
 
     private static JsonNode sample(JsonNode schema, int depth, SampleBudget budget) {
         budget.visit(depth);
+        if (schema.has("const")) {
+            return schema.get("const");
+        }
         if (schema.path("enum").isArray() && !schema.path("enum").isEmpty()) {
             return schema.path("enum").get(0);
         }
@@ -182,8 +185,13 @@ final class StudioMock implements AutoCloseable {
                 yield "integer".equals(type.textValue()) ? JSON.getNodeFactory().numberNode(number.setScale(0, RoundingMode.CEILING).toBigInteger())
                         : JSON.getNodeFactory().numberNode(number);
             }
-            case "string" -> JSON.getNodeFactory().textNode("x".repeat(Math.max(0, Math.min(256, schema.path("minLength").asInt(
-                    schema.path("maxLength").asInt(1) == 0 ? 0 : 1)))));
+            case "string" -> JSON.getNodeFactory().textNode(switch (schema.path("format").asText("")) {
+                case "uri" -> "urn:example:sample";
+                case "date" -> "2026-01-01";
+                case "date-time" -> "2026-01-01T00:00:00Z";
+                default -> "x".repeat(Math.max(0, Math.min(256, schema.path("minLength").asInt(
+                        schema.path("maxLength").asInt(1) == 0 ? 0 : 1))));
+            });
             default -> JSON.nullNode();
         };
     }

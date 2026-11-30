@@ -87,6 +87,44 @@ class SerializationAndProjectionTest {
     }
 
     @Test
+    void assertsFormatsAndConstantsAndKeepsHiddenLiteralsOutOfProjectedSchemas() throws Exception {
+        for (String dialect : Set.of("openapi-3.0", "https://spec.openapis.org/oas/3.1/dialect/base")) {
+            var schema = new Schema(dialect, """
+                    {"type":"object","properties":{"uri":{"type":"string","format":"uri"},
+                     "day":{"type":"string","format":"date"},"instant":{"type":"string","format":"date-time"}},
+                     "required":["uri","day","instant"]}
+                    """);
+            var input = new Shapes(schema, false);
+            var output = new Shapes(schema, true);
+            String valid = """
+                    {"uri":"urn:example:inventory","day":"2026-02-28","instant":"2026-03-01T04:30:00+02:00"}
+                    """;
+            for (var shape : Set.of(input, output)) {
+                assertTrue(shape.accepts(JSON.readTree(valid)), dialect);
+                assertFalse(shape.accepts(JSON.readTree(valid.replace("urn:example:inventory", "relative/path"))), dialect);
+                assertFalse(shape.accepts(JSON.readTree(valid.replace("2026-02-28", "2026-02-29"))), dialect);
+                assertFalse(shape.accepts(JSON.readTree(valid.replace("+02:00", ""))), dialect);
+            }
+        }
+        var constant = new Shapes(new Schema("https://spec.openapis.org/oas/3.1/dialect/base", """
+                {"type":"object","const":{"status":"ready","private":"internal"},
+                 "properties":{"status":{"type":"string","const":"ready"},"private":{"type":"string"}}}
+                """), true);
+        var value = JSON.readTree("{\"status\":\"ready\",\"private\":\"internal\"}");
+        assertTrue(constant.accepts(value));
+        assertFalse(constant.accepts(JSON.readTree("{\"status\":\"ready\",\"private\":\"other\"}")));
+        var projection = Projection.create(constant.document(), Set.of("/status"));
+        assertEquals(JSON.readTree("{\"status\":\"ready\"}"), projection.project(value));
+        assertFalse(projection.schema().has("const"));
+        assertEquals("ready", projection.schema().at("/properties/status/const").textValue());
+        assertFalse(projection.schema().toString().contains("internal"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Shapes(new Schema("openapi-3.0", "{\"type\":\"string\",\"const\":\"ready\"}"), false));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Shapes(new Schema("openapi-3.0", "{\"type\":\"string\",\"format\":\"custom\"}"), false));
+    }
+
+    @Test
     void preservesExportedDecimalPrecisionThroughValidation() throws Exception {
         var source = Files.writeString(directory.resolve("precise.json"), """
                 {"openapi":"3.1.0","info":{"title":"Products","version":"1"},"paths":{"/amount":{"get":{

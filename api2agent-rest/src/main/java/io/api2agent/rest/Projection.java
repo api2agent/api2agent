@@ -70,11 +70,11 @@ final class Projection {
                 }
             });
             result.put("additionalProperties", false);
-            result.remove(Set.of("minProperties", "maxProperties", "enum"));
+            result.remove(Set.of("minProperties", "maxProperties", "enum", "const"));
         }
         if (source.has("items")) {
             result.set("items", new Projection(source.path("items"), pointers).schema());
-            result.remove(Set.of("uniqueItems", "enum"));
+            result.remove(Set.of("uniqueItems", "enum", "const"));
         }
         return result;
     }

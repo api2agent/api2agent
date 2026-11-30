@@ -164,3 +164,11 @@ The `feature/007-studio-import-diagnostics` branch starts at `3f69baf`. Studio d
 
 - The focused `StudioCorrectiveContractTest` run first failed on both diagnostics because each rejection returned `REVIEW_REQUIRED`. A separate single-read Petstore OpenAPI 3.0 example passed Mock over both protocols with an empty outbound destination policy. Public Petstore operations were not invoked.
 - `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with a fresh `studio.browser.directory` passed 104 JVM and six TypeScript tests. Chromium verified both new messages, approved HTTPS URL import, and the Mock and Live verification flows.
+
+## Common OpenAPI constraints on 30 November 2026
+
+The maintainer approved SPEC-002/AC5 for the `feature/002-format-and-constant-schema` branch from `40669fc`. The catalog preserves the three supported string formats and OpenAPI 3.1 constants. Validators assert the constraints before dispatch and on the raw response. Composite response constants stay out of projected protocol schemas so they cannot disclose hidden literal fields.
+
+- The targeted `CatalogConversionTest` run first rejected a valid formatted read with `UNSUPPORTED_OPERATION`. The regression checks canonical export and explicit rejection of unknown formats and untyped schemas.
+- Reimporting the public `nordbye.it` OpenAPI document found seven operations, five supported and two unsupported. All five supported operations returned HTTP 200 in Live through both MCP and A2A. `GET /api/v1/openapi.json` declares an array without `items`. `POST /api/v1/echo` declares a schema without an explicit type and remains outside the Studio read profile.
+- `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with a fresh `studio.browser.directory` passed 107 JVM and six TypeScript tests. Chromium verified the import compatibility details and the existing Mock and Live workflow. The executor tests exercised invalid input and response formats, constant mismatch and projection of private fields. Dependency manifests were unchanged.

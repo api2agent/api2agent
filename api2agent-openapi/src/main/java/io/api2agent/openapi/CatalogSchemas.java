@@ -36,12 +36,13 @@ final class CatalogSchemas {
     }
 
     private JsonNode normalize(JsonNode schema) throws InvalidOpenApiException {
-        fields(schema, "type", "properties", "required", "additionalProperties", "items", "enum", "default",
+        fields(schema, "type", "properties", "required", "additionalProperties", "items", "enum", "default", "format", "const",
                 "nullable", "readOnly", "writeOnly", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
                 "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties", "uniqueItems",
                 "title", "description", "example", "examples", "deprecated");
         var result = JsonNodeFactory.instance.objectNode();
         var typeNode = schema.path("type");
+        require(!typeNode.isMissingNode(), "The schema must declare an explicit type.");
         String type = typeNode.asText("");
         if (!openApi30 && typeNode.isArray() && typeNode.size() == 2) {
             var types = textSet(typeNode);
@@ -52,6 +53,16 @@ final class CatalogSchemas {
             result.put("type", type);
         }
         require(TYPES.contains(type) && (!openApi30 || !type.equals("null")), "Unsupported schema type.");
+        if (schema.has("format")) {
+            var format = string(schema, "format");
+            require(type.equals("string") && Schema.STRING_FORMATS.contains(format),
+                    "Only uri, date, and date-time formats on strings are supported.");
+            result.put("format", format);
+        }
+        if (schema.has("const")) {
+            require(!openApi30, "The const keyword requires OpenAPI 3.1.");
+            result.set("const", schema.get("const"));
+        }
         copyFlags(schema, result);
         if (type.equals("object")) {
             readObject(schema, result);
@@ -60,7 +71,9 @@ final class CatalogSchemas {
                     "Object keywords require the object type.");
         }
         if (type.equals("array")) {
-            result.set("items", normalize(schema.path("items")));
+            var items = schema.path("items");
+            require(!items.isMissingNode(), "The array schema must declare items.");
+            result.set("items", normalize(items));
         } else {
             require(!schema.has("items"), "Items requires the array type.");
         }

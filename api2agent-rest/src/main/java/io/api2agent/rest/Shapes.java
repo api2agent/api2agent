@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.OutputFormat;
 import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SchemaRegistryConfig;
 import com.networknt.schema.dialect.Dialects;
 import io.api2agent.core.OperationCatalog.Schema;
 import java.io.IOException;
@@ -13,9 +14,10 @@ import java.util.Set;
 
 final class Shapes {
     private static final Set<String> KEYWORDS = Set.of("type", "properties", "additionalProperties", "required",
-            "items", "enum", "nullable", "readOnly", "writeOnly", "minimum", "maximum", "exclusiveMinimum",
+            "items", "enum", "const", "format", "nullable", "readOnly", "writeOnly", "minimum", "maximum", "exclusiveMinimum",
             "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems", "minProperties",
             "maxProperties", "uniqueItems");
+    private static final SchemaRegistryConfig VALIDATION = SchemaRegistryConfig.builder().formatAssertionsEnabled(true).build();
     private final ObjectNode document;
     private final com.networknt.schema.Schema validator;
 
@@ -31,8 +33,9 @@ final class Shapes {
         }
         document = object;
         var directional = document.deepCopy();
-        prepare(directional, response);
-        validator = SchemaRegistry.withDialect(dialect).getSchema(directional.toString(), InputFormat.JSON);
+        prepare(directional, response, "openapi-3.0".equals(input.dialect()));
+        validator = SchemaRegistry.withDialect(dialect, builder -> builder.schemaRegistryConfig(VALIDATION))
+                .getSchema(directional.toString(), InputFormat.JSON);
         validator.initializeValidators();
     }
 
@@ -44,10 +47,22 @@ final class Shapes {
         return Boolean.TRUE.equals(validator.validate(value.toString(), InputFormat.JSON, OutputFormat.BOOLEAN));
     }
 
-    private static void prepare(ObjectNode schema, boolean response) {
+    private static void prepare(ObjectNode schema, boolean response, boolean openApi30) {
         for (var property : schema.properties()) {
             if (!KEYWORDS.contains(property.getKey())) {
                 throw new IllegalArgumentException("Unsupported schema keyword.");
+            }
+        }
+        if (schema.has("const") && openApi30) {
+            throw new IllegalArgumentException("The const keyword requires OpenAPI 3.1.");
+        }
+        if (schema.has("format")) {
+            var type = schema.path("type");
+            boolean nullableString = !openApi30 && type.isArray() && type.size() == 2
+                    && "string".equals(type.path(0).textValue()) && "null".equals(type.path(1).textValue());
+            if (!Schema.STRING_FORMATS.contains(schema.path("format").asText(""))
+                    || !("string".equals(type.textValue()) || nullableString)) {
+                throw new IllegalArgumentException("Unsupported string format.");
             }
         }
         if (schema.path("properties") instanceof ObjectNode properties) {
@@ -56,7 +71,7 @@ final class Shapes {
                 if (!(field.getValue() instanceof ObjectNode child)) {
                     throw new IllegalArgumentException("Unsupported property schema.");
                 }
-                prepare(child, response);
+                prepare(child, response, openApi30);
                 if (child.path(response ? "writeOnly" : "readOnly").asBoolean()) {
                     ignored.add(field.getKey());
                 }
@@ -76,7 +91,7 @@ final class Shapes {
         }
         for (String keyword : Set.of("items", "additionalProperties")) {
             if (schema.path(keyword) instanceof ObjectNode child) {
-                prepare(child, response);
+                prepare(child, response, openApi30);
             }
         }
     }

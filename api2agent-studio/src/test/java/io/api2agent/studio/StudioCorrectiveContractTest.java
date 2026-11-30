@@ -123,6 +123,50 @@ class StudioCorrectiveContractTest {
     }
 
     @Test
+    void mocksAnImportedReadWithFormatsAndConstantsAcrossBothProtocols() throws Exception {
+        try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            var source = JSON.createObjectNode().put("filename", "inventory.yaml").put("source", """
+                    openapi: 3.1.0
+                    info: {title: Inventory, version: '1'}
+                    servers: [{url: 'https://inventory.example'}]
+                    security: []
+                    paths:
+                      /inventory:
+                        get:
+                          operationId: inventory
+                          responses:
+                            '200':
+                              description: Status
+                              content:
+                                application/json:
+                                  schema:
+                                    type: object
+                                    required: [date, state]
+                                    properties:
+                                      date: {type: string, format: date}
+                                      state: {type: string, const: ready}
+                    """);
+            var imported = browser.json("POST", "/import", source.toString());
+            assertEquals(1, imported.at("/source/counts/supported").intValue());
+            browser.json("POST", "/wizard", "{\"mode\":\"MOCK\",\"protocols\":[\"A2A\",\"MCP\"]}");
+            browser.json("POST", "/review", """
+                    {"operation":"inventory","serverUrl":"https://inventory.example","confirmedNoAuthentication":true,
+                     "protocols":["A2A","MCP"],"resourcePath":"/inventory","argumentProfile":{},
+                     "outputPointers":["/date","/state"],"peers":[],"liveAllowed":false,"excludedUnsupported":false}
+                    """);
+            for (String protocol : Set.of("A2A", "MCP")) {
+                var result = browser.json("POST", "/verify", """
+                        {"operation":"inventory","mode":"MOCK","protocol":"%s","confirmedLive":false,"arguments":{}}
+                        """.formatted(protocol));
+                assertEquals("PASSED", result.path("status").textValue(), result::toString);
+                assertEquals("ready", result.at("/body/body/state").textValue());
+                assertTrue(result.at("/body/body/date").asText().matches("\\d{4}-\\d{2}-\\d{2}"));
+            }
+        }
+    }
+
+    @Test
     void protocolChangesRevokeApprovalsAndBlockExportOfStaleReview() throws Exception {
         try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
             browser.login();

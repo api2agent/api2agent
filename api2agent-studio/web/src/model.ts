@@ -110,6 +110,8 @@ export interface ReviewDraft {
 interface ScalarSchema {
   type: 'string' | 'integer' | 'number' | 'boolean'
   enum?: Json[]
+  const?: Json
+  format?: 'uri' | 'date' | 'date-time'
   default?: Json
   minimum?: number
   maximum?: number
@@ -117,7 +119,7 @@ interface ScalarSchema {
   maxLength?: number
 }
 
-type ParameterSchema = ScalarSchema | { type: 'array'; items: ScalarSchema }
+type ParameterSchema = ScalarSchema | { type: 'array'; items: ScalarSchema; const?: Json[] }
 
 export const groupFor: Record<Location, Group> = { path: 'path', query: 'query', header: 'headers', cookie: 'cookies' }
 export const groupLabels: Record<Group, string> = { path: 'Path', query: 'Query', headers: 'Headers', cookies: 'Cookies' }
@@ -125,6 +127,22 @@ export const fieldKey = ({ location, name }: Parameter) => `${location}:${name}`
 
 export function parameterSchema(parameter: Parameter): ParameterSchema {
   return JSON.parse(parameter.schema.json) as ParameterSchema
+}
+
+export function sampleInput(parameter: Parameter): string {
+  const schema = parameterSchema(parameter)
+  if (schema.type === 'array') return JSON.stringify(schema.const ?? [sampleScalar(schema.items)])
+  const sample = sampleScalar(schema)
+  return typeof sample === 'string' ? sample : JSON.stringify(sample)
+}
+
+function sampleScalar(schema: ScalarSchema): Json {
+  const example = schema.const ?? schema.enum?.[0] ?? schema.default
+  if (example !== undefined) return example
+  if (schema.format === 'uri') return 'urn:example:sample'
+  if (schema.format === 'date') return '2026-01-01'
+  if (schema.format === 'date-time') return '2026-01-01T00:00:00Z'
+  return schema.type === 'string' ? 'sample' : schema.type === 'boolean' ? true : schema.minimum ?? schema.maximum ?? 1
 }
 
 export function typeLabel(parameter: Parameter): string {

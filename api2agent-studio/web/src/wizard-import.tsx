@@ -129,6 +129,8 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
     unsupported: state.operations.filter(operation => operation.status === 'UNSUPPORTED').length,
   }
   const problems = state.operations.filter(operation => !reviewable(operation) || operation.diagnostics.length)
+  const compatibilityDetails = counts.unsupported > 0
+    ? `${counts.unsupported} unsupported ${counts.unsupported === 1 ? 'operation' : 'operations'}` : 'Review import notes'
   return <>
     <section className="source-overview" aria-label="Imported API">
       <span className="source-symbol"><StudioIcon name="check" /></span>
@@ -143,7 +145,7 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
       <div><dt>Needs setup</dt><dd>{counts.requiresConfiguration}</dd></div>
       <div><dt>Unsupported</dt><dd>{counts.unsupported}</dd></div>
     </dl>
-    {problems.length > 0 && <details className="section-details"><summary>Review import notes</summary>
+    {problems.length > 0 && <details className="section-details"><summary>{compatibilityDetails}</summary>
       <ul className="operation-list">{problems.map(operation => <li key={operation.operationId} className="operation-row">
         <span className="endpoint"><Method method={operation.method} /><code>{operation.pathTemplate}</code></span>
         <small className="operation-meta">{operation.diagnostics[0]?.message || 'This operation stays blocked.'}</small>
