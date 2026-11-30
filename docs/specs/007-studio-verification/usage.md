@@ -9,7 +9,9 @@ java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
 
 The launcher binds to an ephemeral port on 127.0.0.1 and opens the local browser. The launch link exchanges a single-use bootstrap value for an administrator session. Studio removes the value from the address bar and uses a same-origin API. The session lasts up to ten minutes. Sign out or restart to clear the workspace and temporary credentials. Use `-Dapi2agent.studio.port=8765` before `-jar` to reserve a fixed loopback port.
 
-Use the five steps to import up to 64 KiB of OpenAPI JSON or YAML, choose Mock or Live, name the agent and select protocols, approve exact read permissions, and run a test. **Try demo** loads the Ecommerce Agent with three read candidates and two blocked writes. `GET /products/123` returns a synthetic product through an actual isolated HTTP fixture. Mock is available for reviewed imports with supported response schemas and uses a loopback fixture without upstream credentials.
+Use the five steps to import up to 64 KiB of supported OpenAPI 3.0 or 3.1 JSON or YAML, choose Mock or Live, name the agent and select protocols, approve exact read permissions, and run a test. **Try demo** loads the Ecommerce Agent with three read candidates and two blocked writes. `GET /products/123` returns a synthetic product through an actual isolated HTTP fixture. Mock is available for reviewed imports with supported response schemas and uses a loopback fixture without upstream credentials.
+
+The plain `studio` command starts with no approved URL sources. Upload a local file, or provision the exact HTTPS document URL in `sources` before starting Studio. The import screen distinguishes an unapproved URL from an unsupported document version such as Swagger 2.0.
 
 Protocol inspection contacts the isolated MCP and A2A adapters and displays their actual discovery responses. Run either protocol or **Both**. The results distinguish the modes and protocols, show the reviewed response projection and preserve untested operations in the verification report. Open Studio after a passing test to inspect the supported schemas, operation mapping and Playground.
 

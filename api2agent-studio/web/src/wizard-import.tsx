@@ -108,7 +108,8 @@ export function ImportStep({ state, busy, error = '', source, approvedSources, i
         {approvedSources?.length ? <datalist id={`${urlInput}-destinations`}>
           {approvedSources.map(option => <option key={option} value={option} />)}
         </datalist> : null}
-        <small id={importHelp}>{invalidAddress ? 'Enter a complete HTTPS URL.' : 'Only approved HTTPS sources can be fetched.'}</small>
+        <small id={importHelp}>{invalidAddress ? 'Enter a complete HTTPS URL.' : approvedSources?.length
+          ? 'Use an approved HTTPS source.' : 'No URLs are approved. Upload a file or configure an approved source.'}</small>
       </div>
       <ErrorNotice message={localError || error} />
       <div className="wizard-inline-actions">

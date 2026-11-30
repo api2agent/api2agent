@@ -67,6 +67,9 @@ public final class LocalOpenApiConverter {
 
     private static CatalogReview inspectDocument(JsonNode document) throws IOException {
         OpenApiFields.object(document);
+        if ("2.0".equals(document.path("swagger").textValue())) {
+            throw InvalidOpenApiException.unsupportedVersion();
+        }
         var resolved = new LocalReferences(document).resolve();
         var catalog = new CatalogNormalizer().normalize(resolved);
         var tags = new java.util.HashMap<String, java.util.List<String>>();

@@ -2,6 +2,8 @@ package io.api2agent.studio;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.api2agent.openapi.InvalidOpenApiException;
+import io.api2agent.rest.SpecificationSource.UnapprovedUrlException;
 import io.api2agent.security.AdminBoundary;
 import io.api2agent.transport.BoundedUpload;
 import jakarta.servlet.http.Cookie;
@@ -171,8 +173,15 @@ final class StudioEndpoint extends HttpServlet {
                         error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
                     }
                 }
+            } catch (UnapprovedUrlException denied) {
+                error(response, 400, "IMPORT_URL_NOT_APPROVED", "This URL is not approved. Upload a file or configure an approved HTTPS source.");
             } catch (IllegalArgumentException | IOException invalid) {
-                error(response, 400, "REVIEW_REQUIRED", guidance(path));
+                if (path.equals("/api/import") && invalid instanceof InvalidOpenApiException document
+                        && document.kind() == InvalidOpenApiException.Kind.UNSUPPORTED_VERSION) {
+                    error(response, 400, "IMPORT_UNSUPPORTED_VERSION", "This document version is unsupported. Use OpenAPI 3.0 or 3.1.");
+                } else {
+                    error(response, 400, "REVIEW_REQUIRED", guidance(path));
+                }
             } catch (Exception unavailable) {
                 error(response, 500, "STUDIO_UNAVAILABLE", "Studio could not process the request.");
             }

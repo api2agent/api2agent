@@ -23,6 +23,12 @@ public final class SpecificationSource {
     private final OutboundNetwork network;
     private final Set<URI> approved;
 
+    public static final class UnapprovedUrlException extends IOException {
+        private UnapprovedUrlException() {
+            super("The OpenAPI URL was not provisioned.");
+        }
+    }
+
     public record Document(String filename, byte[] bytes) {
         public Document {
             bytes = bytes.clone();
@@ -41,7 +47,7 @@ public final class SpecificationSource {
 
     public Document read(URI source) throws IOException {
         if (source == null || !approved.contains(source)) {
-            throw new IOException("The OpenAPI URL was not provisioned.");
+            throw new UnapprovedUrlException();
         }
         if (!SLOTS.tryAcquire()) {
             throw new IOException("OpenAPI import capacity exceeded.");

@@ -60,6 +60,13 @@ try {
   await page.keyboard.press('Tab')
   assert.equal(await page.locator(':focus').innerText(), 'Skip to main content')
 
+  await page.getByLabel('OpenAPI URL', { exact: true }).fill('https://unapproved.example.test/openapi.json')
+  await page.getByRole('button', { name: 'Import API', exact: true }).click()
+  await page.getByRole('alert').filter({ hasText: 'This URL is not approved.' }).waitFor()
+  await page.locator('input[type="file"]').setInputFiles({ name: 'legacy.json', mimeType: 'application/json',
+    buffer: Buffer.from('{"swagger":"2.0","info":{"title":"Inventory","version":"1"},"paths":{}}') })
+  await page.getByRole('button', { name: 'Import API', exact: true }).click()
+  await page.getByRole('alert').filter({ hasText: 'Use OpenAPI 3.0 or 3.1.' }).waitFor()
   await page.locator('input[type="file"]').setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{') })
   await page.getByRole('button', { name: 'Import API', exact: true }).click()
   await page.getByRole('alert').waitFor()
