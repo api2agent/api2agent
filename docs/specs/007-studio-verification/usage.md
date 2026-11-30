@@ -13,6 +13,8 @@ Use the five steps to import up to 64 KiB of OpenAPI JSON or YAML, choose Mock o
 
 Protocol inspection contacts the isolated MCP and A2A adapters and displays their actual discovery responses. Run either protocol or **Both**. The results distinguish the modes and protocols, show the reviewed response projection and preserve untested operations in the verification report. Open Studio after a passing test to inspect the supported schemas, operation mapping and Playground.
 
+If the browser connection drops during **Run test**, keep the Studio process running and click **Run test** again when the connection returns. The current run stops and the next attempt clears previous results for the selected operation before invoking it again. Live mode requires a fresh confirmation. If the Studio process ended, start the launcher again and use the new tab it opens.
+
 ## Provision a Live sandbox
 
 Provision the HTTPS destination and exact literal peers in a local operator-owned JSON file. Live uses the runtime's DNS and peer checks, system TLS trust, service identity and credential provider. Review the provisioned destination and every configured peer, then confirm each Live invocation. Mock becomes available after loading the synthetic demo.

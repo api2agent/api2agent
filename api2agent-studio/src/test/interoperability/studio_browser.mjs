@@ -94,10 +94,31 @@ try {
   }
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await screen('05-test', 'Test your agent')
-  await page.getByRole('button', { name: 'Run test', exact: true }).click()
+  const runTest = page.getByRole('button', { name: 'Run test', exact: true })
+  let verificationRequests = 0
+  const verifyRoute = '**/studio/api/verify'
+  await page.route(verifyRoute, route => ++verificationRequests === 1 ? route.abort('connectionreset') : route.fallback())
+  await runTest.click()
+  await page.getByRole('button', { name: 'Running…', exact: true }).waitFor({ state: 'hidden' })
+  assert.equal(verificationRequests, 1, 'An interrupted verification stops before the next protocol')
+  await page.getByRole('alert').getByText(/could not reach|connection to studio/i).waitFor()
+  await page.unroute(verifyRoute)
+  await runTest.click()
   await page.getByText('Test passed', { exact: true }).waitFor()
   assert.deepEqual(await page.locator('.test-outcome strong').allTextContents(), ['A2A', 'MCP'])
   assert.equal(await page.locator('.test-outcome').getByText('PASS', { exact: true }).count(), 2)
+
+  const invalidationRoute = '**/studio/api/invalidate-results'
+  let invalidations = 0
+  await page.route(invalidationRoute, route => ++invalidations === 1 ? route.abort('connectionreset') : route.fallback())
+  await runTest.click()
+  await page.getByRole('alert').getByText(/could not reach|connection to studio/i).waitFor()
+  assert.equal(await page.getByText('Test passed', { exact: true }).count(), 0)
+  await runTest.click()
+  await page.getByText('Test passed', { exact: true }).waitFor()
+  assert.equal(invalidations, 2, 'An explicit retry invalidates stale results before running the test')
+  await page.unroute(invalidationRoute)
+
   await page.getByText('MCP result', { exact: true }).click()
   const result = page.getByRole('region', { name: 'Test passed' })
   const response = result.getByRole('tabpanel', { name: 'Response', exact: true }).locator('pre')

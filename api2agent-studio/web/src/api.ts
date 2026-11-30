@@ -22,7 +22,7 @@ async function studioResponse(endpoint: string, options: RequestOptions, accept:
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     })
   } catch {
-    throw new Error('Studio could not reach the local runtime. Check that it is running and try again.')
+    throw new Error('The connection to Studio was interrupted. Keep the Studio terminal open and try again.')
   }
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { code?: string; message?: string }

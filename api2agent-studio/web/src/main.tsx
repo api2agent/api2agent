@@ -124,7 +124,8 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   const title = useRef<HTMLHeadingElement>(null)
   const panel = useRef<HTMLElement>(null)
   const focus = useRef(false)
-  const invalidation = useRef<Promise<unknown> | undefined>(undefined)
+  const pendingInvalidations = useRef(new Set<string | undefined>())
+  const invalidation = useRef<Promise<void> | undefined>(undefined)
   const connectionOperation = state.operations.find(operation => state.demo && operation.operationId === 'getProduct')
     ?? state.operations.find(operation => reviewable(operation) && (!!state.wizard?.serverUrl && operation.serverOptions.includes(state.wizard.serverUrl)))
     ?? state.operations.find(reviewable)
@@ -185,16 +186,31 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     navigate(next)
   }
 
-  function changed(item?: string) {
+  function flushInvalidations() {
+    const queue = pendingInvalidations.current
+    if (invalidation.current || !queue.size) return invalidation.current
+    const request = (async () => {
+      for (const operation of queue) {
+        await post('/invalidate-results', operation ? { operation } : {})
+        queue.delete(operation)
+      }
+    })().finally(() => {
+      if (invalidation.current === request) invalidation.current = undefined
+    })
+    invalidation.current = request
+    return request
+  }
+
+  function changed(item?: string, clearPreviousTest = false) {
     setFurthest(value => Math.min(stage, value))
     setConnectionStatus(undefined)
     const hasEvidence = state.report.some(entry => (!item || item === entry.operation) && entry.status !== 'UNTESTED')
-    if (!hasEvidence) return
-    setState({ ...state, report: state.report.map(entry => !item || item === entry.operation
+    if (hasEvidence) setState({ ...state, report: state.report.map(entry => !item || item === entry.operation
       ? { operation: entry.operation, protocol: entry.protocol, mode: entry.mode, status: 'UNTESTED' } : entry) })
-    const request = (invalidation.current ?? Promise.resolve()).then(() => post('/invalidate-results', item ? { operation: item } : {}))
-    void request.catch(() => setError('Save the review again before running a new test.'))
-    invalidation.current = request
+    if (hasEvidence || clearPreviousTest) pendingInvalidations.current.add(item)
+    if (hasEvidence && !clearPreviousTest) void flushInvalidations()?.catch(() => {
+      setError('Studio could not clear the previous test results. Try again.')
+    })
   }
 
   function replace(next: StudioState) {
@@ -211,6 +227,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     setStage(0)
     setInspection(false)
     setTestOperation('')
+    pendingInvalidations.current = new Set()
     invalidation.current = undefined
   }
 
@@ -223,7 +240,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   function saveConnection(next: number) {
     const destination = connection.mode === 'LIVE' ? connectionDraft?.serverUrl.trim() : ''
     void run(async () => {
-      await invalidation.current
+      await flushInvalidations()
       return post<StudioState>('/wizard', { ...connection, serverUrl: destination })
     }, value => { setState(value); advance(next) })
   }
@@ -232,7 +249,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     if (!connectionOperation || !connectionDraft) return
     void run(async () => {
       const serverUrl = connectionDraft.serverUrl.trim()
-      await invalidation.current
+      await flushInvalidations()
       setState(await post<StudioState>('/wizard', { ...connection, serverUrl }))
       return post<{ message: string }>('/check-connection', { operation: connectionOperation.operationId, serverUrl,
         securityAlternative: connectionDraft.securityAlternative === '' ? undefined : Number(connectionDraft.securityAlternative) })
@@ -251,7 +268,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
 
   function approve() {
     void run(async () => {
-      await invalidation.current
+      await flushInvalidations()
       const operations = state.operations.filter(item => selected.includes(item.operationId)).map(item => ({
         ...reviewPayload(item, draftFor(item)), excludedUnsupported: excluded,
       }))
@@ -269,22 +286,23 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
       : approved.some(item => state.reviews[item.operationId].credentials.some(scheme => !access.credentialRefs[`${item.operationId}:${scheme}`]?.startsWith('file:')))
         ? 'Add a mounted file reference for each credential.' : ''
   const inspect = (mode: Mode) => run(async () => {
-    await invalidation.current
+    await flushInvalidations()
     return post<Discovery>('/inspect', { operation: operation?.operationId, mode })
   })
   const exportPackage = () => { if (!exportReason) void run(async () => {
-    await invalidation.current
+    await flushInvalidations()
     await downloadDeployment(packageSettings(state, access), state.csrf)
   }) }
   const check = operation && <Verification key={`${operation.operationId}:${connection.mode}`} state={state} operation={operation}
     review={state.reviews[operation.operationId]} busy={busy} mode={connection.mode} agentName={agent.name} selectOperation={setTestOperation}
     inspect={inspect} verify={(protocol, mode, confirmedLive, args: Arguments) => run(async () => {
-      await invalidation.current
+      await flushInvalidations()
       const result = await post<ReportEntry>('/verify', { operation: operation.operationId, protocol, mode, confirmedLive, arguments: args })
       setState(await studioRequest<StudioState>('/state'))
       return result
     })} previous={() => navigate(3)} openStudio={inspection ? undefined : () => setInspection(true)}
-    download={exportPackage} exportReady={!exportReason} exportReason={exportReason} invalidateEvidence={() => changed(operation.operationId)}
+    download={exportPackage} exportReady={!exportReason} exportReason={exportReason}
+    invalidateEvidence={clearPreviousTest => changed(operation.operationId, clearPreviousTest)}
     downloadReview={state.demo ? undefined : () => { void run(() => studioRequest('/configuration'), downloadConfiguration) }} />
 
   if (inspection && operation) return <main className="workspace workspace-inspection" id="main-content">
@@ -316,7 +334,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
         saveCredential={connectionOperation ? (scheme, value) => saveCredential(connectionOperation, scheme, value) : undefined}
         next={() => saveConnection(2)} previous={() => navigate(0)} />}
       {stage === 2 && <AgentStep agent={agent} busy={busy} changeAgent={update => { setAgent(value => ({ ...value, ...update })); changed() }}
-        next={() => { void run(async () => { await invalidation.current; return post<StudioState>('/wizard', { agentName: agent.name.trim(), protocols: agent.protocols }) }, value => {
+        next={() => { void run(async () => { await flushInvalidations(); return post<StudioState>('/wizard', { agentName: agent.name.trim(), protocols: agent.protocols }) }, value => {
           setState(value); advance(3)
         }) }} previous={() => navigate(1)} />}
       {stage === 3 && <SecurityStep state={state} selected={selected} drafts={Object.fromEntries(state.operations.filter(reviewable).map(item => [item.operationId, draftFor(item)]))}

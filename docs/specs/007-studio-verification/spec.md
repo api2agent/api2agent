@@ -26,6 +26,7 @@ Local embedded visual setup, operation inspection, mock/live testing; no multi-t
 | SPEC-007/AC2 | SPEC-007/R2 | Given selected operation, when inspecting protocols, then displayed schemas and request mapping match actual runtime. |
 | SPEC-007/AC3 | SPEC-007/R3 | Given demo fixture or explicitly selected sandbox, when verified, then actual independent round trip is recorded with MOCK/LIVE status and untested operations distinguished. |
 | SPEC-007/AC4 | SPEC-007/R4 | Given temporary secret and runtime profile, when browser storage/export/admin endpoints inspected, then secret absent and production admin inaccessible. |
+| SPEC-007/AC5 | SPEC-007/R3, R4 | Given a browser connection interruption during Test, show the error and stop the current run. The user can retry in the same active session after connectivity returns. Previous results are invalidated before any new invocation. |
 
 ## Contracts and constraints
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
