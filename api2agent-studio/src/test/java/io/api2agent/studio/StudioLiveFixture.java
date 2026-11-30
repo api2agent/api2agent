@@ -34,7 +34,7 @@ class StudioLiveFixture {
     void liveUsesAnExplicitHttpsSandboxAndKeepsTemporarySecretsOutOfReports() throws Exception {
         var peer = NetworkInterface.networkInterfaces().flatMap(NetworkInterface::inetAddresses)
                 .filter(address -> address instanceof Inet4Address && address.isSiteLocalAddress()).findFirst().orElseThrow();
-        var tls = tls(peer);
+        var tls = tls(peer, directory);
         var previous = SSLContext.getDefault();
         var upstream = HttpsServer.create(new InetSocketAddress(peer, 0), 8);
         var requests = new AtomicInteger();
@@ -105,12 +105,12 @@ class StudioLiveFixture {
         }
     }
 
-    private SSLContext tls(InetAddress peer) throws Exception {
+    static SSLContext tls(InetAddress peer, Path directory) throws Exception {
         var password = UUID.randomUUID().toString().toCharArray();
         try {
             var home = Path.of(System.getProperty("java.home"), "bin");
             var keytool = home.resolve(Files.exists(home.resolve("keytool.exe")) ? "keytool.exe" : "keytool");
-            var store = directory.resolve("sandbox.p12");
+            var store = Files.createTempDirectory(directory, "sandbox-tls-").resolve("keys.p12");
             var process = new ProcessBuilder(keytool.toString(), "-genkeypair", "-keyalg", "RSA", "-keysize", "2048",
                     "-dname", "CN=Studio Sandbox Fixture", "-ext", "SAN=ip:" + peer.getHostAddress(), "-validity", "2",
                     "-alias", "sandbox", "-storetype", "PKCS12", "-keystore", store.toString(),
@@ -137,7 +137,7 @@ class StudioLiveFixture {
         }
     }
 
-    private static String spec(URI destination) {
+    static String spec(URI destination) {
         return """
                 {"openapi":"3.1.0","info":{"title":"Products","version":"1"},
                  "servers":[{"url":"%s"}],

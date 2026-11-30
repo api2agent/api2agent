@@ -16,6 +16,7 @@ import java.util.concurrent.CountDownLatch;
 public final class Cli {
     private static final String USAGE = """
             API2Agent
+              studio [--json]
               demo [--check] [--json]
               init --review FILE --output FILE [--json]
               export --review FILE --deployment FILE --output DIRECTORY [--json]
@@ -58,6 +59,10 @@ public final class Cli {
 
     private static int execute(String[] arguments, PrintStream output, boolean json) throws Exception {
         switch (arguments[0]) {
+            case "studio" -> {
+                options(arguments, Set.of(), Set.of("json"));
+                StudioServer.openStudio(DeploymentPackage::archive);
+            }
             case "demo" -> {
                 var options = options(arguments, Set.of(), Set.of("check", "json"));
                 if (options.containsKey("check")) {

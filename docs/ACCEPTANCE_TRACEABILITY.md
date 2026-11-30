@@ -30,6 +30,7 @@ The foundation links to executable checks and their results. Later test IDs are 
 | SPEC-007/R2 | SPEC-007/AC2 | `StudioProtocolRuntimeTest`, contract inspection and typed arguments in Chromium | Verified locally |
 | SPEC-007/R3 | SPEC-007/AC3 | `StudioLiveFixture`, [Mock and Live checks](specs/007-studio-verification/usage.md#verification-commands) | Verified locally |
 | SPEC-007/R4 | SPEC-007/AC4 | `StudioHttpTest`, HTTPS credential reflection and browser storage checks | Verified locally |
+| SPEC-007 corrective UX | UX-01 through UX-24 | [Studio UX verification matrix](specs/007-studio-verification/ux-evidence.md) | Local evidence recorded, visual approval pending |
 | SPEC-008/R1 | SPEC-008/AC1 | `StudioHttpTest`, `DeploymentPackageTest`, executable demo | Verified locally |
 | SPEC-008/R2 | SPEC-008/AC2 | `DeploymentPackageTest`, reproducible secret-free package | Verified locally |
 | SPEC-008/R3 | SPEC-008/AC3 | `verify_deployment.py`, independent MCP and A2A clients | Verified locally |

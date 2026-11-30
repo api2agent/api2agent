@@ -10,8 +10,8 @@ interface RequestOptions {
   csrf?: string
 }
 
-export async function studioRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-  const headers = new Headers({ Accept: 'application/json' })
+async function studioResponse(endpoint: string, options: RequestOptions, accept: string): Promise<Response> {
+  const headers = new Headers({ Accept: accept })
   if (options.body !== undefined) headers.set('Content-Type', 'application/json')
   if (options.csrf) headers.set('X-Studio-CSRF', options.csrf)
   let response: Response
@@ -28,7 +28,17 @@ export async function studioRequest<T>(endpoint: string, options: RequestOptions
     const error = await response.json().catch(() => ({})) as { code?: string; message?: string }
     throw new StudioError(response.status, error.code ?? '', error.message ?? `Studio request failed (HTTP ${response.status}).`)
   }
+  return response
+}
+
+export async function studioRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
+  const response = await studioResponse(endpoint, options, 'application/json')
   return response.status === 204 ? undefined as T : await response.json() as T
+}
+
+export async function downloadDeployment(settings: unknown, csrf: string) {
+  const response = await studioResponse('/deployment', { method: 'POST', csrf, body: settings }, 'application/zip')
+  download(await response.blob(), 'api2agent-deployment.zip')
 }
 
 export function takeBootstrap(): string | null {
@@ -40,10 +50,14 @@ export function takeBootstrap(): string | null {
 }
 
 export function downloadConfiguration(configuration: unknown) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(configuration, null, 2) + '\n'], { type: 'application/json' }))
+  download(new Blob([JSON.stringify(configuration, null, 2) + '\n'], { type: 'application/json' }), 'api2agent-configuration.json')
+}
+
+function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = 'api2agent-configuration.json'
+  anchor.download = filename
   anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

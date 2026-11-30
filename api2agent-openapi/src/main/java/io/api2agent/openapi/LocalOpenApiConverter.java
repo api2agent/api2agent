@@ -68,7 +68,13 @@ public final class LocalOpenApiConverter {
     private static CatalogReview inspectDocument(JsonNode document) throws IOException {
         OpenApiFields.object(document);
         var resolved = new LocalReferences(document).resolve();
-        return new CatalogReview(new CatalogNormalizer().normalize(resolved));
+        var catalog = new CatalogNormalizer().normalize(resolved);
+        var tags = new java.util.HashMap<String, java.util.List<String>>();
+        catalog.operations().forEach(operation -> tags.put(operation.operationId(), resolved.at(operation.sourcePointer()).path("tags")
+                .valueStream().filter(JsonNode::isTextual).map(JsonNode::textValue)
+                .filter(value -> !value.isBlank() && value.length() <= 60 && value.codePoints().noneMatch(Character::isISOControl))
+                .distinct().limit(12).toList()));
+        return new CatalogReview(catalog, resolved.at("/info/title").textValue(), resolved.at("/info/version").textValue(), tags);
     }
 
     public CatalogArtifact export(CatalogReview review, Path configuration) throws IOException {

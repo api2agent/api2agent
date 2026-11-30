@@ -3,13 +3,16 @@ package io.api2agent.cli;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.openapi.LocalOpenApiConverter;
 import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.Set;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -113,6 +116,30 @@ class DeploymentPackageTest {
         var result = run("demo", "--check", "--json");
         assertEquals(0, result.code(), result::output);
         assertEquals("DEMO_VERIFIED", JSON.readTree(result.output()).path("code").textValue());
+    }
+
+    @Test
+    void studioDownloadContainsTheSameDeploymentAsTheCliExport() throws Exception {
+        var document = review();
+        var review = write("review.json", document);
+        var settings = settings(review);
+        var operator = object(Files.readAllBytes(settings));
+        var zip = DeploymentPackage.archive(document, operator);
+        assertArrayEquals(zip, DeploymentPackage.archive(document, operator));
+        var directory = temporary.resolve("deployment");
+        DeploymentPackage.export(review, settings, directory);
+        var files = new HashMap<String, byte[]>();
+        try (var input = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            for (var item = input.getNextEntry(); item != null; item = input.getNextEntry()) {
+                files.put(item.getName(), input.readAllBytes());
+            }
+        }
+        try (var exported = Files.list(directory)) {
+            for (var file : exported.toList()) {
+                assertArrayEquals(Files.readAllBytes(file), files.remove(file.getFileName().toString()));
+            }
+        }
+        assertTrue(files.isEmpty());
     }
 
     private Path settings(Path review) throws Exception {

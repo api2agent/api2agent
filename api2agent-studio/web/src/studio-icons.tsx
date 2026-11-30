@@ -1,0 +1,31 @@
+import type { ReactNode } from 'react'
+
+const drawings = {
+  upload: <><path d="M12 16V3m-5 5 5-5 5 5"/><path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></>,
+  file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8m-8 4h6"/></>,
+  check: <path d="m5 12 4 4L19 6"/>,
+  box: <><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9m-4-16 8 4.5"/></>,
+  plug: <><path d="M8 3v5m8-5v5M5 8h14m-12 0v3a5 5 0 0 0 10 0V8m-5 8v5"/></>,
+  shield: <><path d="m12 2 8 3v7c0 4.1-3.4 7.4-8 10-4.6-2.6-8-5.9-8-10V5Z"/><path d="m8.5 12 2.4 2.4 4.6-4.8"/></>,
+  play: <path d="m8 5 11 7-11 7Z"/>,
+  chevron: <path d="m9 6 6 6-6 6"/>,
+  lock: <><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v2"/></>,
+  warning: <><path d="M10.3 4.1 2.4 18a1.4 1.4 0 0 0 1.2 2h16.8a1.4 1.4 0 0 0 1.2-2L13.7 4.1a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4m0 3h.01"/></>,
+  link: <><path d="M10 13a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M14 11a4 4 0 0 0-5.7 0l-3 3a4 4 0 1 0 5.7 5.7l1.2-1.2"/></>,
+  search: <><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></>,
+  key: <><circle cx="8" cy="10" r="4"/><path d="M12 10h8v4m-4-4v2"/></>,
+  mcp: <><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3m-11-5 4 4m0-4-4 4"/></>,
+  a2a: <><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H16a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h7.5"/></>,
+  download: <><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></>,
+  settings: <><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 4v4m8 2v4m-5 2v4"/></>,
+  x: <path d="m6 6 12 12m0-12L6 18"/>,
+  activity: <path d="M3 12h4l3-6 4 12 3-6h4"/>,
+  reset: <><path d="M4 11a8 8 0 1 1 2 6m-2-6V5m0 6h6"/></>,
+} satisfies Record<string, ReactNode>
+
+export type StudioIconName = keyof typeof drawings
+
+export function StudioIcon({ name, className = 'studio-icon' }: { name: StudioIconName; className?: string }) {
+  return <svg className={className} width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+    fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{drawings[name]}</svg>
+}

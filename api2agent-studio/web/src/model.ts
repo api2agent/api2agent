@@ -21,10 +21,13 @@ export interface Operation {
   pathTemplate: string
   serverOptions: string[]
   provisionedPeers?: Record<string, string[]>
+  provisionedCredentials?: Record<string, Record<string, string[]>>
+  oauthClients?: Record<string, { clientId: string; tokenUrl: string; issuer: string; peers?: string[] }>
+  tags?: string[]
   status: 'SUPPORTED' | 'REQUIRES_CONFIGURATION' | 'UNSUPPORTED'
   diagnostics: { code: string; message: string }[]
   parameters: Parameter[]
-  responses: { status: number; mediaType?: string; description: string }[]
+  responses: { status: number; mediaType?: string; description?: string; schema?: { dialect: string; json: string } }[]
   security: {
     alternatives: Record<string, string[]>[]
     schemes: Record<string, { name?: string; type: string; location?: string; tokenUrl?: string }>
@@ -65,6 +68,11 @@ export interface ReportEntry {
   upstreamStatus?: number
   elapsedMillis?: number
   digest?: string
+  synthetic?: boolean
+  method?: string
+  resource?: string
+  correlationId?: string
+  outcome?: string
 }
 
 export interface StudioState {
@@ -73,6 +81,11 @@ export interface StudioState {
   report: ReportEntry[]
   demo: boolean
   csrf: string
+  source?: import('./wizard-fields').SourceSummary
+  wizard?: { mode: Mode; agentName: string; protocols: Protocol[]; environment: string; serverUrl: string; destinationConfirmed: boolean; productionConfirmed: boolean }
+  approvedSources?: string[]
+  credentialStatus?: Record<string, Record<string, 'TEMPORARY' | 'REFERENCE'>>
+  deploymentEnabled?: boolean
 }
 
 export interface Discovery {
@@ -96,6 +109,12 @@ export interface ReviewDraft {
 
 interface ScalarSchema {
   type: 'string' | 'integer' | 'number' | 'boolean'
+  enum?: Json[]
+  default?: Json
+  minimum?: number
+  maximum?: number
+  minLength?: number
+  maxLength?: number
 }
 
 type ParameterSchema = ScalarSchema | { type: 'array'; items: ScalarSchema }
@@ -121,7 +140,11 @@ function hasType(schema: ScalarSchema, value: unknown): boolean {
 
 function typedValue(parameter: Parameter, input: string): Json {
   const schema = parameterSchema(parameter)
-  if (schema.type === 'string') return input
+  if (schema.type === 'string') {
+    if (schema.enum && !schema.enum.includes(input)) throw new Error(`Choose an allowed value for ${parameter.name}.`)
+    if (input.length < (schema.minLength ?? 0) || input.length > (schema.maxLength ?? Infinity)) throw new Error(`Check the length of ${parameter.name}.`)
+    return input
+  }
   const type = typeLabel(parameter)
   const error = new Error(`${parameter.name} must be a valid ${schema.type === 'array' ? `JSON array of ${schema.items.type} values` : type}.`)
   let value: Json
@@ -134,6 +157,10 @@ function typedValue(parameter: Parameter, input: string): Json {
     ? Array.isArray(value) && value.every(item => hasType(schema.items, item))
     : hasType(schema, value)
   if (!valid) throw error
+  if (schema.type !== 'array' && schema.enum && !schema.enum.includes(value)) throw new Error(`Choose an allowed value for ${parameter.name}.`)
+  if (schema.type !== 'array' && typeof value === 'number' && (value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity))) {
+    throw new Error(`Check the range of ${parameter.name}.`)
+  }
   return value
 }
 
@@ -209,8 +236,34 @@ function absoluteTemplate(operation: Operation, url: string): string {
 export function suggestResourcePath(operation: Operation, url: string, demo = false): string {
   if (!url) return ''
   const template = absoluteTemplate(operation, url)
-  const pathname = demo ? template.replaceAll('{id}', 'p-1') : template
+  const pathname = demo ? template.replaceAll('{id}', operation.parameters.some(parameter => parameter.name === 'id' && parameterSchema(parameter).type === 'integer') ? '123' : 'p-1') : template
   return pathname.includes('{') ? '' : pathname
+}
+
+interface ResponseShape {
+  properties?: Record<string, ResponseShape>
+  items?: ResponseShape
+  writeOnly?: boolean
+}
+
+export function responseFields(operation: Operation): { pointer: string; label: string }[] {
+  const fields = new Map<string, string>()
+  function walk(schema: ResponseShape, pointer: string, label: string) {
+    if (schema.writeOnly || fields.size >= 32) return
+    if (schema.properties && Object.keys(schema.properties).length) {
+      for (const [name, child] of Object.entries(schema.properties)) {
+        walk(child, `${pointer}/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`, label ? `${label}.${name}` : name)
+      }
+    } else if (schema.items) {
+      walk(schema.items, pointer, label ? `${label}[]` : '')
+    } else {
+      fields.set(pointer, label || 'Response value')
+    }
+  }
+  operation.responses.filter(response => response.status >= 200 && response.status < 300 && response.schema).forEach(response => {
+    walk(JSON.parse(response.schema!.json) as ResponseShape, '', '')
+  })
+  return Array.from(fields, ([pointer, label]) => ({ pointer, label }))
 }
 
 export function pathArguments(operation: Operation, url: string, resourcePath: string): FieldValues {
