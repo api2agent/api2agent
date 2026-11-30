@@ -2,7 +2,7 @@
 
 **Your APIs are already built. Make them agent-ready.**
 
-API2Agent is a planned open-source bridge that turns existing REST APIs described by OpenAPI into secure A2A-compatible services and MCP servers, without modifying the original application or requiring an LLM for deterministic execution.
+API2Agent exposes approved REST operations described by OpenAPI through A2A and MCP. It runs deterministic calls against the existing upstream API and preserves the upstream's business authorization.
 
 ## Status
 
@@ -27,5 +27,7 @@ Import an OpenAPI document, review compatibility, configure upstream access, exp
 With a Java 25 JDK, Node.js 24.15.0 and npm on the path, run `./mvnw clean verify` from the repository root, or `.\mvnw.cmd clean verify` on Windows. The first build downloads Maven and dependencies. The tests run without accounts or credentials.
 
 Start with [AGENTS.md](AGENTS.md), [Project context](docs/PROJECT_CONTEXT.md), [Spec-driven development](docs/SPEC_DRIVEN_DEVELOPMENT.md), [MVP backlog](docs/MVP_BACKLOG.md) and [Development status](docs/DEVELOPMENT_STATUS.md). Feature specs are under `docs/specs/`; decisions under `docs/adr/`.
+
+Use the [contribution guide](CONTRIBUTING.md) for changes, the [security policy](SECURITY.md) for private reporting and the [local candidate guide](docs/specs/009-release-hardening/local-candidate.md) to build and verify an OCI candidate.
 
 The repository is private during initial development. No public release or package publication is authorized by this document.

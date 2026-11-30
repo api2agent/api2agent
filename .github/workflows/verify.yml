@@ -1,4 +1,4 @@
-name: Foundation verification
+name: API2Agent verification
 on: [push, pull_request]
 permissions:
   contents: read
@@ -19,6 +19,7 @@ jobs:
           node-version: '24.15.0'
           package-manager-cache: false
       - run: ./mvnw --batch-mode --no-transfer-progress clean verify
+      - run: python3 -B scripts/release_candidate_test.py
       - name: Build the Linux amd64 runtime image
         run: docker build --platform linux/amd64 --build-arg "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" --tag api2agent:verification .
       - name: Verify the packaged runtime over MCP and A2A

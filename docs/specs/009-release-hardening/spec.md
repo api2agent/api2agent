@@ -1,7 +1,7 @@
 # SPEC-009 — Public release gates
 
-Status: Proposed
-Approval: Pending
+Status: Local candidate verified, publication approval pending
+Approval: Local candidate implementation requested by the maintainer. Publication requires a separate decision.
 Dependencies: SPEC-001 through SPEC-008
 
 ## Scope and value
@@ -29,7 +29,7 @@ Quality, supply-chain and community readiness; no publication without explicit a
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
 
 ## Open decisions and validation
-Record actual measurements, external feedback, residual risks and license review; publish only after approval.
+Use the [local candidate guide](local-candidate.md) for building, signing and verifying the candidate. Record measured behavior, independent installation feedback, the dependency license review and the maintainer's publication decision in the release evidence.
 
 ## Evidence
-Pending; no implementation or tests executed.
+See the [candidate evidence](candidate-evidence.md) for test scope, scan coverage, artifact digests, signed provenance and the remaining publication gates.

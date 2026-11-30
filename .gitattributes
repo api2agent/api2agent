@@ -1,2 +1,4 @@
 mvnw text eol=lf
 mvnw.cmd text eol=crlf
+pom.xml text eol=lf
+api2agent-studio/web/index.html text eol=lf
