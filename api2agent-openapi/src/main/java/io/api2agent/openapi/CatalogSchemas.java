@@ -41,6 +41,9 @@ final class CatalogSchemas {
                 "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties", "uniqueItems",
                 "title", "description", "example", "examples", "deprecated");
         var result = JsonNodeFactory.instance.objectNode();
+        if (!openApi30 && schema.isEmpty()) {
+            return result;
+        }
         var typeNode = schema.path("type");
         require(!typeNode.isMissingNode(), "The schema must declare an explicit type.");
         String type = typeNode.asText("");
@@ -72,8 +75,8 @@ final class CatalogSchemas {
         }
         if (type.equals("array")) {
             var items = schema.path("items");
-            require(!items.isMissingNode(), "The array schema must declare items.");
-            result.set("items", normalize(items));
+            require(!openApi30 || !items.isMissingNode(), "The array schema must declare items.");
+            result.set("items", items.isMissingNode() ? JsonNodeFactory.instance.objectNode() : normalize(items));
         } else {
             require(!schema.has("items"), "Items requires the array type.");
         }

@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 final class Projection {
     private final JsonNode source;
     private final Set<JsonPointer> pointers;
+    private final boolean opaque;
 
     static Projection create(JsonNode source, Set<String> pointers) {
         return new Projection(source, pointers.stream().map(Projection::pointer).collect(Collectors.toUnmodifiableSet()));
@@ -17,6 +18,14 @@ final class Projection {
     private Projection(JsonNode source, Set<JsonPointer> pointers) {
         this.source = source;
         this.pointers = pointers;
+        opaque = opaque(source);
+    }
+
+    private static boolean opaque(JsonNode source) {
+        while (source.has("items")) {
+            source = source.path("items");
+        }
+        return source.isObject() && source.isEmpty();
     }
 
     private static JsonPointer pointer(String value) {
@@ -27,6 +36,9 @@ final class Projection {
     }
 
     JsonNode project(JsonNode value) {
+        if (opaque) {
+            return null;
+        }
         if (!visible()) {
             return ReviewedOperation.JSON.nullNode();
         }
@@ -50,6 +62,9 @@ final class Projection {
     }
 
     JsonNode schema() {
+        if (opaque) {
+            return null;
+        }
         if (!visible()) {
             return ReviewedOperation.JSON.createObjectNode().put("type", "null");
         }
@@ -89,7 +104,7 @@ final class Projection {
     }
 
     private boolean visible() {
-        return !pointers.isEmpty() && source.isObject() && !source.path("writeOnly").asBoolean()
+        return !opaque && !pointers.isEmpty() && source.isObject() && !source.path("writeOnly").asBoolean()
                 && (whole() || source.has("items") || objectType(source.path("type")));
     }
 

@@ -57,6 +57,39 @@ class CatalogConversionTest {
                     "204": {description: Healthy}
             """;
 
+    private static final String UNCONSTRAINED_JSON = """
+            openapi: 3.1.0
+            info: {title: Sample API, version: '1'}
+            servers: [{url: 'https://inventory.example'}]
+            security: []
+            paths:
+              /openapi.json:
+                get:
+                  operationId: readDescription
+                  responses:
+                    '200':
+                      description: Description
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            required: [openapi, entries]
+                            properties:
+                              openapi: {type: string}
+                              entries: {type: array, minItems: 1}
+              /echo:
+                post:
+                  operationId: echo
+                  requestBody:
+                    content:
+                      application/json: {schema: {}}
+                  responses:
+                    '200':
+                      description: Echo
+                      content:
+                        application/json: {schema: {}}
+            """;
+
     @TempDir Path directory;
     private final LocalOpenApiConverter converter = new LocalOpenApiConverter();
 
@@ -132,10 +165,62 @@ class CatalogConversionTest {
                 .operations().getFirst();
         assertEquals("UNSUPPORTED", untyped.status().name());
         assertTrue(untyped.diagnostics().getFirst().message().contains("explicit type"));
-        var untypedItems = converter.inspect(write("missing-items.yaml", document.replace("type: string, format: uri", "type: array")))
-                .operations().getFirst();
-        assertEquals("UNSUPPORTED", untypedItems.status().name());
-        assertTrue(untypedItems.diagnostics().getFirst().message().contains("must declare items"));
+    }
+
+    @Test
+    void exportsOpenApi31EmptySchemasAndCanonicalUnconstrainedArrayItems() throws Exception {
+        var review = converter.inspect(write("unconstrained.yaml", UNCONSTRAINED_JSON));
+        var echo = review.operations().getFirst();
+        assertEquals("SUPPORTED", echo.status().name(), echo.diagnostics()::toString);
+        assertFalse(echo.requestBody().required());
+        assertEquals("{}", echo.requestBody().schema().json());
+        assertEquals("{}", echo.responses().getFirst().schema().json());
+        var read = review.operations().getLast();
+        assertEquals("SUPPORTED", read.status().name(), read.diagnostics()::toString);
+        var mapper = new JsonMapper();
+        assertEquals(mapper.readTree("{\"type\":\"array\",\"minItems\":1,\"items\":{}}"),
+                mapper.readTree(read.responses().getFirst().schema().json()).at("/properties/entries"));
+        var explicit = converter.inspect(write("empty-items.yaml", UNCONSTRAINED_JSON
+                .replace("type: array, minItems: 1", "type: array, minItems: 1, items: {}")));
+        var config = write("unconstrained-review.yaml", """
+                version: 1
+                metadataReviewed: true
+                operations:
+                  echo: {serverUrl: 'https://inventory.example', confirmedNoAuthentication: true}
+                  readDescription: {serverUrl: 'https://inventory.example', confirmedNoAuthentication: true}
+                """);
+        var artifact = converter.export(review, config);
+        assertEquals(artifact, converter.export(explicit, config));
+        var exported = mapper.readTree(artifact.canonicalJson());
+        assertEquals("{}", exported.at("/operations/0/requestBody/schema/json").textValue());
+        assertEquals("{}", exported.at("/operations/0/responses/0/schema/json").textValue());
+        assertEquals(mapper.readTree("{\"type\":\"array\",\"minItems\":1,\"items\":{}}"),
+                mapper.readTree(exported.at("/operations/1/responses/0/schema/json").textValue())
+                        .at("/properties/entries"));
+    }
+
+    @Test
+    void rejectsUnsupportedUnconstrainedSchemaUses() throws Exception {
+        for (String schema : List.of("3.0.4", "3.0.3")) {
+            var revision = UNCONSTRAINED_JSON.replace("3.1.0", schema);
+            var missingItems = converter.inspect(write("legacy.yaml", revision));
+            assertTrue(missingItems.operations().stream().allMatch(operation -> operation.status().name().equals("UNSUPPORTED")));
+            var emptyItems = converter.inspect(write("legacy-items.yaml",
+                    revision.replace("type: array, minItems: 1", "type: array, minItems: 1, items: {}")));
+            assertEquals("UNSUPPORTED", emptyItems.operations().getLast().status().name());
+        }
+        for (String media : List.of("{}", "{schema: null}", "{schema: true}", "{schema: {const: 1}}",
+                "{schema: {description: 'An annotation'}}", "{schema: {type: array, items: false}}",
+                "{schema: {type: array, prefixItems: [{}]}}")) {
+            var rejected = converter.inspect(write("unsupported.yaml", UNCONSTRAINED_JSON
+                    .replace("{schema: {}}", media)));
+            assertEquals("UNSUPPORTED", rejected.operations().getFirst().status().name(), media);
+        }
+        for (String parameter : List.of("{}", "{type: array}", "{type: array, items: {}}")) {
+            var rejected = converter.inspect(write("parameter.yaml", UNCONSTRAINED_JSON.replace("operationId: readDescription",
+                    "operationId: readDescription\n      parameters: [{name: entries, in: query, schema: " + parameter + "}]")));
+            assertEquals("UNSUPPORTED", rejected.operations().getLast().status().name(), parameter);
+        }
     }
 
     @Test
