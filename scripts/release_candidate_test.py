@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from release_candidate import archive_manifest_digest, scan_status
+from release_candidate import archive_manifest_digest, package_scan_status, scan_status
 
 
 class CandidateTests(unittest.TestCase):
@@ -27,6 +27,16 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual("passed", scan_status(0))
         self.assertEqual("findings", scan_status(19))
         self.assertEqual("error", scan_status(1))
+
+    def test_package_scan_requires_inventory_for_all_expected_types(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "scan.json"
+            report.write_text('{"Results":[]}', encoding="utf-8")
+            self.assertEqual(("error", {}), package_scan_status(0, report, {"jar"}))
+            report.write_text('{"Results":[{"Type":"jar","Packages":[{}]}]}', encoding="utf-8")
+            self.assertEqual(("passed", {"jar": 1}), package_scan_status(0, report, {"jar"}))
+            self.assertEqual(("error", {"jar": 1}), package_scan_status(0, report, {"jar", "ubuntu"}))
+            self.assertEqual(("findings", {"jar": 1}), package_scan_status(19, report, {"jar"}))
 
     @staticmethod
     def write_image(path, layer_content=b"content"):

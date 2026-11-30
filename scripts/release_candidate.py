@@ -108,6 +108,19 @@ def scan_status(code):
     return {0: "passed", SCAN_FINDINGS: "findings"}.get(code, "error")
 
 
+def package_scan_status(code, report, expected_types):
+    status = scan_status(code)
+    if status == "error" or not report.is_file():
+        return "error", {}
+    coverage = {}
+    for result in read_json(report).get("Results", []):
+        package_type = result.get("Type")
+        count = len(result.get("Packages") or [])
+        if package_type and count:
+            coverage[package_type] = coverage.get(package_type, 0) + count
+    return (status if expected_types <= coverage.keys() else "error"), coverage
+
+
 def sign(output, signing_key, public_key, ephemeral):
     with tempfile.TemporaryDirectory(prefix="api2agent-candidate-key-") as directory:
         key_env = os.environ.copy()
@@ -147,7 +160,7 @@ def expected_subjects(output, manifest_digest):
     ]
 
 
-def scan_candidate(output, jar, jar_digest, checks):
+def scan_candidate(output, jar, jar_digest, checks, coverage):
     refs = run("git", "for-each-ref", "--format=%(objectname) %(refname)", capture=True)
     (output / "history-refs.txt").write_text(refs + "\n", encoding="utf-8")
     checks["gitHistorySecrets"] = scan_status(run(
@@ -162,7 +175,7 @@ def scan_candidate(output, jar, jar_digest, checks):
             archive.extractall(layout, filter="data")
         def scan(*args, report, check=True):
             report_path = output / f"{report}.json"
-            code = run(*trivy, *args, "--output", str(report_path),
+            code = run(*trivy, *args, "--disable-telemetry", "--output", str(report_path),
                        cwd=workspace, log=output / f"{report}.log", check=check)
             if code in {0, SCAN_FINDINGS} and not report_path.is_file():
                 return 2
@@ -188,15 +201,16 @@ def scan_candidate(output, jar, jar_digest, checks):
             raise ValueError("Runtime JAR changed while creating the candidate")
         gate = ("--exit-code", str(SCAN_FINDINGS), "--format", "json")
         severity = ("--severity", "HIGH,CRITICAL")
-        checks["runtimeDependencies"] = scan_status(scan(
-            "fs", "--scanners", "vuln", *gate, *severity, dependencies.name,
-            report="dependencies", check=False))
-        checks["sourceDependencies"] = scan_status(scan(
-            "fs", "--scanners", "vuln", "--include-dev-deps", *gate, *severity, sources.name,
-            report="source-dependencies", check=False))
-        checks["runtimeImage"] = scan_status(scan(
-            "image", "--input", layout.name, "--scanners", "vuln", *gate, *severity,
-            report="image-scan", check=False))
+
+        def vulnerability_scan(name, report, expected_types, *arguments):
+            code = scan(*arguments, "--scanners", "vuln", "--list-all-pkgs", *gate, *severity,
+                        report=report, check=False)
+            checks[name], coverage[name] = package_scan_status(code, output / f"{report}.json", expected_types)
+
+        vulnerability_scan("runtimeDependencies", "dependencies", {"jar"}, "rootfs", dependencies.name)
+        vulnerability_scan("sourceDependencies", "source-dependencies", {"pom", "npm"},
+                           "fs", "--include-dev-deps", sources.name)
+        vulnerability_scan("runtimeImage", "image-scan", {"ubuntu", "jar"}, "image", "--input", layout.name)
         checks["runtimeImageSecrets"] = scan_status(scan(
             "image", "--input", layout.name, "--scanners", "secret", *gate,
             report="image-secrets", check=False))
@@ -232,6 +246,7 @@ def build(output, signing_key, public_key, ephemeral):
         "signingMode": "ephemeral-local-only" if ephemeral else "operator-key",
         "publicRelease": "pending maintainer approval",
         "checks": {},
+        "packageScanCoverage": {},
     }
     try:
         with tempfile.TemporaryDirectory(prefix="api2agent-candidate-context-") as directory:
@@ -249,7 +264,7 @@ def build(output, signing_key, public_key, ephemeral):
         manifest_digest = archive_manifest_digest(archive)
         result["ociManifestDigest"] = manifest_digest
         result["checks"]["imageArchive"] = "passed"
-        result["trivyDatabases"] = scan_candidate(output, jar, materials[JAR], result["checks"])
+        result["trivyDatabases"] = scan_candidate(output, jar, materials[JAR], result["checks"], result["packageScanCoverage"])
         write_json(output / PROVENANCE, {
             "_type": "https://in-toto.io/Statement/v1",
             "predicateType": PREDICATE_TYPE,
@@ -260,6 +275,7 @@ def build(output, signing_key, public_key, ephemeral):
                 "materials": materials,
                 "tools": versions,
                 "scanChecks": result["checks"].copy(),
+                "packageScanCoverage": result["packageScanCoverage"],
                 "trivyDatabases": result["trivyDatabases"],
                 "platform": "linux/amd64",
                 "signingMode": result["signingMode"],
