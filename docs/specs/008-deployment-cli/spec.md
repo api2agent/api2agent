@@ -1,7 +1,7 @@
 # SPEC-008 — CLI, Doctor and portable deployment
 
-Status: Proposed
-Approval: Pending
+Status: Implemented, awaiting maintainer acceptance
+Approval: Deployment implementation requested by the maintainer.
 Dependencies: SPEC-002 through SPEC-007
 
 ## Scope and value
@@ -29,7 +29,7 @@ Single-command demo and reproducible export; Docker only in initial release.
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
 
 ## Open decisions and validation
-Finalize CLI flags/config schema; validate Compose on clean environment and document exact requirements.
+The CLI and versioned package contract are defined in the [implementation plan](plan.md). The deployment target for this release is Linux amd64. The [operator guide](usage.md) covers the pinned image, public HTTPS ingress, private credential mounts and egress controls.
 
 ## Evidence
-Pending; no implementation or tests executed.
+`DeploymentPackageTest` and `DeploymentRuntimeTest` cover export reproducibility, authorization, validation, startup and credential rejection. The [operator guide](usage.md) records the independent Compose verification procedure.

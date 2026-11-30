@@ -118,6 +118,29 @@ final class StudioWorkspace implements AutoCloseable {
         }
     }
 
+    void verifyDemo() throws Exception {
+        demo();
+        var selection = JSON.createObjectNode().put("operation", "getProduct")
+                .put("serverUrl", operation("getProduct").serverOptions().getFirst())
+                .put("confirmedNoAuthentication", true).put("resourcePath", "/products/p-1");
+        selection.putArray("protocols").add("MCP").add("A2A");
+        selection.putArray("outputPointers").add("/id");
+        selection.putArray("peers");
+        selection.putObject("argumentProfile");
+        approve(selection);
+        for (var protocol : List.of("MCP", "A2A")) {
+            var request = JSON.createObjectNode().put("operation", "getProduct").put("mode", "MOCK")
+                    .put("protocol", protocol);
+            request.putObject("arguments").putObject("parameters").putObject("path").put("id", "p-1");
+            var result = verify(request);
+            if (!"PASSED".equals(result.path("status").textValue())
+                    || !"p-1".equals(result.at("/body/body/id").textValue())
+                    || !result.at("/body/body/name").isMissingNode()) {
+                throw new IOException("The local demo verification did not pass.");
+            }
+        }
+    }
+
     private void replace(CatalogReview candidate, ProductFixture fixture) {
         close();
         secrets = new MemorySecrets();

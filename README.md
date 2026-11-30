@@ -6,7 +6,17 @@ API2Agent is a planned open-source bridge that turns existing REST APIs describe
 
 ## Status
 
-The repository includes a Java build, local OpenAPI conversion, MCP and A2A endpoints, and Studio for reviewing and verifying approved operations. Use the [local Studio guide](docs/specs/007-studio-verification/usage.md) to run the demo or provision an HTTPS sandbox. See [development status](docs/DEVELOPMENT_STATUS.md) for verification evidence and outstanding gates.
+The repository includes local OpenAPI conversion, MCP and A2A endpoints, Studio and a CLI that exports reviewed Docker Compose deployments. See [development status](docs/DEVELOPMENT_STATUS.md) for verification evidence and outstanding gates.
+
+## Quickstart
+
+Build with JDK 25, Node.js 24.15.0 and npm. Run `.\mvnw.cmd -B -ntp clean verify` on Windows or `./mvnw -B -ntp clean verify` on Linux and macOS.
+
+```sh
+java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar demo
+```
+
+The command opens Studio with a synthetic REST fixture for MCP and A2A. Append `--check --json` to verify both paths on a headless host. Follow the [CLI and Docker guide](docs/specs/008-deployment-cli/usage.md) to review a real API, export a deployment and mount credentials. See the [OpenAPI compatibility matrix](docs/OPENAPI_COMPATIBILITY.md) for supported inputs.
 
 ## Intended workflow
 

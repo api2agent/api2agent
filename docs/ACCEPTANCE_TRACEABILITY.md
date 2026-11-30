@@ -30,10 +30,10 @@ The foundation links to executable checks and their results. Later test IDs are 
 | SPEC-007/R2 | SPEC-007/AC2 | `StudioProtocolRuntimeTest`, contract inspection and typed arguments in Chromium | Verified locally |
 | SPEC-007/R3 | SPEC-007/AC3 | `StudioLiveFixture`, [Mock and Live checks](specs/007-studio-verification/usage.md#verification-commands) | Verified locally |
 | SPEC-007/R4 | SPEC-007/AC4 | `StudioHttpTest`, HTTPS credential reflection and browser storage checks | Verified locally |
-| SPEC-008/R1 | SPEC-008/AC1 | 008-ac1 | Not Started |
-| SPEC-008/R2 | SPEC-008/AC2 | 008-ac2 | Not Started |
-| SPEC-008/R3 | SPEC-008/AC3 | 008-ac3 | Not Started |
-| SPEC-008/R4 | SPEC-008/AC4 | 008-ac4 | Not Started |
+| SPEC-008/R1 | SPEC-008/AC1 | `StudioHttpTest`, `DeploymentPackageTest`, executable demo | Verified locally |
+| SPEC-008/R2 | SPEC-008/AC2 | `DeploymentPackageTest`, reproducible secret-free package | Verified locally |
+| SPEC-008/R3 | SPEC-008/AC3 | `verify_deployment.py`, independent MCP and A2A clients | Verified locally |
+| SPEC-008/R4 | SPEC-008/AC4 | `DeploymentRuntimeTest`, `DeploymentPackageTest`, startup refusals in Compose fixture | Verified locally |
 | SPEC-009/R1 | SPEC-009/AC1 | 009-ac1 | Not Started |
 | SPEC-009/R2 | SPEC-009/AC2 | 009-ac2 | Not Started |
 | SPEC-009/R3 | SPEC-009/AC3 | 009-ac3 | Not Started |

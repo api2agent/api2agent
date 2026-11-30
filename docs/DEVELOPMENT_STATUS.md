@@ -1,6 +1,6 @@
 # Development status
 
-As of 30 November 2026, the foundation, local OpenAPI conversion, REST executor, security module, MCP adapter, A2A adapter and Studio have implementation evidence.
+As of 30 November 2026, the foundation, local OpenAPI conversion, REST executor, security module, MCP adapter, A2A adapter, Studio and CLI deployment have implementation evidence.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ As of 30 November 2026, the foundation, local OpenAPI conversion, REST executor,
 | SPEC-005 MCP | Verified locally | [Protocol contract](specs/005-mcp-adapter/protocol-contract.md) and [independent client and conformance evidence](specs/005-mcp-adapter/interoperability.md). Maintainer acceptance pending. |
 | SPEC-006 A2A | Verified locally | [Versioned extension](extensions/structured-invocation/v1.md) and [independent client and TCK results](specs/006-a2a-adapter/interoperability.md). Maintainer acceptance pending. |
 | SPEC-007 Studio and verification | Verified locally | [Local launcher and verification commands](specs/007-studio-verification/usage.md) and [acceptance evidence](specs/007-studio-verification/tasks.md). Maintainer acceptance and hosted CI pending. |
-| SPEC-008 CLI and deployment | Proposed | Specification only |
+| SPEC-008 CLI and deployment | Verified locally | [Package and Compose verification](specs/008-deployment-cli/tasks.md). Maintainer acceptance and hosted CI pending. |
 | SPEC-009 Release hardening | Proposed | Specification only |
 
 ## Foundation verification on 28 November 2026
@@ -128,4 +128,15 @@ The Studio branch `feature/007-studio-verification` starts at `aff0047`. The sep
 - `.\mvnw.cmd -o -B -ntp -pl api2agent-studio -am org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree -Dscope=runtime` resolved the runtime graph. An OSV batch query reported zero known findings across 60 external Maven coordinates. `npm audit --json` reported zero findings for the Studio frontend lockfile.
 - The workflow passed `actionlint` 1.7.12. The staged change passed Git whitespace checks and a Gitleaks 8.30.1 secret scan.
 
-The [local Studio guide](specs/007-studio-verification/usage.md) covers launching the archive, provisioning HTTPS access and reproducing the independent browser and sandbox checks. Hosted CI and maintainer acceptance remain pending. Deployment packaging and permanent credential references are scheduled for SPEC-008, subject to approval.
+The [local Studio guide](specs/007-studio-verification/usage.md) covers launching the archive, provisioning HTTPS access and reproducing the independent browser and sandbox checks. Hosted CI and maintainer acceptance remain pending.
+
+## CLI and portable deployment on 30 November 2026
+
+The branch `feature/008-deployment-cli` starts at `30e1358`. The executable CLI launches the existing Studio with the demo fixture, validates operator settings and exports reproducible deployments from an approved review. The production composition registers just MCP, A2A and health, uses separate protocol JWT audiences and validates scoped mounted credentials before binding its listener.
+
+- The first focused Maven compilation failed on the missing CLI classes. The regressions cover an unauthorized artifact field with recomputed hashes and a malformed Basic credential file. `DeploymentPackageTest` checks deterministic file bytes, startup preflight, CLI exit codes and the dual-protocol demo. `DeploymentRuntimeTest` checks the production listener, exact grants, pinned literal peers and audience isolation.
+- `.\mvnw.cmd -B -ntp clean verify` passed 95 JVM tests and six TypeScript tests with zero failures, errors or skips. The CI workflow passed `actionlint` 1.7.12. Staged whitespace and the Gitleaks 8.30.1 scan passed.
+- `java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar demo --check --json` returned `DEMO_VERIFIED`. The independent Chromium Mock wizard and opt-in local HTTPS Studio fixture also passed.
+- The deployment exercise used the exported Compose configuration on Linux amd64, rootless Podman 5.8.1 server and Docker Compose 2.40.3. Both independent protocol SDKs invoked the real HTTPS fixture without compiling Java on the deployment host. Across ten successful upstream HTTPS reads, each used the mounted credential and excluded caller authorization. Missing credentials and altered package bytes stopped startup. The container ran with a read-only root, UID/GID 10001, dropped Linux capabilities, no new privileges and resource limits. The production listener served no Studio endpoint.
+
+The [operator guide](specs/008-deployment-cli/usage.md) documents the CLI, private mounts, trust boundaries and container verification commands. SPEC-009 records candidate results and publication gates.
