@@ -34,7 +34,7 @@ The foundation links to executable checks and their results. Later test IDs are 
 | SPEC-008/R2 | SPEC-008/AC2 | `DeploymentPackageTest`, reproducible secret-free package | Verified locally |
 | SPEC-008/R3 | SPEC-008/AC3 | `verify_deployment.py`, independent MCP and A2A clients | Verified locally |
 | SPEC-008/R4 | SPEC-008/AC4 | `DeploymentRuntimeTest`, `DeploymentPackageTest`, startup refusals in Compose fixture | Verified locally |
-| SPEC-009/R1 | SPEC-009/AC1 | 009-ac1 | Not Started |
-| SPEC-009/R2 | SPEC-009/AC2 | 009-ac2 | Not Started |
-| SPEC-009/R3 | SPEC-009/AC3 | 009-ac3 | Not Started |
-| SPEC-009/R4 | SPEC-009/AC4 | 009-ac4 | Not Started |
+| SPEC-009/R1 | SPEC-009/AC1 | [Reactor and independent protocol suites](specs/009-release-hardening/candidate-evidence.md) | Verified locally |
+| SPEC-009/R2 | SPEC-009/AC2 | OCI archive, SBOM, signed provenance and scans | Verified locally with ephemeral key |
+| SPEC-009/R3 | SPEC-009/AC3 | README quickstart and Compose fixture | Verified locally, independent installation pending |
+| SPEC-009/R4 | SPEC-009/AC4 | [Reference workload and launch gates](specs/009-release-hardening/candidate-evidence.md#publication-decision) | Maintainer decision pending |
