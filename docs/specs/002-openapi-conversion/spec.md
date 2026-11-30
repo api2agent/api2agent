@@ -24,6 +24,7 @@ Parse safely and normalize supported operations; no automatic live network execu
 | SPEC-002/AC2 | SPEC-002/R2 | Given missing/duplicate IDs, local refs, security overrides and style/explode parameters, when normalized, then supported semantics are preserved or explicitly rejected. |
 | SPEC-002/AC3 | SPEC-002/R3 | Given multipart and supported JSON operations, when reviewed, then unsupported operations are excluded and partial export needs confirmation. |
 | SPEC-002/AC4 | SPEC-002/R4 | Given identical inputs and version, when converted twice, then canonical output and hashes match. |
+| SPEC-002/AC5 | SPEC-002/R2, R3, R4 | Given explicit supported schema types, preserve `uri`, `date`, and `date-time` string formats and OpenAPI 3.1 `const` through export. Reject unsupported formats and schemas without an explicit type. Assert supported constraints in input and response validation. |
 
 ## Contracts and constraints
 

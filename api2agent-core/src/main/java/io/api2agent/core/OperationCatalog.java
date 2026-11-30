@@ -2,6 +2,7 @@ package io.api2agent.core;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public record OperationCatalog(int modelVersion, String openApiVersion, List<Operation> operations) {
     public OperationCatalog {
@@ -33,7 +34,9 @@ public record OperationCatalog(int modelVersion, String openApiVersion, List<Ope
 
     public record Response(int status, String mediaType, String description, Schema schema) {}
 
-    public record Schema(String dialect, String json) {}
+    public record Schema(String dialect, String json) {
+        public static final Set<String> STRING_FORMATS = Set.of("uri", "date", "date-time");
+    }
 
     public record Security(boolean declared, List<Map<String, List<String>>> alternatives,
                            Map<String, SecurityScheme> schemes) {

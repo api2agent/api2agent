@@ -85,6 +85,60 @@ class CatalogConversionTest {
     }
 
     @Test
+    void preservesSupportedStringFormatsAndConstantsAcrossCatalogExport() throws Exception {
+        var source = write("formats.yaml", """
+                openapi: 3.1.0
+                info: {title: Inventory, version: '1'}
+                servers: [{url: 'https://inventory.example'}]
+                security: []
+                paths:
+                  /inventory:
+                    get:
+                      operationId: inventory
+                      parameters:
+                        - {name: since, in: query, schema: {type: string, format: date}}
+                      responses:
+                        '200':
+                          description: Inventory
+                          content:
+                            application/json:
+                              schema:
+                                type: object
+                                properties:
+                                  url: {type: string, format: uri}
+                                  time: {type: [string, 'null'], format: date-time}
+                                  state: {type: string, const: ready}
+                """);
+        var review = converter.inspect(source);
+        var operation = review.operations().getFirst();
+        assertEquals("SUPPORTED", operation.status().name(), operation.diagnostics()::toString);
+        var config = write("formats-review.json", """
+                {"version":1,"metadataReviewed":true,"operations":{"inventory":{
+                 "serverUrl":"https://inventory.example","confirmedNoAuthentication":true}}}
+                """);
+        var exported = new JsonMapper().readTree(converter.export(review, config).canonicalJson()).at("/operations/0");
+        var parameter = new JsonMapper().readTree(exported.at("/parameters/0/schema/json").textValue());
+        var response = new JsonMapper().readTree(exported.at("/responses/0/schema/json").textValue());
+        assertEquals("date", parameter.path("format").textValue());
+        assertEquals("uri", response.at("/properties/url/format").textValue());
+        assertEquals("date-time", response.at("/properties/time/format").textValue());
+        assertEquals("ready", response.at("/properties/state/const").textValue());
+        String document = Files.readString(source);
+        var unsupportedFormat = converter.inspect(write("unsupported-format.yaml", document.replace("format: uri", "format: uri-reference")))
+                .operations().getFirst();
+        assertEquals("UNSUPPORTED", unsupportedFormat.status().name());
+        assertTrue(unsupportedFormat.diagnostics().getFirst().message().contains("formats on strings"));
+        var untyped = converter.inspect(write("missing-type.yaml", document.replace("type: string, const: ready", "const: ready")))
+                .operations().getFirst();
+        assertEquals("UNSUPPORTED", untyped.status().name());
+        assertTrue(untyped.diagnostics().getFirst().message().contains("explicit type"));
+        var untypedItems = converter.inspect(write("missing-items.yaml", document.replace("type: string, format: uri", "type: array")))
+                .operations().getFirst();
+        assertEquals("UNSUPPORTED", untypedItems.status().name());
+        assertTrue(untypedItems.diagnostics().getFirst().message().contains("must declare items"));
+    }
+
+    @Test
     void exportsOnlyExplicitlySelectedOperationsWithPartialConsentAndStableHash() throws Exception {
         var source = write("api.yaml", SOURCE);
         var report = converter.inspect(source);
