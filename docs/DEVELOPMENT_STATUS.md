@@ -182,3 +182,11 @@ The `feature/002-unconstrained-json-schema` branch adds explicit empty schemas a
 - `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture,StudioSandboxPostFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with fresh `studio.browser.directory` and `studio.post.browser.directory` paths passed 129 JVM and 12 TypeScript tests. Both Chromium workflows passed. The private HTTPS fixture received one Bearer-authenticated request per separately confirmed protocol. The direct tests also verified rejection of replays and unreviewed calls, omitted body versus JSON null, and projection of the boolean `ok` only. Dependency manifests were unchanged.
 
 The [Studio guide](specs/007-studio-verification/usage.md#verify-an-authorized-sandbox-post) covers operator configuration and test reproduction. Maintainer acceptance and hosted CI remain pending.
+
+## Live read authentication review on 1 December 2026
+
+The `feature/007-security-no-auth-confirmation` branch adds a confirmation in Security for each selected Live read using no upstream authentication. Connection and Security use the same test for an anonymous alternative, and the backend still requires explicit confirmation in each review.
+
+- Chromium reproduced the disabled Continue button for `getHealth` with no confirmation control. The regression checks that the operation confirmed in Connection remains checked and that both an operation without a security declaration and an explicit empty alternative need their own confirmation before navigation to Test.
+- `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture,StudioSandboxPostFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with fresh `studio.browser.directory` and `studio.post.browser.directory` paths passed 129 JVM and 12 TypeScript tests. Both Chromium workflows passed. Dependency manifests were unchanged.
+- Chromium imported the public Nordbye document through the packaged Studio and reached Test with all six reads selected, including an explicit `getHealth` confirmation. No business operation was invoked during this check.
