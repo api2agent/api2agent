@@ -1,12 +1,22 @@
 package io.api2agent.rest;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.api2agent.core.OperationCatalog.Response;
 import io.api2agent.core.OperationCatalog.Schema;
+import io.api2agent.openapi.CatalogArtifact;
 import io.api2agent.openapi.LocalOpenApiConverter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -14,6 +24,8 @@ import static io.api2agent.rest.RestExecutorTest.JSON;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SerializationAndProjectionTest {
+    private static final String OPENAPI31 = "https://spec.openapis.org/oas/3.1/dialect/base";
+
     @TempDir Path directory;
 
     @Test
@@ -122,6 +134,143 @@ class SerializationAndProjectionTest {
                 () -> new Shapes(new Schema("openapi-3.0", "{\"type\":\"string\",\"const\":\"ready\"}"), false));
         assertThrows(IllegalArgumentException.class,
                 () -> new Shapes(new Schema("openapi-3.0", "{\"type\":\"string\",\"format\":\"custom\"}"), false));
+    }
+
+    @Test
+    void serializesOptionalUnconstrainedJsonWithoutConflatingOmittedAndExplicitNull() throws Exception {
+        var source = Files.writeString(directory.resolve("echo.yaml"), """
+                openapi: 3.1.0
+                info: {title: Test Echo, version: '1'}
+                security: []
+                paths:
+                  /echo:
+                    post:
+                      operationId: echo
+                      requestBody:
+                        content:
+                          application/json: {schema: {}}
+                      responses:
+                        '200':
+                          description: Echo
+                          content:
+                            application/json: {schema: {}}
+                """);
+        var review = Files.writeString(directory.resolve("echo-review.yaml"), """
+                version: 1
+                metadataReviewed: true
+                operations:
+                  echo: {serverUrl: 'https://127.0.0.1', confirmedNoAuthentication: true}
+                """);
+        var converter = new LocalOpenApiConverter();
+        var artifact = converter.export(converter.inspect(source), review);
+        var binding = new RestExecutor.Binding(true, false, Set.of("reader"), Set.of("reader"), "fixture",
+                Map.of(), Set.of(""), true);
+        var prepared = ReviewedOperation.load(artifact, artifact.sha256(), Map.of("echo", binding)).get("echo");
+        assertNull(Arguments.serialize(prepared, JSON.createObjectNode(), 1024).body());
+        for (String json : List.of("null", "\"sample\"", "false", "2.5", "[]", "{\"a\":[1,true,null,{}]}")) {
+            var value = JSON.readTree(json);
+            var invocation = JSON.createObjectNode().set("body", value);
+            assertEquals(value, JSON.readTree(Arguments.serialize(prepared, invocation, 1024).body()));
+        }
+    }
+
+    @Test
+    void validatesOpaqueArrayConstraintsBeforeSuppressingTheResponseRoot() throws Exception {
+        var schema = new Schema(OPENAPI31, """
+                {"type":"array","items":{},"minItems":2,"uniqueItems":true}
+                """);
+        var shape = new Shapes(schema, true);
+        var projection = Projection.create(shape.document(), Set.of(""));
+        var reply = new ReviewedOperation.Reply(new Response(200, "application/json", "Sample", schema), shape, projection);
+        var prepared = new ReviewedOperation.Prepared(null, null, List.of(), Map.of(200, reply), null);
+        var mixed = "[{\"private\":\"internal\"},null,1,[false]]";
+        var accepted = handleResponse(prepared, mixed, 1024);
+        assertNull(accepted.code());
+        assertEquals(200, accepted.upstreamStatus());
+        assertNull(accepted.body());
+        assertNull(projection.schema());
+        for (String invalid : List.of("", "null", "[]", "[1,1]", "[false,]", "{} []")) {
+            assertEquals(RestExecutor.Code.RESPONSE_SCHEMA_MISMATCH, handleResponse(prepared, invalid, 1024).code(), invalid);
+        }
+        assertEquals(RestExecutor.Code.RESPONSE_SCHEMA_MISMATCH, handleResponse(prepared,
+                "[".repeat(41) + "0" + "]".repeat(41), 1024).code());
+        assertEquals(RestExecutor.Code.RESPONSE_TOO_LARGE, handleResponse(prepared, mixed, 8).code());
+    }
+
+    @Test
+    void suppressesOpaqueChildrenEvenWhenTheyAndTheirAncestorsAreSelected() throws Exception {
+        var shape = new Shapes(new Schema(OPENAPI31, """
+                {"type":"object","properties":{
+                 "openapi":{"type":"string"},
+                 "opaque":{},
+                 "container":{"type":"object","properties":{"ok":{"type":"boolean"},
+                  "items":{"type":"array","items":{"type":"array","items":{}}}},"required":["ok","items"]}},
+                 "required":["openapi","opaque","container"]}
+                """), true);
+        var upstream = JSON.readTree("""
+                {"openapi":"3.1.0","opaque":{"private":"internal"},"container":{"ok":true,
+                 "items":[[{"private":"internal"},42]],"unknown":"internal"},"unknown":"internal"}
+                """);
+        assertTrue(shape.accepts(upstream));
+        for (var pointers : List.of(Set.of(""), Set.of("/openapi", "/opaque", "/container", "/container/items"),
+                Set.of("/openapi", "/opaque/private", "/container/ok", "/container/items/private"))) {
+            var projection = Projection.create(shape.document(), pointers);
+            assertEquals(JSON.readTree("{\"openapi\":\"3.1.0\",\"container\":{\"ok\":true}}"), projection.project(upstream));
+            var output = projection.schema();
+            assertTrue(output.at("/properties/opaque").isMissingNode());
+            assertTrue(output.at("/properties/container/properties/items").isMissingNode());
+            assertEquals(JSON.readTree("[\"openapi\",\"container\"]"), output.path("required"));
+            assertEquals(JSON.readTree("[\"ok\"]"), output.at("/properties/container/required"));
+        }
+    }
+
+    @Test
+    void suppressesAnEmptyResponseRootForEveryJsonType() throws Exception {
+        var shape = new Shapes(new Schema(OPENAPI31, "{}"), true);
+        var projection = Projection.create(shape.document(), Set.of(""));
+        assertNull(projection.schema());
+        for (String json : List.of("null", "false", "42", "\"internal\"", "{\"private\":\"internal\"}", "[1,{}]")) {
+            var value = JSON.readTree(json);
+            assertTrue(shape.accepts(value), json);
+            assertNull(projection.project(value), json);
+        }
+    }
+
+    @Test
+    void rejectsUnsupportedUntypedAndNoncanonicalArtifactSchemas() {
+        for (String json : List.of("{\"const\":1}", "{\"properties\":{}}", "{\"x-other\":true}",
+                "{\"type\":\"array\"}", "{\"type\":\"array\",\"items\":true}",
+                "{\"type\":\"array\",\"items\":{\"enum\":[1]}}")) {
+            assertThrows(IllegalArgumentException.class, () -> new Shapes(new Schema(OPENAPI31, json), false), json);
+        }
+        for (String json : List.of("{}", "{\"type\":\"array\",\"items\":{}}")) {
+            assertThrows(IllegalArgumentException.class, () -> new Shapes(new Schema("openapi-3.0", json), false), json);
+        }
+    }
+
+    @Test
+    void refusesToLoadUnconstrainedHttpParameterMappings() throws Exception {
+        var original = RestExecutorTest.artifact(directory, "https://127.0.0.1", RestExecutorTest.SPEC, false);
+        var model = JSON.readTree(original.canonicalJson());
+        var parameter = (ObjectNode) model.at("/operations/0/parameters/0/schema");
+        var binding = Map.of("getProduct", RestExecutorTest.binding(true, true, true));
+        for (String json : List.of("{}", "{\"type\":\"array\",\"items\":{}}")) {
+            parameter.put("json", json);
+            var modified = model.toString();
+            var digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(modified.getBytes(StandardCharsets.UTF_8)));
+            var artifact = new CatalogArtifact(modified, digest);
+            assertThrows(IllegalArgumentException.class, () -> ReviewedOperation.load(artifact, digest, binding), json);
+        }
+    }
+
+    private static RestExecutor.Result handleResponse(ReviewedOperation.Prepared prepared, String body, int maximum)
+            throws java.io.IOException {
+        try (var response = new BasicClassicHttpResponse(200)) {
+            response.setHeader("Content-Type", "application/json");
+            response.setEntity(new StringEntity(body, ContentType.APPLICATION_JSON));
+            return Responses.handle(response, prepared, maximum);
+        }
     }
 
     @Test

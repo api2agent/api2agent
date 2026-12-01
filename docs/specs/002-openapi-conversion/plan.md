@@ -52,4 +52,11 @@ Each `serverUrl` must be concrete HTTPS with a host and no credentials, query or
 
 The exporter omits free-form descriptions, examples, schema defaults and unselected operations. Enum values, field names and selected URLs remain part of the reviewed contract. The artifact declares `deploymentPolicy: REVIEW_REQUIRED`. It is conversion metadata for a later deployment workflow.
 
+### OpenAPI 3.1 unconstrained JSON
+
+- Extend `CatalogConversionTest` to verify canonical equivalence for omitted and empty `items`, explicit empty JSON request and response schemas, and the negative 3.0, missing-schema, and unsupported-semantics cases. Update `CatalogSchemas` after observing the targeted failures.
+- Extend `SerializationAndProjectionTest` to verify optional body serialization, source validation and rejection of unsupported artifact shapes. Verify that raw response parsing and validation precede root suppression, and that known properties survive projection. Update `Shapes`, `Projection`, and the projected tool response contract.
+- Verify Studio Mock over MCP and A2A for opaque roots and for a parent with both known and opaque fields. When the source requires distinct unconstrained array items, synthesize distinct JSON values within the fixture budget.
+- Re-run the targeted suites, then verify the reactor and staged changes. The extension requires no dependency changes. It follows [OpenAPI 3.1.2 Schema Object](https://spec.openapis.org/oas/v3.1.2.html#schema-object), [JSON Schema 2020-12 items](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.1.2), and the [OpenAPI 3.0.4 Schema Object](https://spec.openapis.org/oas/v3.0.4.html#schema-object).
+
 The conversion rules use [OpenAPI 3.0.4](https://spec.openapis.org/oas/v3.0.4.html), [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html) and [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html).

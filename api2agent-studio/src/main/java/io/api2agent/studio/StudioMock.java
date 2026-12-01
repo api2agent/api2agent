@@ -135,15 +135,19 @@ final class StudioMock implements AutoCloseable {
     private static final class SampleBudget {
         private int nodes;
 
-        void visit(int depth) {
+        int visit(int depth) {
             if (depth > 16 || ++nodes > MAX_SAMPLE_NODES) {
                 throw new IllegalArgumentException("The schema exceeds the synthetic response budget.");
             }
+            return nodes;
         }
     }
 
     private static JsonNode sample(JsonNode schema, int depth, SampleBudget budget) {
-        budget.visit(depth);
+        int position = budget.visit(depth);
+        if (schema.isObject() && schema.isEmpty()) {
+            return JSON.getNodeFactory().numberNode(position);
+        }
         if (schema.has("const")) {
             return schema.get("const");
         }
@@ -167,9 +171,11 @@ final class StudioMock implements AutoCloseable {
             }
             case "array" -> {
                 var list = JSON.createArrayNode();
-                int size = Math.min(12, Math.max(0, schema.path("minItems").asInt(schema.path("maxItems").asInt(1) == 0 ? 0 : 1)));
+                var items = schema.path("items");
+                int minimum = Math.max(0, schema.path("minItems").asInt(schema.path("maxItems").asInt(1) == 0 ? 0 : 1));
+                int size = items.isObject() && items.isEmpty() ? minimum : Math.min(12, minimum);
                 for (int index = 0; index < size; index++) {
-                    list.add(sample(schema.path("items"), depth + 1, budget));
+                    list.add(sample(items, depth + 1, budget));
                 }
                 yield list;
             }

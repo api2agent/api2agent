@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.StreamWriteConstraints;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.core.OperationCatalog.Parameter;
 import io.api2agent.core.OperationCatalog.RequestBody;
 import io.api2agent.core.OperationCatalog.Response;
@@ -96,7 +97,7 @@ record ReviewedOperation(String operationId, String method, String pathTemplate,
             }
             var binding = bindings.get(id);
             if (binding != null) {
-                var fields = ((com.fasterxml.jackson.databind.node.ObjectNode) node).deepCopy();
+                var fields = ((ObjectNode) node).deepCopy();
                 fields.remove("sourcePointer");
                 var operation = JSON.treeToValue(fields, ReviewedOperation.class);
                 result.put(id, operation.prepare(binding));
@@ -118,7 +119,12 @@ record ReviewedOperation(String operationId, String method, String pathTemplate,
         verifyCredentialPlacement();
         var mappings = new java.util.ArrayList<Arguments.Mapping>();
         for (var parameter : parameters) {
-            mappings.add(new Arguments.Mapping(parameter, new Shapes(parameter.schema(), false)));
+            var shape = new Shapes(parameter.schema(), false);
+            var document = shape.document();
+            if (document.isEmpty() || document.path("items") instanceof ObjectNode items && items.isEmpty()) {
+                throw new IllegalArgumentException("Unconstrained HTTP parameter schema.");
+            }
+            mappings.add(new Arguments.Mapping(parameter, shape));
         }
         var replies = new HashMap<Integer, Reply>();
         for (var response : responses) {

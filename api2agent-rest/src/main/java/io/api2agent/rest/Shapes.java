@@ -53,11 +53,18 @@ final class Shapes {
                 throw new IllegalArgumentException("Unsupported schema keyword.");
             }
         }
+        var type = schema.path("type");
+        if (type.isMissingNode() && (openApi30 || !schema.isEmpty())) {
+            throw new IllegalArgumentException("The schema must declare an explicit type.");
+        }
+        boolean array = "array".equals(type.textValue()) || type.isArray() && "array".equals(type.path(0).textValue());
+        if (array ? !schema.path("items").isObject() : schema.has("items")) {
+            throw new IllegalArgumentException("Unsupported array items schema.");
+        }
         if (schema.has("const") && openApi30) {
             throw new IllegalArgumentException("The const keyword requires OpenAPI 3.1.");
         }
         if (schema.has("format")) {
-            var type = schema.path("type");
             boolean nullableString = !openApi30 && type.isArray() && type.size() == 2
                     && "string".equals(type.path(0).textValue()) && "null".equals(type.path(1).textValue());
             if (!Schema.STRING_FORMATS.contains(schema.path("format").asText(""))

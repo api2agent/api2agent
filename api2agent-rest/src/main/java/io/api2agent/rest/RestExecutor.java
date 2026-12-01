@@ -243,8 +243,9 @@ public final class RestExecutor {
     }
 
     private static ToolResponse toolResponse(int status, ReviewedOperation.Reply reply) {
-        return reply.output() == null ? new ToolResponse(status, null, null)
-                : new ToolResponse(status, reply.response().schema().dialect(), reply.output().schema().toString());
+        var schema = reply.output() == null ? null : reply.output().schema();
+        return schema == null ? new ToolResponse(status, null, null)
+                : new ToolResponse(status, reply.response().schema().dialect(), schema.toString());
     }
 
     private ReviewedOperation.Prepared visibleOperation(String principal, String operationId) {
