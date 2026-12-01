@@ -39,11 +39,18 @@ import static io.api2agent.studio.StudioJson.*;
 
 final class StudioWorkspace implements AutoCloseable {
     private static final String IDENTITY = "studio-reviewed-read";
+    private static final String POST_IDENTITY = "studio-sandbox-post";
+    private static final List<String> POST_OUTPUT = List.of("/ok");
+    private static final int MAX_POST_CONFIRMATIONS = 256;
     private static final RestExecutor.Limits LIMITS = new RestExecutor.Limits(Duration.ofSeconds(3),
             Duration.ofSeconds(8), 65_536, 131_072, 2, 30);
 
     private record Selection(JsonNode settings, URI destination, List<String> protocols, List<String> output,
-                             ReviewedResourceScope.Grant grant, Map<String, String> references) {}
+                             ReviewedResourceScope.Grant grant, Map<String, String> references) {
+        boolean sandboxPost() {
+            return settings.path("sandboxPost").asBoolean();
+        }
+    }
 
     private record Verification(String operation, String protocol, String mode) {}
     private record CredentialSlot(String operation, String scheme, URI destination, int alternative) {}
@@ -54,6 +61,7 @@ final class StudioWorkspace implements AutoCloseable {
     private final Map<Verification, ObjectNode> reports = new HashMap<>();
     private final Map<CredentialSlot, String> configured = new HashMap<>();
     private final Map<String, String> testedArguments = new HashMap<>();
+    private final Set<UUID> postConfirmations = new HashSet<>();
     private MemorySecrets secrets = new MemorySecrets();
     private CatalogReview review;
     private CatalogArtifact artifact;
@@ -152,6 +160,16 @@ final class StudioWorkspace implements AutoCloseable {
                     var values = routes.putArray(route.address().toString());
                     route.peers().stream().map(java.net.InetAddress::getHostAddress).sorted().forEach(values::add);
                 });
+        if (sandboxPostCandidate(operation)) {
+            var resources = new TreeMap<String, java.util.SortedSet<String>>();
+            connections.sandboxPosts().stream().filter(post -> post.operation().equals(operation.operationId())
+                    && allowedServer(operation, post.address())).forEach(post -> resources
+                    .computeIfAbsent(post.address().toASCIIString(), ignored -> new java.util.TreeSet<>()).add(post.resourcePath()));
+            if (!resources.isEmpty()) {
+                result.set("sandboxPostDestinations", JSON.valueToTree(resources.keySet()));
+                result.set("sandboxPostResources", JSON.valueToTree(resources));
+            }
+        }
         return result;
     }
 
@@ -268,21 +286,27 @@ final class StudioWorkspace implements AutoCloseable {
 
     void approve(ObjectNode request) throws IOException {
         fields(request, "operation", "serverUrl", "securityAlternative", "confirmedNoAuthentication", "protocols",
-                "resourcePath", "argumentProfile", "outputPointers", "peers", "liveAllowed", "allowNonHeaderApiKeys", "excludedUnsupported");
+                "resourcePath", "argumentProfile", "outputPointers", "peers", "liveAllowed", "allowNonHeaderApiKeys",
+                "excludedUnsupported", "sandboxPost");
         var name = text(request, "operation");
         var operation = operation(name);
-        if (!Set.of("GET", "HEAD").contains(operation.method()) || operation.requestBody() != null && operation.requestBody().required()
-                || !reviews.containsKey(name) && reviews.size() >= 24) {
-            throw new IllegalArgumentException("Select an available read operation.");
-        }
         var destination = URI.create(text(request, "serverUrl"));
+        var path = text(request, "resourcePath");
+        boolean post = flag(request, "sandboxPost");
+        boolean live = flag(request, "liveAllowed");
         var protocols = strings(request, "protocols", 2);
         var pointers = strings(request, "outputPointers", 32);
+        if (!reviews.containsKey(name) && reviews.size() >= 24
+                || !post && (!isRead(operation) || operation.requestBody() != null && operation.requestBody().required())
+                || post && (!live || !sandboxPostAllowed(operation, destination) || !POST_OUTPUT.equals(pointers)
+                || !connections.sandboxPosts().contains(new StudioConnections.SandboxPost(name, destination, path))
+                || flag(request, "confirmedNoAuthentication") || !bearerAlternative(operation, alternative(request)))) {
+            throw new IllegalArgumentException("Review an available read or a provisioned sandbox POST.");
+        }
         if (protocols.isEmpty() || !PROTOCOLS.containsAll(protocols) || pointers.stream().anyMatch(pointer ->
                 !pointer.isEmpty() && (!pointer.startsWith("/") || pointer.matches(".*~(?![01]).*")))) {
             throw new IllegalArgumentException("Review protocol settings and output pointers.");
         }
-        boolean live = flag(request, "liveAllowed");
         if (wizardActive && (!protocols.equals(strings(wizard, "protocols", 2)) || live != "LIVE".equals(wizard.path("mode").textValue())
                 || live && !destination.toASCIIString().equals(wizard.path("serverUrl").textValue())
                 || count("UNSUPPORTED") > 0 && !flag(request, "excludedUnsupported"))) {
@@ -294,12 +318,13 @@ final class StudioWorkspace implements AutoCloseable {
                 || !Set.copyOf(StudioConnections.peerSet(peers)).equals(permitted))) {
             throw new IllegalArgumentException("Live verification requires the provisioned HTTPS sandbox and its reviewed peers.");
         }
-        var grant = new ReviewedResourceScope.Grant(StudioProtocolRuntime.CALLER, name, IDENTITY, text(request, "resourcePath"),
+        var grant = new ReviewedResourceScope.Grant(StudioProtocolRuntime.CALLER, name, post ? POST_IDENTITY : IDENTITY, path,
                 object(request, "argumentProfile"));
         var settings = JSON.createObjectNode().put("serverUrl", destination.toASCIIString())
                 .put("confirmedNoAuthentication", flag(request, "confirmedNoAuthentication"))
                 .put("resourcePath", grant.concretePath()).put("liveAllowed", live)
                 .put("allowNonHeaderApiKeys", flag(request, "allowNonHeaderApiKeys"));
+        if (post) settings.put("sandboxPost", true);
         if (request.has("securityAlternative")) {
             var alternative = request.get("securityAlternative");
             if (!alternative.isIntegralNumber() || !alternative.canConvertToInt()) {
@@ -338,8 +363,9 @@ final class StudioWorkspace implements AutoCloseable {
     void approvals(ObjectNode input) throws IOException {
         fields(input, "operations", "confirmedRead");
         var selected = input.path("operations");
-        if (!flag(input, "confirmedRead") || !selected.isArray() || selected.isEmpty() || selected.size() > 24) {
-            throw new IllegalArgumentException("Select at least one available read.");
+        if (!selected.isArray() || selected.isEmpty() || selected.size() > 24 || !flag(input, "confirmedRead")
+                && selected.valueStream().anyMatch(item -> !item.path("sandboxPost").asBoolean())) {
+            throw new IllegalArgumentException("Select and confirm each reviewed operation.");
         }
         var previous = new TreeMap<>(reviews);
         var previousReports = new HashMap<>(reports);
@@ -399,7 +425,7 @@ final class StudioWorkspace implements AutoCloseable {
                 : slot(name, approved(name), scheme);
         if (ttl.isNegative() || ttl.isZero() || demo || request.has("value") == request.has("reference")
                 || connections.peers(slot.destination()).isEmpty() || !allowedServer(operation, slot.destination())
-                || !Set.of("GET", "HEAD").contains(operation.method()) || operation.status() == io.api2agent.core.OperationCatalog.Status.UNSUPPORTED
+                || !canConfigure(operation, slot.destination(), slot.alternative())
                 || !alternative(operation, slot.alternative()).containsKey(scheme)) {
             throw new IllegalArgumentException("Select a provisioned operation and authentication scheme.");
         }
@@ -435,7 +461,7 @@ final class StudioWorkspace implements AutoCloseable {
         if (demo || !wizardActive || !"LIVE".equals(wizard.path("mode").textValue())
                 || !server.toASCIIString().equals(wizard.path("serverUrl").textValue())
                 || connections.peers(server).isEmpty() || !allowedServer(operation, server)
-                || !Set.of("GET", "HEAD").contains(operation.method()) || operation.status() == io.api2agent.core.OperationCatalog.Status.UNSUPPORTED) {
+                || !canConfigure(operation, server, alternative(input))) {
             throw new IllegalArgumentException("Select a provisioned destination.");
         }
         var selected = alternative(operation, alternative(input));
@@ -447,19 +473,68 @@ final class StudioWorkspace implements AutoCloseable {
             var reference = configured.get(slot);
             if (reference == null) throw new IllegalArgumentException("Configure the required credential.");
             var oauth = oauthProfile(scheme);
-            var binding = new ScopedCredentials.Binding(operation.operationId(), IDENTITY, server, item.getKey(), scheme,
+            var identity = isRead(operation) ? IDENTITY : POST_IDENTITY;
+            var binding = new ScopedCredentials.Binding(operation.operationId(), identity, server, item.getKey(), scheme,
                     reference, Set.copyOf(item.getValue()), oauth);
             if (oauth == null) {
                 ScopedCredentials.checkRequiredSecrets(Set.of(binding), provider);
             } else {
                 var credentials = new ScopedCredentials(Set.of(binding), provider, new OutboundNetwork(connections.tokens(), SSLContext.getDefault()));
-                credentials.resolve(new RestExecutor.CredentialRequest(operation.operationId(), IDENTITY, server, item.getKey(),
+                credentials.resolve(new RestExecutor.CredentialRequest(operation.operationId(), identity, server, item.getKey(),
                         scheme, reference, item.getValue(), Duration.ofSeconds(8)));
                 oauthAcquired = true;
             }
         }
         return JSON.createObjectNode().put("status", "CONFIGURED").put("message", oauthAcquired
                 ? "Token obtained. API permissions will be checked in Test." : "Connection configured. Access will be checked in Test.");
+    }
+
+    private boolean canConfigure(Operation operation, URI destination, int alternative) {
+        return isRead(operation) && operation.status() != io.api2agent.core.OperationCatalog.Status.UNSUPPORTED
+                || sandboxPostAllowed(operation, destination) && bearerAlternative(operation, alternative);
+    }
+
+    private boolean sandboxPostAllowed(Operation operation, URI destination) {
+        return !demo && wizardActive && "LIVE".equals(wizard.path("mode").asText())
+                && "sandbox".equals(wizard.path("environment").asText())
+                && destination.toASCIIString().equals(wizard.path("serverUrl").asText())
+                && sandboxPostCandidate(operation) && allowedServer(operation, destination)
+                && connections.sandboxPosts().stream().anyMatch(post -> post.operation().equals(operation.operationId())
+                && post.address().equals(destination));
+    }
+
+    private static boolean sandboxPostCandidate(Operation operation) {
+        if (!"POST".equals(operation.method()) || operation.status() == io.api2agent.core.OperationCatalog.Status.UNSUPPORTED
+                || operation.requestBody() == null || !"application/json".equals(operation.requestBody().mediaType())) {
+            return false;
+        }
+        if (java.util.stream.IntStream.range(0, operation.security().alternatives().size())
+                .noneMatch(index -> bearerAlternative(operation, index))) return false;
+        boolean signal = false;
+        for (var response : operation.responses()) {
+            if (response.status() < 200 || response.status() >= 300 || response.schema() == null) continue;
+            try {
+                var ok = JSON.readTree(response.schema().json()).at("/properties/ok");
+                if (!ok.isMissingNode() && !ok.path("writeOnly").asBoolean()) {
+                    if (!"boolean".equals(ok.path("type").asText()) || ok.path("nullable").asBoolean()) return false;
+                    signal = true;
+                }
+            } catch (IOException invalid) {
+                return false;
+            }
+        }
+        return signal;
+    }
+
+    private static boolean bearerAlternative(Operation operation, int index) {
+        var choices = operation.security().alternatives();
+        if (index < 0 || index >= choices.size() || choices.get(index).size() != 1) return false;
+        var scheme = operation.security().schemes().get(choices.get(index).keySet().iterator().next());
+        return scheme != null && "bearer".equals(scheme.type());
+    }
+
+    private static boolean isRead(Operation operation) {
+        return "GET".equals(operation.method()) || "HEAD".equals(operation.method());
     }
 
     private static boolean allowedServer(Operation operation, URI server) {
@@ -487,7 +562,8 @@ final class StudioWorkspace implements AutoCloseable {
     }
 
     boolean hasLiveEvidence() {
-        return !demo && wizardActive && "LIVE".equals(wizard.path("mode").textValue()) && reviews.entrySet().stream().anyMatch(entry ->
+        return !demo && wizardActive && !hasSandboxPost() && "LIVE".equals(wizard.path("mode").textValue())
+                && reviews.entrySet().stream().anyMatch(entry ->
                 entry.getValue().protocols().stream().allMatch(protocol -> {
                     var report = reports.get(new Verification(entry.getKey(), protocol, "LIVE"));
                     return report != null && "PASSED".equals(report.path("status").textValue());
@@ -495,6 +571,17 @@ final class StudioWorkspace implements AutoCloseable {
     }
 
     ObjectNode configuration() throws Exception {
+        if (hasSandboxPost()) {
+            throw new IllegalArgumentException("Remove sandbox POST operations before exporting a deployment review.");
+        }
+        return configurationSnapshot();
+    }
+
+    private boolean hasSandboxPost() {
+        return reviews.values().stream().anyMatch(Selection::sandboxPost);
+    }
+
+    private ObjectNode configurationSnapshot() throws Exception {
         if (artifact == null) {
             throw new IllegalArgumentException("Review an operation first.");
         }
@@ -532,26 +619,38 @@ final class StudioWorkspace implements AutoCloseable {
         fields(request, "operation", "mode");
         String operation = text(request, "operation");
         var selected = approved(operation);
-        if (!MODES.contains(text(request, "mode"))) {
+        var mode = text(request, "mode");
+        if (!MODES.contains(mode) || selected.sandboxPost() && !"LIVE".equals(mode)) {
             throw new IllegalArgumentException("Select a verification mode.");
         }
         try (var runtime = new StudioProtocolRuntime(preview(artifact, operation, selected),
-                Set.copyOf(selected.protocols()))) {
+                Set.copyOf(selected.protocols()), selected.sandboxPost())) {
             return runtime.inspect(operation);
         }
     }
 
     ObjectNode verify(ObjectNode request) throws Exception {
-        fields(request, "operation", "mode", "protocol", "confirmedLive", "arguments");
+        fields(request, "operation", "mode", "protocol", "confirmedLive", "confirmedPost", "confirmationId", "arguments", "bodyJson");
         String operation = text(request, "operation");
         var selected = approved(operation);
         var mode = mode(request, selected);
         var protocol = text(request, "protocol");
         if (!selected.protocols().contains(protocol) || mode.equals("LIVE") && !flag(request, "confirmedLive")) {
-            throw new IllegalArgumentException("Select a reviewed protocol and explicitly confirm each live read.");
+            throw new IllegalArgumentException("Select a reviewed protocol and explicitly confirm each Live request.");
         }
         var key = new Verification(operation, protocol, mode);
-        var arguments = object(request, "arguments");
+        var arguments = object(request, "arguments").deepCopy();
+        if (request.has("bodyJson")) {
+            if (!selected.sandboxPost() || arguments.has("body")) {
+                throw new IllegalArgumentException("Supply a single sandbox POST body.");
+            }
+            arguments.set("body", JSON.readTree(text(request, "bodyJson")));
+        }
+        if (selected.sandboxPost()) {
+            confirmSandboxPost(request, operation, selected, mode);
+        } else if (flag(request, "confirmedPost") || request.has("confirmationId")) {
+            throw new IllegalArgumentException("POST confirmation applies only to a sandbox POST review.");
+        }
         var argumentDigest = digest(JSON.writeValueAsBytes(canonical(arguments)));
         var previousArguments = testedArguments.put(operation, argumentDigest);
         if (previousArguments != null && !argumentDigest.equals(previousArguments)) {
@@ -564,7 +663,8 @@ final class StudioWorkspace implements AutoCloseable {
         long begin = System.nanoTime();
         ObjectNode result;
         try (var fixture = "MOCK".equals(mode) ? new StudioMock(artifact, operation, selected.grant().concretePath()) : null;
-             var runtime = new StudioProtocolRuntime(executor(operation, selected, fixture, observed, audit), Set.of(protocol))) {
+             var runtime = new StudioProtocolRuntime(executor(operation, selected, fixture, observed, audit, arguments),
+                     Set.of(protocol), selected.sandboxPost())) {
             result = runtime.verify(protocol, operation, arguments);
             if (containsCredential(result.get("body"), observed)) {
                 result.remove("body");
@@ -578,10 +678,13 @@ final class StudioWorkspace implements AutoCloseable {
         } finally {
             observed.clear();
         }
+        if (selected.sandboxPost() && "PROTOCOL_VERIFICATION_FAILED".equals(result.path("code").asText())) {
+            result.put("code", "OUTCOME_UNKNOWN");
+        }
         result.put("operation", operation).put("mode", mode).put("protocol", protocol)
                 .put("elapsedMillis", Duration.ofNanos(System.nanoTime() - begin).toMillis())
                 .put("synthetic", "MOCK".equals(mode))
-                .put("digest", configuration().path("digest").textValue());
+                .put("digest", configurationSnapshot().path("digest").textValue());
         if (result.has("upstreamStatus") || event.isDone()) {
             try {
                 var recorded = event.get(150, TimeUnit.MILLISECONDS);
@@ -600,8 +703,23 @@ final class StudioWorkspace implements AutoCloseable {
         return result;
     }
 
+    private void confirmSandboxPost(ObjectNode request, String operation, Selection selected, String mode) throws Exception {
+        if (!"LIVE".equals(mode) || !flag(request, "confirmedPost") || postConfirmations.size() >= MAX_POST_CONFIRMATIONS) {
+            throw new IllegalArgumentException("Confirm a new sandbox POST attempt.");
+        }
+        var raw = text(request, "confirmationId");
+        var id = UUID.fromString(raw);
+        if (!id.toString().equals(raw) || postConfirmations.contains(id)) {
+            throw new IllegalArgumentException("Use a new sandbox POST confirmation.");
+        }
+        var connection = JSON.createObjectNode().put("operation", operation).put("serverUrl", selected.destination().toASCIIString())
+                .put("securityAlternative", alternative(selected.settings()));
+        checkConnection(connection);
+        postConfirmations.add(id);
+    }
+
     private RestExecutor executor(String name, Selection selection, StudioMock fixture, ConcurrentLinkedQueue<String> observed,
-                                  RestExecutor.Audit audit)
+                                  RestExecutor.Audit audit, ObjectNode arguments)
             throws Exception {
         var scope = new ReviewedResourceScope(Set.of(selection.grant()));
         var tls = SSLContext.getDefault();
@@ -621,7 +739,7 @@ final class StudioWorkspace implements AutoCloseable {
             var oauth = oauthProfile(scheme);
             var scopes = oauth == null ? Set.<String>of() : Set.copyOf(source.security().alternatives()
                     .get(selection.settings().path("securityAlternative").intValue()).get(entry.getKey()));
-            selected.add(new ScopedCredentials.Binding(name, IDENTITY, selection.destination(), entry.getKey(), scheme,
+            selected.add(new ScopedCredentials.Binding(name, selection.grant().identity(), selection.destination(), entry.getKey(), scheme,
                     entry.getValue(), scopes, oauth));
         }
         var provider = SecretProviders.local(connections.secretRoots(), secrets);
@@ -630,11 +748,18 @@ final class StudioWorkspace implements AutoCloseable {
             track(observed, value);
             return value;
         }, new OutboundNetwork(connections.tokens(), tls));
-        return new RestExecutor(artifact, artifact.sha256(), Map.of(name, binding), LIMITS, scope, credential -> {
+        RestExecutor.CredentialProvider credentials = credential -> {
             var value = configured.resolve(credential);
             track(observed, value);
             return value;
-        }, new OutboundNetwork(connections.business(), tls), audit);
+        };
+        var network = new OutboundNetwork(connections.business(), tls);
+        var bindings = Map.of(name, binding);
+        var scopedArtifact = protocolArtifact(artifact, name, selection);
+        return selection.sandboxPost()
+                ? RestExecutor.forStudioPost(scopedArtifact, scopedArtifact.sha256(), bindings, LIMITS, scope, credentials, network,
+                audit, name, arguments)
+                : new RestExecutor(scopedArtifact, scopedArtifact.sha256(), bindings, LIMITS, scope, credentials, network, audit);
     }
 
     private static Map<String, String> references(Selection selection) {
@@ -645,19 +770,28 @@ final class StudioWorkspace implements AutoCloseable {
 
     private static RestExecutor.Binding binding(Selection selection, Map<String, String> references, boolean mock) {
         var allowed = Set.of(StudioProtocolRuntime.CALLER);
-        return new RestExecutor.Binding(true, true, allowed, allowed, IDENTITY, references,
+        return new RestExecutor.Binding(true, !selection.sandboxPost(), allowed, allowed, selection.grant().identity(), references,
                 Set.copyOf(selection.output()), mock);
     }
 
-    private static RestExecutor preview(CatalogArtifact artifact, String name, Selection selection) throws IOException {
+    private RestExecutor preview(CatalogArtifact artifact, String name, Selection selection) throws IOException {
         try {
-            return new RestExecutor(artifact, artifact.sha256(), Map.of(name, binding(selection, references(selection), false)),
-                    LIMITS, new ReviewedResourceScope(Set.of(selection.grant())),
-                    credential -> { throw new IOException("Preview has no credentials."); },
-                    new OutboundNetwork(Set.of(), SSLContext.getDefault()), event -> {});
+            var bindings = Map.of(name, binding(selection, references(selection), false));
+            var scope = new ReviewedResourceScope(Set.of(selection.grant()));
+            RestExecutor.CredentialProvider credentials = credential -> { throw new IOException("Preview has no credentials."); };
+            var network = new OutboundNetwork(Set.of(), SSLContext.getDefault());
+            var scopedArtifact = protocolArtifact(artifact, name, selection);
+            return selection.sandboxPost()
+                    ? RestExecutor.forStudioPost(scopedArtifact, scopedArtifact.sha256(), bindings, LIMITS, scope, credentials, network,
+                    event -> {}, name, null)
+                    : new RestExecutor(scopedArtifact, scopedArtifact.sha256(), bindings, LIMITS, scope, credentials, network, event -> {});
         } catch (java.security.NoSuchAlgorithmException unavailable) {
             throw new IOException("Default TLS context is unavailable.");
         }
+    }
+
+    private CatalogArtifact protocolArtifact(CatalogArtifact artifact, String name, Selection selection) throws IOException {
+        return selection.sandboxPost() ? converter.exportReviewed(review, exportSelection(Map.of(name, selection))) : artifact;
     }
 
     private ScopedCredentials.OAuthClient oauthProfile(SecurityScheme scheme) {

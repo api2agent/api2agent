@@ -257,3 +257,6 @@ Use local repository identity `Adriano Sousa <adriano.dssousa@gmail.com>` for au
 ### Definition of done
 
 The five-step flow works from a fresh install; all supported fields/conditions and safe defaults match this contract; unsupported capabilities are honestly identified; Mock/Live are distinct and independently verified; no credential leakage or policy bypass; actual generated interfaces and results inspectable; deployment export appropriately gated; regressions pass; real screenshots reviewed and approved by maintainer; SPEC-007 and SPEC-009 evidence updated. A visually appealing layout alone, a green unit test suite alone, or a simulated success card is not sufficient. No release completion until these gates are met.
+## Approved sandbox POST profile
+
+The individually provisioned [sandbox POST profile](sandbox-post-plan.md) extends UX-11 and Live confirmation. Bulk read selection, the production runtime, the default smoke test and deployment export retain the reviewed read profile. Studio requires a separate explicit confirmation for every single-protocol POST attempt.

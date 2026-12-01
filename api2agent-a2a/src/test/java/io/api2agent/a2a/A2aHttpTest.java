@@ -86,9 +86,11 @@ class A2aHttpTest {
             var auth = new JwtCallerAuthentication(A2aFixture.ISSUER, A2aFixture.RESOURCE.toString(),
                     (RSAPublicKey) fixture.key.getPublic(), Clock.systemUTC());
             var invocation = new SecuredInvocation(auth, executor);
-            var reads = new A2aReads(invocation, Map.of());
+            var reads = new A2aReads(invocation, Map.of(), A2aEndpoint.STUDIO_POST_EXTENSION);
             var header = List.of(fixture.bearer("reader"));
             var reader = invocation.authenticate(header);
+            assertEquals(A2aEndpoint.STUDIO_POST_EXTENSION, reads.catalog(reader).path("extension").textValue());
+            assertTrue(new A2aReads(invocation, Map.of(), A2aEndpoint.EXTENSION).catalog(reader).path("operations").isEmpty());
             var schema = reads.catalog(reader).at("/operations/0/inputSchema");
             assertEquals(JSON.readTree("[\"body\"]"), schema.path("required"));
             assertEquals(JSON.readTree("{\"type\":[\"string\",\"null\"]}"), schema.at("/properties/body"));

@@ -16,12 +16,19 @@ final class A2aReads {
     private record Read(ObjectNode description, Schema input, Schema output) {}
 
     private final SecuredInvocation invocation;
+    private final String extension;
     private final Map<String, Read> reads;
 
-    A2aReads(SecuredInvocation invocation, Map<String, String> descriptions) throws IOException {
+    A2aReads(SecuredInvocation invocation, Map<String, String> descriptions, String extension) throws IOException {
         this.invocation = invocation;
+        this.extension = extension;
         var reviewed = new TreeMap<String, Read>();
-        for (var operation : invocation.reviewedOperations()) {
+        boolean sandbox = A2aEndpoint.STUDIO_POST_EXTENSION.equals(extension);
+        var operations = sandbox ? invocation.reviewedOperations() : invocation.reviewedReadOperations();
+        if (sandbox && (operations.size() != 1 || !"POST".equals(operations.getFirst().method()))) {
+            throw new IllegalArgumentException("The sandbox extension requires one reviewed POST.");
+        }
+        for (var operation : operations) {
             var name = operation.name();
             var input = ReadSchemas.input(operation);
             var output = ReadSchemas.output(operation);
@@ -39,7 +46,7 @@ final class A2aReads {
     }
 
     ObjectNode catalog(SecuredInvocation.Caller caller) {
-        var document = A2aEndpoint.JSON.createObjectNode().put("extension", A2aEndpoint.EXTENSION);
+        var document = A2aEndpoint.JSON.createObjectNode().put("extension", extension);
         var operations = document.putArray("operations");
         reads.forEach((name, read) -> {
             if (caller.discoverable(name)) {

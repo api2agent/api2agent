@@ -2,6 +2,7 @@ package io.api2agent.studio;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.api2agent.rest.OutboundNetwork;
+import io.api2agent.security.ReviewedResourceScope;
 import io.api2agent.security.ScopedCredentials;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -17,7 +18,15 @@ import static io.api2agent.studio.StudioJson.*;
 
 record StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwork.Route> tokens,
                          Map<URI, ScopedCredentials.OAuthClient> oauth, Set<OutboundNetwork.Route> sources,
-                         Set<Path> secretRoots, Set<CredentialReference> credentialReferences) {
+                         Set<Path> secretRoots, Set<CredentialReference> credentialReferences, Set<SandboxPost> sandboxPosts) {
+    record SandboxPost(String operation, URI address, String resourcePath) {
+        SandboxPost {
+            if (!operation.matches("[A-Za-z0-9_.-]{1,128}") || !ReviewedResourceScope.reviewablePath(resourcePath)) {
+                throw new IllegalArgumentException("Invalid sandbox POST operation or resource path.");
+            }
+        }
+    }
+
     record CredentialReference(String operation, String scheme, URI address, String reference) {
         CredentialReference {
             if (operation.isBlank() || scheme.isBlank() || operation.length() > 128 || scheme.length() > 128
@@ -29,7 +38,13 @@ record StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwor
 
     StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwork.Route> tokens,
                       Map<URI, ScopedCredentials.OAuthClient> oauth) {
-        this(business, tokens, oauth, Set.of(), Set.of(), Set.of());
+        this(business, tokens, oauth, Set.of(), Set.of(), Set.of(), Set.of());
+    }
+
+    StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwork.Route> tokens,
+                      Map<URI, ScopedCredentials.OAuthClient> oauth, Set<OutboundNetwork.Route> sources,
+                      Set<Path> secretRoots, Set<CredentialReference> credentialReferences) {
+        this(business, tokens, oauth, sources, secretRoots, credentialReferences, Set.of());
     }
 
     StudioConnections {
@@ -39,6 +54,7 @@ record StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwor
         sources = Set.copyOf(sources);
         secretRoots = Set.copyOf(secretRoots);
         credentialReferences = Set.copyOf(credentialReferences);
+        sandboxPosts = Set.copyOf(sandboxPosts);
         requireUnique(business);
         requireUnique(tokens);
         requireUnique(sources);
@@ -46,6 +62,9 @@ record StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwor
         if (secretRoots.stream().anyMatch(root -> !root.isAbsolute())
                 || credentialReferences.stream().anyMatch(ref -> !destinations.contains(ref.address()))) {
             throw new IllegalArgumentException("Invalid secret roots or credential destination.");
+        }
+        if (sandboxPosts.stream().anyMatch(post -> !destinations.contains(post.address()))) {
+            throw new IllegalArgumentException("Sandbox POST requires a provisioned business destination.");
         }
     }
 
@@ -65,7 +84,7 @@ record StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwor
                 throw new IllegalArgumentException("Sandbox configuration is too large.");
             }
             var document = request(bytes);
-            fields(document, "business", "tokens", "oauth", "sources", "secretRoots", "credentials");
+            fields(document, "business", "tokens", "oauth", "sources", "secretRoots", "credentials", "sandboxPosts");
             var clients = new HashMap<URI, ScopedCredentials.OAuthClient>();
             for (var entry : array(document, "oauth")) {
                 fields(entry, "issuer", "endpoint", "clientId");
@@ -82,8 +101,12 @@ record StudioConnections(Set<OutboundNetwork.Route> business, Set<OutboundNetwor
                 return new CredentialReference(text(entry, "operation"), text(entry, "scheme"),
                         URI.create(text(entry, "address")), text(entry, "reference"));
             }).collect(Collectors.toUnmodifiableSet());
+            var posts = array(document, "sandboxPosts").valueStream().map(entry -> {
+                fields(entry, "operation", "address", "resourcePath");
+                return new SandboxPost(text(entry, "operation"), URI.create(text(entry, "address")), text(entry, "resourcePath"));
+            }).collect(Collectors.toUnmodifiableSet());
             return new StudioConnections(routes(document, "business"), routes(document, "tokens"), clients,
-                    routes(document, "sources"), roots, references);
+                    routes(document, "sources"), roots, references, posts);
         }
     }
 

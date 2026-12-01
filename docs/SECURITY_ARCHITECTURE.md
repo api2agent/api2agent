@@ -22,6 +22,8 @@ Allowlisted canonical scheme/host/port/path boundaries; explicit authorization f
 
 ## Audit and deployment
 
+Studio Live Sandbox can verify a POST when an operator provisions its exact HTTPS destination and resource path. The operation must have its own review, scoped Bearer credential and fresh confirmation for one protocol and one attempt. Unknown outcomes require an operator decision. A review containing a sandbox POST cannot be exported or packaged for deployment.
+
 Record timestamp, verified principal identifier (minimized), operation ID, correlation ID, decision, protocol, sanitized outcome, upstream status and latency. No payloads/headers by default. Treat diagnostics, traces and metric labels as data disclosure surfaces. Runtime process non-root, minimal privileges, read-only filesystem where feasible, no Docker socket, bounded resources, TLS through trusted ingress, restricted health/metrics, egress policy. Redact imported document examples/defaults/URLs that contain secrets or private information; fail export if not safe. Do not promise automatic detection of every embedded secret.
 
 ## Release gates
