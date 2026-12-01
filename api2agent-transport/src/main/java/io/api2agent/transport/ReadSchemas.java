@@ -11,6 +11,7 @@ import com.networknt.schema.SchemaRegistryConfig;
 import com.networknt.schema.dialect.Dialects;
 import io.api2agent.rest.RestExecutor;
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
@@ -52,6 +53,12 @@ public final class ReadSchemas {
         groups.forEach((name, group) -> property(parameters, name, group, group.has("required")));
         if (!groups.isEmpty()) {
             property(root, "parameters", parameters, parameters.has("required"));
+        }
+        var body = operation.requestBody();
+        if ("POST".equals(operation.method()) && body != null) {
+            var shape = convert(body.schema().dialect(), body.schema().json());
+            forRequest(shape);
+            property(root, "body", shape, body.required());
         }
         return root;
     }
@@ -119,5 +126,34 @@ public final class ReadSchemas {
             }
         }
         shape.path("properties").forEach(property -> convert30((ObjectNode) property));
+    }
+
+    private static void forRequest(ObjectNode shape) {
+        if (shape.path("properties") instanceof ObjectNode properties) {
+            var readOnly = new HashSet<String>();
+            for (var field : properties.properties()) {
+                var child = (ObjectNode) field.getValue();
+                if (child.path("readOnly").asBoolean()) {
+                    readOnly.add(field.getKey());
+                } else {
+                    forRequest(child);
+                }
+            }
+            readOnly.forEach(name -> properties.putObject(name).putObject("not"));
+            if (!readOnly.isEmpty() && shape.has("required")) {
+                var original = shape.get("required");
+                var required = shape.putArray("required");
+                original.forEach(name -> {
+                    if (!readOnly.contains(name.textValue())) {
+                        required.add(name);
+                    }
+                });
+            }
+        }
+        for (String keyword : Set.of("items", "additionalProperties")) {
+            if (shape.get(keyword) instanceof ObjectNode nested) {
+                forRequest(nested);
+            }
+        }
     }
 }

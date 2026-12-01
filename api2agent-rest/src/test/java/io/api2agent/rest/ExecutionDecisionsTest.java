@@ -1,5 +1,7 @@
 package io.api2agent.rest;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
@@ -21,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiPredicate;
 import java.util.zip.GZIPOutputStream;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -36,6 +39,20 @@ class ExecutionDecisionsTest {
     private static final String ID = "getProduct";
     private static final String INPUT = """
             {"parameters":{"path":{"id":"p-1"}}}
+            """;
+    private static final String POST_INPUT = """
+            {"parameters":{"path":{"id":"p-1"},"query":{"mode":"sandbox"}},"body":{"name":"Sample product"}}
+            """;
+    private static final String POST_SPEC = """
+            {"openapi":"3.1.0","info":{"title":"Products","version":"1"},
+             "components":{"securitySchemes":{"key":{"type":"http","scheme":"bearer"}}},
+             "paths":{"/products/{id}":{"post":{"operationId":"getProduct","security":[{"key":[]}],
+               "parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}},
+                 {"name":"mode","in":"query","required":true,"schema":{"type":"string"}}],
+               "requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object",
+                 "additionalProperties":false,"required":["name"],"properties":{"name":{"type":"string"}}}}}},
+               "responses":{"200":{"description":"Product","content":{"application/json":{"schema":{"type":"object",
+                 "required":["ok"],"properties":{"ok":{"type":"boolean"},"internal":{"type":"string"}}}}}}}}}}}
             """;
 
     @TempDir Path directory;
@@ -288,6 +305,173 @@ class ExecutionDecisionsTest {
     }
 
     @Test
+    void studioPostExposesRequiredBodyOnlyWithAValidResourceGrantAndNeverDispatchesInDiscoveryMode() throws Exception {
+        var artifact = artifact("https://sandbox.example", POST_SPEC, false);
+        var limits = limits(2, 60);
+        var network = new OutboundNetwork(Set.of(), SSLContext.getDefault());
+        var scope = studioScope("/products/p-1", "{\"query\":{\"mode\":\"sandbox\"}}");
+        var binding = postBinding(true, false, false, Set.of("/ok"));
+        var ordinary = new RestExecutor(artifact, artifact.sha256(), Map.of(ID, binding), limits, scope,
+                this::key, network, event -> {});
+        assertTrue(ordinary.reviewedOperations().isEmpty());
+        assertFalse(ordinary.discoverable("reader", ID));
+        assertEquals(ACCESS_DENIED, invoke(ordinary, "reader", ID, POST_INPUT).code());
+
+        var sandbox = RestExecutor.forStudioPost(artifact, artifact.sha256(), Map.of(ID, binding), limits, scope,
+                this::key, network, event -> {}, ID, null);
+        assertTrue(sandbox.reviewedReadOperations().isEmpty());
+        var operation = sandbox.reviewedOperations().getFirst();
+        assertEquals("POST", operation.method());
+        assertTrue(operation.requestBody().required());
+        assertTrue(sandbox.discoverable("reader", ID));
+        assertFalse(sandbox.discoverable("outsider", ID));
+        assertEquals(ACCESS_DENIED, invoke(sandbox, "reader", ID, POST_INPUT).code());
+        assertEquals(0, lookups.get());
+
+        var invalidGrant = studioScope("/products/p-1", "{}");
+        var unavailable = RestExecutor.forStudioPost(artifact, artifact.sha256(), Map.of(ID, binding), limits,
+                invalidGrant, this::key, network, event -> {}, ID, null);
+        assertFalse(unavailable.discoverable("reader", ID));
+    }
+
+    @Test
+    void studioPostRequiresAnEnabledWriteWithReviewedBearerAndOnlyTheApprovedOutput() throws Exception {
+        var artifact = artifact("https://sandbox.example", POST_SPEC, false);
+        var scope = studioScope("/products/p-1", "{\"query\":{\"mode\":\"sandbox\"}}");
+        var network = new OutboundNetwork(Set.of(), SSLContext.getDefault());
+        for (var binding : List.of(postBinding(false, false, false, Set.of("/ok")),
+                postBinding(true, true, false, Set.of("/ok")), postBinding(true, false, true, Set.of("/ok")),
+                postBinding(true, false, false, Set.of("", "/ok")))) {
+            assertThrows(IllegalArgumentException.class, () -> RestExecutor.forStudioPost(artifact, artifact.sha256(),
+                    Map.of(ID, binding), limits(2, 60), scope, this::key, network, event -> {}, ID, null));
+        }
+        var nonBearer = artifact("https://sandbox.example",
+                POST_SPEC.replace("\"type\":\"http\",\"scheme\":\"bearer\"", "\"type\":\"http\",\"scheme\":\"basic\""),
+                false);
+        assertThrows(IllegalArgumentException.class, () -> RestExecutor.forStudioPost(nonBearer, nonBearer.sha256(),
+                Map.of(ID, postBinding(true, false, false, Set.of("/ok"))), limits(2, 60), scope, this::key, network,
+                event -> {}, ID, null));
+        var unsafeOutput = artifact("https://sandbox.example",
+                POST_SPEC.replace("\"ok\":{\"type\":\"boolean\"}", "\"ok\":{\"type\":\"string\"}"), false);
+        assertThrows(IllegalArgumentException.class, () -> RestExecutor.forStudioPost(unsafeOutput, unsafeOutput.sha256(),
+                Map.of(ID, postBinding(true, false, false, Set.of("/ok"))), limits(2, 60), scope, this::key, network,
+                event -> {}, ID, null));
+        assertEquals(0, lookups.get());
+    }
+
+    @Test
+    void studioPostSendsOneExactAuthenticatedRequestAndOnlyReturnsApprovedFields() throws Exception {
+        var tls = tlsContexts();
+        var received = new AtomicReference<List<String>>();
+        var arrived = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var fixture = new Fixture(tls[0], exchange -> {
+            received.set(List.of(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
+                    exchange.getRequestHeaders().getFirst("Authorization"),
+                    exchange.getRequestHeaders().getFirst("Content-Type"),
+                    new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+            arrived.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+            respond(exchange, 200, "application/json", "{\"ok\":true,\"internal\":\"private\"}");
+        }); var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var confirmed = (ObjectNode) JSON.readTree(POST_INPUT);
+            var scope = studioScope("/products/p-1", "{\"query\":{\"mode\":\"sandbox\"}}");
+            var executor = studioExecutor(fixture, tls[1], limits(3, 60), scope, this::key, confirmed);
+            confirmed.withObject("body").put("name", "Changed");
+            assertEquals(AUTHENTICATION_REQUIRED, invoke(executor, null, ID, POST_INPUT).code());
+            assertEquals(ACCESS_DENIED, invoke(executor, "outsider", ID, POST_INPUT).code());
+            assertEquals(ACCESS_DENIED, executor.execute("reader", ID, confirmed).code());
+            assertEquals(INVALID_ARGUMENTS, invoke(executor, "reader", ID, POST_INPUT.replace("\"Sample product\"", "4")).code());
+            assertEquals(0, fixture.requests.get());
+            assertEquals(0, lookups.get());
+
+            var call = callers.submit(() -> invoke(executor, "reader", ID, POST_INPUT));
+            try {
+                assertTrue(arrived.await(4, TimeUnit.SECONDS));
+                assertEquals(ACCESS_DENIED, invoke(executor, "reader", ID, POST_INPUT).code());
+                assertEquals(1, fixture.requests.get());
+                assertEquals(1, lookups.get());
+            } finally {
+                release.countDown();
+            }
+            var result = call.get(4, TimeUnit.SECONDS);
+            assertNull(result.code());
+            assertEquals(JSON.readTree("{\"ok\":true}"), result.body());
+            assertEquals(List.of("POST", "/products/p-1?mode=sandbox", "Bearer fixture-value", "application/json",
+                    "{\"name\":\"Sample product\"}"), received.get());
+        }
+    }
+
+    @Test
+    void studioPostRequiresResourceScopeAndCredentialBeforeSending() throws Exception {
+        var tls = tlsContexts();
+        try (var fixture = new Fixture(tls[0], exchange -> fail("An unauthorized POST reached the fixture"))) {
+            var confirmed = JSON.readTree(POST_INPUT);
+            var wrongPath = studioScope("/products/p-2", "{\"query\":{\"mode\":\"sandbox\"}}");
+            var wrongQuery = studioScope("/products/p-1", "{\"query\":{\"mode\":\"other\"}}");
+            for (var grant : List.of(wrongPath, wrongQuery)) {
+                var denied = studioExecutor(fixture, tls[1], limits(2, 60), grant, this::key, confirmed);
+                assertEquals(ACCESS_DENIED, denied.execute("reader", ID, confirmed).code());
+            }
+            assertEquals(0, lookups.get());
+            var scope = studioScope("/products/p-1", "{\"query\":{\"mode\":\"sandbox\"}}");
+            var missing = studioExecutor(fixture, tls[1], limits(2, 60), scope, credential -> {
+                lookups.incrementAndGet();
+                return null;
+            }, confirmed);
+            assertEquals(UPSTREAM_AUTH_FAILED, missing.execute("reader", ID, confirmed).code());
+            assertEquals(ACCESS_DENIED, missing.execute("reader", ID, confirmed).code());
+            assertEquals(1, lookups.get());
+            assertEquals(0, fixture.requests.get());
+        }
+    }
+
+    @Test
+    void studioPostReportsUnknownOutcomeAfterTimeoutAndNeverRetries() throws Exception {
+        var tls = tlsContexts();
+        var release = new CountDownLatch(1);
+        try (var fixture = new Fixture(tls[0], exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        })) {
+            var confirmed = JSON.readTree(POST_INPUT);
+            var scope = studioScope("/products/p-1", "{\"query\":{\"mode\":\"sandbox\"}}");
+            var deadline = new RestExecutor.Limits(Duration.ofSeconds(1), Duration.ofSeconds(2), 1024, 1024, 2, 60);
+            var executor = studioExecutor(fixture, tls[1], deadline, scope, this::key, confirmed);
+            try {
+                assertEquals(OUTCOME_UNKNOWN, executor.execute("reader", ID, confirmed).code());
+                assertEquals(ACCESS_DENIED, executor.execute("reader", ID, confirmed).code());
+                assertEquals(1, fixture.requests.get());
+                assertEquals(1, lookups.get());
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
+    @Test
+    void studioPostReportsUnknownOutcomeAfterDroppedResponseAndNeverRetries() throws Exception {
+        var tls = tlsContexts();
+        try (var fixture = new Fixture(tls[0], exchange -> exchange.getRequestBody().readAllBytes())) {
+            var confirmed = JSON.readTree(POST_INPUT);
+            var scope = studioScope("/products/p-1", "{\"query\":{\"mode\":\"sandbox\"}}");
+            var executor = studioExecutor(fixture, tls[1], limits(2, 60), scope, this::key, confirmed);
+            assertEquals(OUTCOME_UNKNOWN, executor.execute("reader", ID, confirmed).code());
+            assertEquals(ACCESS_DENIED, executor.execute("reader", ID, confirmed).code());
+            assertEquals(1, fixture.requests.get());
+            assertEquals(1, lookups.get());
+        }
+    }
+
+    @Test
     void e19VerifiesTlsHostnameBeforeCredentialAccess() throws Exception {
         var tls = tlsContexts();
         try (var fixture = new Fixture(tls[0], exchange -> respond(exchange, 204, null, ""))) {
@@ -411,6 +595,42 @@ class ExecutionDecisionsTest {
         return new RestExecutor(artifact, artifact.sha256(), Map.of(ID, binding), limits,
                 (p, o, i, a, path) -> path.equals("/products/p-1"), provider,
                 SSLContext.getDefault(), event -> {});
+    }
+
+    private RestExecutor studioExecutor(Fixture fixture, SSLContext tls, RestExecutor.Limits limits,
+                                        RestExecutor.ScopePolicy scope, RestExecutor.CredentialProvider credential,
+                                        JsonNode confirmed) throws Exception {
+        var artifact = artifact("https://localhost:" + fixture.server.getAddress().getPort(), POST_SPEC, false);
+        var binding = postBinding(true, false, false, Set.of("/ok"));
+        return RestExecutor.forStudioPost(artifact, artifact.sha256(), Map.of(ID, binding), limits, scope,
+                credential, OutboundNetwork.fixture(tls), event -> {}, ID, confirmed);
+    }
+
+    private static RestExecutor.Binding postBinding(boolean enabled, boolean read, boolean fixtureHttp,
+                                                   Set<String> outputs) {
+        return new RestExecutor.Binding(enabled, read, Set.of("reader", "outsider"), Set.of("reader"),
+                "fixture-identity", Map.of("key", "fixture:product"), outputs, fixtureHttp);
+    }
+
+    private static RestExecutor.ScopePolicy studioScope(String grantedPath, String nonPath) throws IOException {
+        var profile = JSON.readTree(nonPath);
+        return new RestExecutor.ScopePolicy() {
+            @Override
+            public boolean permits(String caller, String operation, String identity,
+                                   JsonNode validatedArguments, String requestPath) {
+                var actual = (ObjectNode) validatedArguments.path("parameters").deepCopy();
+                actual.remove("path");
+                return caller.equals("reader") && operation.equals(ID) && identity.equals("fixture-identity")
+                        && !validatedArguments.has("body") && requestPath.equals(grantedPath) && actual.equals(profile);
+            }
+
+            @Override
+            public boolean hasGrant(String caller, String operation, String identity,
+                                    BiPredicate<String, JsonNode> applicable) {
+                return caller.equals("reader") && operation.equals(ID) && identity.equals("fixture-identity")
+                        && applicable.test(grantedPath, profile);
+            }
+        };
     }
 
     private String key(RestExecutor.CredentialRequest credential) {

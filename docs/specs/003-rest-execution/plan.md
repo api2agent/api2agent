@@ -11,6 +11,12 @@ Use the [execution contract](execution-contract.md) as the common boundary for a
 3. Use a single direct socket for destination enforcement and Apache HttpCore for HTTP/1.1. Compile normalized schemas with the foundation's NetworkNT validator. Verify versions and dependency compatibility with the reactor.
 4. Exercise the decision table and boundary regressions with loopback fixtures. Run the reactor and secret checks, review the diff and integrate locally into `develop`.
 
+## Studio Sandbox POST increment
+
+1. Cover discovery-only mode, server-side confirmation and the zero-request denials with isolated inputs and a local HTTPS fixture. Cover response loss and timeout with fixture request counts.
+2. Seal the operation and normalized arguments in the dedicated `RestExecutor.forStudioPost` factory. Keep the existing read constructors and production configuration unchanged. Reuse scoped serialization, direct HTTPS and output projection.
+3. Use the same reviewed operation and request-direction body schema in MCP [`tools/list`](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) and the [structured A2A catalog](../../extensions/structured-invocation/v1.md). Carry the body through the existing invocation envelope. No protocol or dependency version changes are required.
+
 ## Risks and rollback
 Do not change public contracts without approval. Use a feature branch, isolated fixture and small commits. No irreversible upstream writes. Roll back by reverting reviewed change or restoring prior validated configuration.
 

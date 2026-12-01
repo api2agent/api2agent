@@ -45,6 +45,10 @@ public final class SecuredInvocation {
         return executor.reviewedReadOperations();
     }
 
+    public List<RestExecutor.ToolOperation> reviewedOperations() {
+        return executor.reviewedOperations();
+    }
+
     public final class Caller {
         private final JwtCallerAuthentication.VerifiedPrincipal principal;
 

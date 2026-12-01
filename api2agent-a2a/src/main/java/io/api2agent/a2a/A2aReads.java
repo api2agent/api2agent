@@ -21,12 +21,13 @@ final class A2aReads {
     A2aReads(SecuredInvocation invocation, Map<String, String> descriptions) throws IOException {
         this.invocation = invocation;
         var reviewed = new TreeMap<String, Read>();
-        for (var operation : invocation.reviewedReadOperations()) {
+        for (var operation : invocation.reviewedOperations()) {
             var name = operation.name();
             var input = ReadSchemas.input(operation);
             var output = ReadSchemas.output(operation);
+            var action = "POST".equals(operation.method()) ? "POST" : "read";
             var entry = A2aEndpoint.JSON.createObjectNode().put("operationId", name)
-                    .put("description", descriptions.getOrDefault(name, "Run the reviewed read " + name + "."));
+                    .put("description", descriptions.getOrDefault(name, "Run the reviewed " + action + " " + name + "."));
             entry.set("inputSchema", input);
             entry.set("outputSchema", output);
             reviewed.put(name, new Read(entry, ReadSchemas.compile(input), ReadSchemas.compile(output)));

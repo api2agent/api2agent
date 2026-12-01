@@ -20,7 +20,7 @@ final class McpTools {
 
     static List<SyncToolSpecification> reviewed(SecuredInvocation invocation, Map<String, String> descriptions) throws IOException {
         var tools = new TreeMap<String, SyncToolSpecification>();
-        for (var operation : invocation.reviewedReadOperations()) {
+        for (var operation : invocation.reviewedOperations()) {
             String name = operation.name();
             if (!NAME.matcher(name).matches() || tools.containsKey(name)) {
                 throw new IllegalArgumentException("Incompatible or duplicate reviewed MCP tool name.");
@@ -29,8 +29,9 @@ final class McpTools {
             var output = ReadSchemas.output(operation);
             var inputValidator = ReadSchemas.compile(input);
             var outputValidator = ReadSchemas.compile(output);
+            var action = "POST".equals(operation.method()) ? "POST" : "read";
             var tool = Tool.builder(name, McpEndpoint.SDK_JSON, input.toString())
-                    .description(descriptions.getOrDefault(name, "Run the reviewed read " + name + "."))
+                    .description(descriptions.getOrDefault(name, "Run the reviewed " + action + " " + name + "."))
                     .outputSchema(McpEndpoint.SDK_JSON, output.toString()).build();
             tools.put(name, new SyncToolSpecification(tool, (context, request) -> {
                 var call = (McpEndpoint.Admitted) context.get(McpEndpoint.CONTEXT);

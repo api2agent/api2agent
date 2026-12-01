@@ -44,8 +44,17 @@ final class Arguments {
     }
 
     static Request serialize(ReviewedOperation.Prepared prepared, JsonNode envelope, int maxBytes) throws Failure {
+        return serialize(prepared, envelope, maxBytes, true);
+    }
+
+    static Request serializeGrant(ReviewedOperation.Prepared prepared, JsonNode envelope, int maxBytes) throws Failure {
+        return serialize(prepared, envelope, maxBytes, false);
+    }
+
+    private static Request serialize(ReviewedOperation.Prepared prepared, JsonNode envelope, int maxBytes,
+                                     boolean includeBody) throws Failure {
         require(envelope != null && envelope.isObject());
-        only(envelope, Set.of("parameters", "body"));
+        only(envelope, includeBody ? Set.of("parameters", "body") : Set.of("parameters"));
         var parameters = envelope.path("parameters");
         require(parameters.isMissingNode() || parameters.isObject());
         only(parameters, GROUPS);
@@ -108,15 +117,18 @@ final class Arguments {
         for (String group : GROUPS) {
             only(parameters.path(group), available.get(group));
         }
-        var modelBody = operation.requestBody();
-        JsonNode body = envelope.get("body");
-        require(body == null ? modelBody == null || !modelBody.required()
-                : modelBody != null && "application/json".equals(modelBody.mediaType()) && prepared.body().accepts(body));
-        byte[] data = body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] data = includeBody ? body(prepared, envelope.get("body")) : null;
         var request = new Request(operation.method(), operation.serverUrl(), absolutePath(operation, path),
                 query, headers, cookies, data);
         require(request.fitsWireLimits() && request.target().toASCIIString().length() <= maxBytes);
         return request;
+    }
+
+    private static byte[] body(ReviewedOperation.Prepared prepared, JsonNode body) throws Failure {
+        var model = prepared.operation().requestBody();
+        require(body == null ? model == null || !model.required()
+                : model != null && "application/json".equals(model.mediaType()) && prepared.body().accepts(body));
+        return body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     static String absolutePath(ReviewedOperation operation, String path) {
