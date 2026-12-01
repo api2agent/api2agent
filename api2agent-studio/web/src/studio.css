@@ -183,6 +183,12 @@ td, th { padding: 6px 8px; border-bottom: 1px solid var(--soft-line); text-align
 .response-codes { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 6px; font-size: .87rem; color: var(--muted); }
 .inspection-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .inspection-nav { margin-bottom: 16px; }
+.agent-card-view, .operation-catalog-view { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.agent-card-view { border: 1px solid var(--line); border-inline-start: 4px solid var(--accent); border-radius: 12px; padding: 16px; background: var(--aqua); }
+.contract-list { list-style: none; padding: 0; display: grid; gap: 8px; }
+.contract-list p { font-size: .9rem; }
+.extension-required { display: inline-block; margin-inline-start: 8px; font-weight: 650; color: var(--accent-dark); }
+.catalog-operations > li { border-top: 1px solid var(--soft-line); padding-top: 10px; min-width: 0; }
 .operation-inspect { display: flex; justify-content: space-between; align-items: center; gap: 7px; width: 100%; min-height: 40px; border: 0; border-radius: 5px; background: transparent; color: var(--ink); }
 
 @media (max-width: 580px) {

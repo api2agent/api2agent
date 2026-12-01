@@ -89,12 +89,12 @@ export function ConnectionStep({ operation, operations, selectOperation, draft, 
 
   function choose(mode: Mode) {
     changeConnection({ mode, destinationConfirmed: false, productionConfirmed: false })
-    change({ liveAllowed: mode === 'LIVE', confirmedNoAuthentication: false, allowNonHeaderApiKeys: false, resourcePath: '',
+    change({ liveAllowed: mode === 'LIVE', confirmedNoAuthentication: false, allowNonHeaderApiKeys: false,
       serverUrl: mode === 'LIVE' && draft?.serverUrl === 'https://mock.invalid' ? '' : draft?.serverUrl })
   }
 
   function changeServer(serverUrl: string) {
-    change({ serverUrl, resourcePath: '', peers: operation ? knownPeers(operation, serverUrl.trim()).join('\n') : '' })
+    change({ serverUrl, peers: operation ? knownPeers(operation, serverUrl.trim()).join('\n') : '' })
     changeConnection({ destinationConfirmed: false, productionConfirmed: false })
   }
 

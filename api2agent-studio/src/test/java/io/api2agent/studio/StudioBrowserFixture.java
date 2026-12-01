@@ -58,8 +58,9 @@ class StudioBrowserFixture {
         var exports = new AtomicInteger();
         var refusedExports = new AtomicInteger();
         var authorization = "Basic " + Base64.getEncoder().encodeToString(("studio:" + marker).getBytes(StandardCharsets.UTF_8));
-        var regular = StudioLiveFixture.spec(destination);
-        var oauth = (ObjectNode) StudioJson.JSON.readTree(regular);
+        var oauth = (ObjectNode) StudioJson.JSON.readTree(StudioLiveFixture.spec(destination));
+        ((ObjectNode) oauth.at("/paths/~1products~1{id}/get/parameters/0/schema")).put("default", "p-1");
+        var regular = oauth.toString();
         ((ObjectNode) oauth.at("/components/securitySchemes")).putObject("productKey").put("type", "oauth2")
                 .putObject("flows").putObject("clientCredentials").put("tokenUrl", token.toASCIIString())
                 .putObject("scopes").put("products.read", "Read products");

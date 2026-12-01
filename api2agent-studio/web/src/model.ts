@@ -118,7 +118,7 @@ export interface ReviewDraft {
   protocols: Protocol[]
   resourcePath: string
   argumentProfile: FieldValues
-  outputPointers: string
+  outputPointers: string[]
   peers: string
   liveAllowed: boolean
   sandboxPost: boolean
@@ -134,9 +134,12 @@ interface ScalarSchema {
   maximum?: number
   minLength?: number
   maxLength?: number
+  exclusiveMinimum?: number | boolean
+  exclusiveMaximum?: number | boolean
 }
 
-type ParameterSchema = ScalarSchema | { type: 'array'; items: ScalarSchema; const?: Json[] }
+type ParameterSchema = ScalarSchema | { type: 'array'; items: ScalarSchema; const?: Json[]; default?: Json
+  minItems?: number; maxItems?: number; uniqueItems?: boolean }
 
 export const groupFor: Record<Location, Group> = { path: 'path', query: 'query', header: 'headers', cookie: 'cookies' }
 export const groupLabels: Record<Group, string> = { path: 'Path', query: 'Query', headers: 'Headers', cookies: 'Cookies' }
@@ -234,8 +237,7 @@ export function reviewPayload(operation: Operation, draft: ReviewDraft): ReviewI
     protocols: draft.protocols,
     resourcePath: draft.resourcePath.trim(),
     argumentProfile: groupParameters(operation.parameters.filter(parameter => parameter.location !== 'path'), draft.argumentProfile) ?? {},
-    outputPointers: [...new Set(draft.outputPointers.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-      .map(pointer => pointer === '""' ? '' : pointer))].sort(),
+    outputPointers: [...new Set(draft.outputPointers)].sort(),
     peers: draft.liveAllowed ? draft.peers.split(/\s+/).filter(Boolean) : [],
     liveAllowed: draft.liveAllowed,
   }
@@ -255,6 +257,8 @@ export function reviewPayload(operation: Operation, draft: ReviewDraft): ReviewI
     }
     if (!sameValues(payload.outputPointers, ['/ok'])) throw new Error('Use /ok as the sandbox POST response field.')
     payload.sandboxPost = true
+  } else if (!reviewablePath(payload.resourcePath)) {
+    throw new Error(`Enter a concrete resource path for ${operation.operationId}.`)
   }
   return payload
 }
@@ -347,37 +351,115 @@ function absoluteTemplate(operation: Operation, url: string): string {
   return new URL(url).pathname.replace(/\/$/, '') + operation.pathTemplate
 }
 
+function reviewablePath(path: string): boolean {
+  return path.length <= 8192 && /^\/[A-Za-z0-9._~,%/-]*$/.test(path) && !path.includes('//')
+    && !/(?:^|\/)\.{1,2}(?:\/|$)|%(?![A-F0-9]{2})|%(?:[01][A-F0-9]|25|2E|2F|5C|7F)/.test(path)
+}
+
+function pathValueAccepted(schema: ScalarSchema, value: Json): boolean {
+  if (!hasType(schema, value) || schema.const !== undefined && value !== schema.const
+    || schema.enum && !schema.enum.includes(value)) return false
+  if (typeof value === 'string') {
+    const length = [...value].length
+    if (length < (schema.minLength ?? 0) || length > (schema.maxLength ?? Infinity)) return false
+    if (schema.format === 'uri') return URL.canParse(value)
+    if (schema.format === 'date' || schema.format === 'date-time') {
+      const match = /^(\d{4}-\d{2}-\d{2})(.*)$/.exec(value)
+      const date = match ? new Date(match[1]) : new Date(NaN)
+      return !!match && Number.isFinite(date.valueOf()) && date.toISOString().startsWith(match[1]) &&
+        (schema.format === 'date' ? !match[2] : /^T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(match[2]) &&
+          Number.isFinite(Date.parse(value)))
+    }
+  }
+  if (typeof value === 'number') {
+    const minimum = schema.minimum ?? -Infinity
+    const maximum = schema.maximum ?? Infinity
+    const lower = typeof schema.exclusiveMinimum === 'number' ? schema.exclusiveMinimum : schema.exclusiveMinimum ? minimum : -Infinity
+    const upper = typeof schema.exclusiveMaximum === 'number' ? schema.exclusiveMaximum : schema.exclusiveMaximum ? maximum : Infinity
+    return value >= minimum && value <= maximum && value > lower && value < upper
+  }
+  return true
+}
+
+function pathSegments(parameter: Parameter, demo: boolean): Json[] {
+  const schema = parameterSchema(parameter)
+  const fixed = schema.type !== 'array' && schema.enum?.length === 1 ? schema.enum[0] : undefined
+  const proposed = schema.default ?? schema.const ?? fixed ?? (demo ? sampleScalar(schema.type === 'array' ? schema.items : schema) : undefined)
+  if (proposed === undefined) return []
+  if (schema.type !== 'array') return pathValueAccepted(schema, proposed) ? [proposed] : []
+  if (!Array.isArray(proposed) || proposed.length < (schema.minItems ?? 0) || proposed.length > (schema.maxItems ?? Infinity)
+    || schema.uniqueItems && new Set(proposed).size !== proposed.length || schema.const && !sameValues(schema.const, proposed)
+    || !proposed.every(item => pathValueAccepted(schema.items, item))) return []
+  return proposed
+}
+
+function encodePathValue(value: Json): string {
+  const text = String(value)
+  if (!text || text === '.' || text === '..' || /[{}\/\\%\u0000-\u001f\u007f-\u009f]/.test(text)) return ''
+  return encodeURIComponent(text).replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
+}
+
 export function suggestResourcePath(operation: Operation, url: string, demo = false): string {
-  if (!url) return ''
-  const template = absoluteTemplate(operation, url)
-  const pathname = demo ? template.replaceAll('{id}', operation.parameters.some(parameter => parameter.name === 'id' && parameterSchema(parameter).type === 'integer') ? '123' : 'p-1') : template
-  return pathname.includes('{') ? '' : pathname
+  try {
+    const server = new URL(url)
+    if (!['https:', 'http:'].includes(server.protocol) || server.username || server.password || server.search || server.hash) return ''
+    const template = absoluteTemplate(operation, url)
+    const path = template.replace(/\{([^}]+)\}/g, (original, name: string) => {
+      const parameter = operation.parameters.find(item => item.location === 'path' && item.name === name)
+      if (!parameter || credentialField(name)) return original
+      const segments = pathSegments(parameter, demo).map(encodePathValue)
+      return segments.length && segments.every(Boolean) ? segments.join(',') : original
+    })
+    return reviewablePath(path) ? path : ''
+  } catch {
+    return ''
+  }
 }
 
 interface ResponseShape {
+  type?: string | string[]
   properties?: Record<string, ResponseShape>
   items?: ResponseShape
   writeOnly?: boolean
+  format?: string
+}
+
+function credentialField(name: string): boolean {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/)
+  const compact = words.join('')
+  return words.some(word => ['authorization', 'credential', 'credentials', 'passcode', 'password', 'secret', 'token'].includes(word))
+    || ['apikey', 'accesstoken', 'refreshtoken', 'idtoken', 'secretkey', 'clientsecret', 'privatekey'].includes(compact)
 }
 
 export function responseFields(operation: Operation): { pointer: string; label: string }[] {
   const fields = new Map<string, string>()
+  const objects = new Set<string>()
+  const blocked = new Set<string>()
   function walk(schema: ResponseShape, pointer: string, label: string) {
-    if (schema.writeOnly || fields.size >= 32) return
-    if (schema.properties && Object.keys(schema.properties).length) {
-      for (const [name, child] of Object.entries(schema.properties)) {
-        walk(child, `${pointer}/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`, label ? `${label}.${name}` : name)
+    if (schema.writeOnly || schema.format === 'password') {
+      blocked.add(pointer)
+      return
+    }
+    const type = Array.isArray(schema.type) ? schema.type[0] : schema.type
+    if (type === 'object') {
+      objects.add(pointer)
+      for (const [name, child] of Object.entries(schema.properties ?? {})) {
+        const childPointer = `${pointer}/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`
+        if (credentialField(name)) blocked.add(childPointer)
+        else walk(child, childPointer, label ? `${label}.${name}` : name)
       }
-    } else if (schema.items) {
+    } else if (type === 'array' && schema.items) {
       walk(schema.items, pointer, label ? `${label}[]` : '')
-    } else {
+    } else if (type && type !== 'array') {
       fields.set(pointer, label || 'Response value')
     }
   }
   operation.responses.filter(response => response.status >= 200 && response.status < 300 && response.schema).forEach(response => {
     walk(JSON.parse(response.schema!.json) as ResponseShape, '', '')
   })
-  return Array.from(fields, ([pointer, label]) => ({ pointer, label }))
+  const excluded = [...blocked]
+  return Array.from(fields).filter(([pointer]) => pointer.length <= 2048 && !objects.has(pointer) && !excluded.some(
+    path => pointer === path || pointer.startsWith(`${path}/`))).slice(0, 32).map(([pointer, label]) => ({ pointer, label }))
 }
 
 export function pathArguments(operation: Operation, url: string, resourcePath: string): FieldValues {
@@ -414,7 +496,7 @@ export function newDraft(operation: Operation, demo: boolean, saved?: Review): R
     protocols: saved?.protocols ?? [...protocols],
     resourcePath: saved?.resourcePath ?? (post ? sandboxPostPaths(operation, serverUrl)[0] ?? '' : suggestResourcePath(operation, serverUrl, demo)),
     argumentProfile,
-    outputPointers: saved?.outputPointers.map(pointer => pointer === '' ? '""' : pointer).join('\n') ?? (post ? '/ok' : demo ? '/id' : ''),
+    outputPointers: saved?.outputPointers ?? (post ? ['/ok'] : responseFields(operation).map(field => field.pointer)),
     peers: saved?.peers.length ? saved.peers.join('\n') : knownPeers(operation, serverUrl).join('\n'),
     liveAllowed: saved?.liveAllowed ?? false,
     sandboxPost: saved?.sandboxPost ?? false,
