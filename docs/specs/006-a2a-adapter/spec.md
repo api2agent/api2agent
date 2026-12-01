@@ -29,5 +29,7 @@ Follow AGENTS.md, applicable ADRs, technical specification, security architectur
 ## Open decisions and validation
 The [versioned contract](../../extensions/structured-invocation/v1.md) fixes the extension URI and A2A 1.0 JSON-RPC binding. The adapter implements direct messages and enforces its authorization and transport boundaries in the shared runtime.
 
+The ephemeral Studio sandbox POST listener uses the local extension `urn:api2agent:studio:sandbox-post:1`. Production discovery and invocation retain the published read extension.
+
 ## Evidence
 The [reference exchanges](reference-1.0.json) have executable checks against SDK 1.5.1.Final and the caller-visible JSON schemas. The [interoperability record](interoperability.md) documents AC1–AC3 against the live adapter and isolated upstream.

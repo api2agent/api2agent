@@ -50,6 +50,12 @@ java '-Dapi2agent.studio.sandbox=C:/path/to/studio-sandbox.json' -jar api2agent-
 
 The review download contains the versioned operation artifact, reviewed settings and canonical digests. With the CLI launcher, pass Live verification and complete Protected service in Security to export the deployment ZIP. The export uses the SPEC-008 package validator and excludes temporary credentials. Production runtime disables Studio.
 
+## Verify an authorized sandbox POST
+
+Add an entry such as `{"operation":"submitFixture","address":"https://sandbox.example/v1","resourcePath":"/v1/fixture"}` to the `sandboxPosts` array in the operator file. The address must match a DNS-pinned `business` destination. Use an endpoint in an operator-controlled sandbox with a JSON request, a declared Bearer alternative and a typed boolean `ok` response. The OpenAPI operation ID and concrete request path must match the entry.
+
+In Studio choose Live and Sandbox, configure the scoped Bearer credential for the operation, and approve that POST individually in Security. Select one protocol, review the JSON payload and confirm before each attempt. A blank body field omits the body. `null` sends the JSON literal. The response exposes only the boolean `ok`. A failed attempt may have reached the upstream, so check an unknown outcome before sending another request. Deployment export is available for reviewed reads after the sandbox POST is removed from the selection.
+
 ## Verification commands
 
 The ordinary Maven reactor runs JVM and TypeScript checks. Run the opt-in Live fixture on a machine with a private IPv4 interface and Java keytool. The fixture provisions a synthetic HTTPS service and makes its certificate trusted only inside the test JVM.
@@ -79,3 +85,5 @@ try {
     New-Item -ItemType File "$evidence/stop" -Force | Out-Null
 }
 ```
+
+For sandbox POST, create a fresh evidence directory and repeat the two-shell procedure with `StudioSandboxPostFixture`, `-Dstudio.post.browser.directory=$evidence` and `studio_sandbox_post_browser.mjs`. The POST script takes the evidence directory, Playwright module and Chrome executable. Keep the fixture's launch file and temporary token private.

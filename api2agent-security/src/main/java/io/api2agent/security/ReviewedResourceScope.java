@@ -84,7 +84,7 @@ public final class ReviewedResourceScope implements RestExecutor.ScopePolicy {
         return result;
     }
 
-    private static boolean reviewablePath(String path) {
+    public static boolean reviewablePath(String path) {
         return path != null && path.length() <= 8192 && PATH.matcher(path).matches() && !path.contains("//")
                 && !path.contains("/../") && !path.endsWith("/..") && !path.contains("/./") && !path.endsWith("/.")
                 && !PATH_ESCAPE.matcher(path).find();

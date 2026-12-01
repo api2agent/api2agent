@@ -37,25 +37,27 @@ export function StudioInspection({ state, operation, agentName, busy, selectOper
     <section className="inspection-panel" aria-labelledby="inspection-title">
       <h2 id="inspection-title">{view}</h2>
       {view === 'Overview' && <dl className="trace"><div><dt>Source</dt><dd>{state.source?.title}</dd></div>
-        <div><dt>Approved reads</dt><dd>{Object.keys(state.reviews).length}</dd></div><div><dt>Execution</dt><dd>Deterministic</dd></div>
+        <div><dt>Approved operations</dt><dd>{Object.keys(state.reviews).length}</dd></div><div><dt>Execution</dt><dd>Deterministic</dd></div>
         <div><dt>Protocols</dt><dd>{[...choices].join(' + ')}</dd></div></dl>}
       {view === 'Operations' && <>
         <div className="field"><label htmlFor={searchId}>Search operations</label><input id={searchId} type="search" value={search} onChange={event => setSearch(event.target.value)} /></div>
         <ul className="operation-list">{operations.slice(0, 24).map(item => <li key={item.operationId} className="operation-row">
           <button className="operation-inspect" type="button" aria-expanded={details === item.operationId} onClick={() => setDetails(item.operationId)}>
             <span className="endpoint"><Method method={item.method} /><code>{item.pathTemplate}</code></span>
-            <Status tone={state.reviews[item.operationId] ? 'success' : 'neutral'}>{state.reviews[item.operationId] ? 'Approved' : item.status === 'UNSUPPORTED' ? 'Unsupported' : 'Blocked'}</Status>
+            <Status tone={state.reviews[item.operationId] ? 'success' : 'neutral'}>{state.reviews[item.operationId]?.sandboxPost
+              ? 'Sandbox POST approved' : state.reviews[item.operationId] ? 'Approved' : item.status === 'UNSUPPORTED' ? 'Unsupported' : 'Blocked'}</Status>
           </button>
         </li>)}</ul>
         {operations.length > 24 && <p className="muted">Narrow the search to see more results.</p>}
         {detail && <details className="section-details" open><summary>{detail.operationId}</summary><Mapping operation={detail} />
-          <details className="section-details"><summary>Normalized schemas</summary><JsonBlock value={{ parameters: detail.parameters, responses: detail.responses }} /></details>
+          <details className="section-details"><summary>Normalized schemas</summary><JsonBlock value={{ parameters: detail.parameters,
+            ...(detail.requestBody ? { requestBody: detail.requestBody } : {}), responses: detail.responses }} /></details>
         </details>}
       </>}
       {(view === 'A2A Agent Card' || view === 'MCP Tools') && <>
         <div className="field"><label htmlFor={operationSelectId}>Approved operation</label><select id={operationSelectId} value={operation.operationId}
           onChange={event => selectOperation(event.target.value)}>{state.operations.filter(item => state.reviews[item.operationId]).map(item =>
-            <option value={item.operationId} key={item.operationId}>{item.method} {item.pathTemplate}</option>)}</select></div>
+            <option value={item.operationId} key={item.operationId}>{state.reviews[item.operationId].sandboxPost ? 'Sandbox POST' : item.method} {item.pathTemplate}</option>)}</select></div>
         <button type="button" className="button secondary" disabled={busy} onClick={() => { void discover() }}>Inspect protocols</button>
         {contract !== undefined && <><JsonBlock value={contract} /><CopyJson value={contract} /></>}
         {view === 'A2A Agent Card' && inspected?.a2aCatalog !== undefined && <details className="section-details"><summary>Structured operation catalog</summary><JsonBlock value={inspected.a2aCatalog} /></details>}

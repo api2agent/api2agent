@@ -11,7 +11,7 @@ Scope: standalone single-API self-hosted runtime, Studio, CLI, imported specific
 | T05 | Malicious OpenAPI refs/YAML | Safe bounded parser, no external refs by default | Remote ref, deep nesting, alias bomb, file escape |
 | T06 | Secret exfiltration | Reference-only config, no secret echo, scoped resolver | Logs, exported archive, header forwarding, filesystem path tests |
 | T07 | Argument/header/path injection | Strict schema, canonical serialization, reserved header denylist | Unknown args, traversal, CRLF, encoded delimiter tests |
-| T08 | Duplicate side effect | Read-only default, no writes on smoke tests, no blind retries | Timeout fixture increments once, unknown outcome |
+| T08 | Duplicate side effect | Read-only defaults and smoke tests, single-use Studio sandbox POST confirmation, no automatic write retries | Timeout and concurrent attempt fixtures observe one request, ambiguous outcome is reported |
 | T09 | Excess data / malicious responses | Field projection, bounded decoded size, no payload logging | Nested sensitive fields and oversized/decompression fixtures |
 | T10 | Resource exhaustion | Limits, concurrency/rate control, bounded session/cache | Load tests and overload response |
 | T11 | Studio browser abuse | Local binding, auth, origin/CSRF checks, escaped content | Remote config route denied, reflected spec text harmless |

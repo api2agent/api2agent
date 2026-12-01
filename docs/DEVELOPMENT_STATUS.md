@@ -1,6 +1,6 @@
 # Development status
 
-As of 30 November 2026, the foundation, local OpenAPI conversion, REST executor, security module, MCP adapter, A2A adapter, Studio and CLI deployment have implementation evidence.
+As of 1 December 2026, the foundation, local OpenAPI conversion, REST executor, security module, MCP adapter, A2A adapter, Studio and CLI deployment have implementation evidence.
 
 | Spec | Status | Evidence |
 | --- | --- | --- |
@@ -172,3 +172,13 @@ The maintainer approved SPEC-002/AC5 for the `feature/002-format-and-constant-sc
 - The targeted `CatalogConversionTest` run first rejected a valid formatted read with `UNSUPPORTED_OPERATION`. The regression checks canonical export and explicit rejection of unknown formats and untyped schemas.
 - Reimporting the public `nordbye.it` OpenAPI document found seven operations, five supported and two unsupported. All five supported operations returned HTTP 200 in Live through both MCP and A2A. `GET /api/v1/openapi.json` declares an array without `items`. `POST /api/v1/echo` declares a schema without an explicit type and remains outside the Studio read profile.
 - `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with a fresh `studio.browser.directory` passed 107 JVM and six TypeScript tests. Chromium verified the import compatibility details and the existing Mock and Live workflow. The executor tests exercised invalid input and response formats, constant mismatch and projection of private fields. Dependency manifests were unchanged.
+
+## OpenAPI compatibility and Studio sandbox POST on 1 December 2026
+
+The `feature/002-unconstrained-json-schema` branch adds explicit empty schemas and OpenAPI 3.1 arrays with omitted items. The `feature/007-sandbox-post` branch adds an operator-provisioned, individually confirmed Live Sandbox POST. Default deployments retain their read-only policy.
+
+- The public `nordbye.it` OpenAPI document imported with six supported operations, one requiring configuration and zero unsupported. `GET /api/v1/openapi.json` returned HTTP 200 over Live MCP and A2A. Projection returned the selected typed field and withheld the opaque array. The public POST was not invoked.
+- The dedicated Studio POST test initially rejected the `sandboxPosts` configuration field. It now verifies reviewed destination and path, explicit Live Sandbox selection, per-operation approval and blocked exports.
+- `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture,StudioSandboxPostFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with fresh `studio.browser.directory` and `studio.post.browser.directory` paths passed 129 JVM and 12 TypeScript tests. Both Chromium workflows passed. The private HTTPS fixture received one Bearer-authenticated request per separately confirmed protocol. The direct tests also verified rejection of replays and unreviewed calls, omitted body versus JSON null, and projection of the boolean `ok` only. Dependency manifests were unchanged.
+
+The [Studio guide](specs/007-studio-verification/usage.md#verify-an-authorized-sandbox-post) covers operator configuration and test reproduction. Maintainer acceptance and hosted CI remain pending.

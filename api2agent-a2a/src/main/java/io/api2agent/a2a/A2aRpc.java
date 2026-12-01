@@ -21,7 +21,6 @@ import org.a2aproject.sdk.grpc.Role;
 import org.a2aproject.sdk.grpc.SendMessageRequest;
 import org.a2aproject.sdk.grpc.SendMessageResponse;
 
-import static io.api2agent.a2a.A2aEndpoint.EXTENSION;
 import static io.api2agent.a2a.A2aEndpoint.JSON;
 import static io.api2agent.a2a.A2aEndpoint.MEDIA;
 
@@ -30,11 +29,13 @@ final class A2aRpc {
     private static final JsonFormat.Parser PROTO = JsonFormat.parser();
     private static final JsonFormat.Printer WIRE = JsonFormat.printer().omittingInsignificantWhitespace();
     private final A2aReads reads;
+    private final String extension;
 
     record Reply(int status, ObjectNode body) {}
 
-    A2aRpc(A2aReads reads) {
+    A2aRpc(A2aReads reads, String extension) {
         this.reads = reads;
+        this.extension = extension;
     }
 
     Reply dispatch(SecuredInvocation.Caller caller, List<String> authorization, boolean version, boolean activated,
@@ -114,7 +115,7 @@ final class A2aRpc {
         var typed = SendMessageRequest.newBuilder();
         PROTO.merge(shape.toString(), typed);
         var submitted = typed.getMessage();
-        if (!submitted.getExtensionsList().contains(EXTENSION)) {
+        if (!submitted.getExtensionsList().contains(extension)) {
             return invalid(id);
         }
         if (!submitted.getTaskId().isEmpty()) {
@@ -140,7 +141,7 @@ final class A2aRpc {
             return invocationError(id, result);
         }
         var reply = Message.newBuilder().setMessageId(UUID.randomUUID().toString()).setContextId(UUID.randomUUID().toString())
-                .setRole(Role.ROLE_AGENT).addExtensions(EXTENSION).addParts(Part.newBuilder().setMediaType(MEDIA));
+                .setRole(Role.ROLE_AGENT).addExtensions(extension).addParts(Part.newBuilder().setMediaType(MEDIA));
         var wire = envelope(id);
         var payload = JSON.readTree(WIRE.print(SendMessageResponse.newBuilder().setMessage(reply)));
         ((ObjectNode) payload.at("/message/parts/0")).set("data", A2aReads.projected(result));

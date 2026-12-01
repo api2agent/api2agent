@@ -26,6 +26,7 @@ public final class A2aEndpoint extends HttpServlet {
     public static final String CARD_PATH = "/.well-known/agent-card.json";
     public static final String CATALOG_PATH = "/a2a/catalog";
     public static final String EXTENSION = "https://github.com/api2agent/api2agent/blob/main/docs/extensions/structured-invocation/v1.md";
+    public static final String STUDIO_POST_EXTENSION = "urn:api2agent:studio:sandbox-post:1";
     static final String MEDIA = "application/json";
     private static final String VERSION = "A2A-Version";
     private static final String EXTENSIONS = "A2A-Extensions";
@@ -63,20 +64,30 @@ public final class A2aEndpoint extends HttpServlet {
 
     private final Configuration configuration;
     private final SecuredInvocation invocation;
+    private final String extension;
     private final A2aReads reads;
     private final A2aRpc rpc;
     private final String card;
     private final Semaphore admission;
 
     public A2aEndpoint(Configuration configuration, SecuredInvocation invocation) throws IOException {
+        this(configuration, invocation, EXTENSION);
+    }
+
+    public static A2aEndpoint forStudioPost(Configuration configuration, SecuredInvocation invocation) throws IOException {
+        return new A2aEndpoint(configuration, invocation, STUDIO_POST_EXTENSION);
+    }
+
+    private A2aEndpoint(Configuration configuration, SecuredInvocation invocation, String extension) throws IOException {
         this.configuration = configuration;
         this.invocation = invocation;
+        this.extension = extension;
         if (!invocation.matchesResource(configuration.issuer(), configuration.resource())) {
             throw new IllegalArgumentException("A2A configuration must match the JWT issuer and audience.");
         }
-        reads = new A2aReads(invocation, configuration.descriptions());
-        rpc = new A2aRpc(reads);
-        card = A2aCard.create(configuration.resource());
+        reads = new A2aReads(invocation, configuration.descriptions(), extension);
+        rpc = new A2aRpc(reads, extension);
+        card = A2aCard.create(configuration.resource(), extension);
         admission = new Semaphore(configuration.concurrency());
     }
 
@@ -125,9 +136,9 @@ public final class A2aEndpoint extends HttpServlet {
             }
             boolean version = headers(request, VERSION).equals(List.of("1.0"));
             boolean activated = headers(request, EXTENSIONS).stream().flatMap(value -> Arrays.stream(value.split(",")))
-                    .map(String::strip).anyMatch(EXTENSION::equals);
+                    .map(String::strip).anyMatch(extension::equals);
             if (version && activated) {
-                response.setHeader(EXTENSIONS, EXTENSION);
+                response.setHeader(EXTENSIONS, extension);
             }
             if (catalog) {
                 if (version && activated) {

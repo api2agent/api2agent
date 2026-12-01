@@ -325,12 +325,12 @@ final class StudioEndpoint extends HttpServlet {
     private static String guidance(String path) {
         return switch (path) {
             case "/api/import" -> "Choose a valid OpenAPI JSON or YAML file up to 64 KB, or use an approved HTTPS URL.";
-            case "/api/review", "/api/reviews" -> "Check the selected reads, approved resources and response fields.";
+            case "/api/review", "/api/reviews" -> "Check the selected operations, approved resources and response fields.";
             case "/api/secret" -> "Enter a value for a credential in the reviewed authentication alternative.";
             case "/api/wizard" -> "Check the agent name, enabled protocols and approved connection.";
             case "/api/check-connection" -> "Check the approved destination, authentication settings and credentials.";
             case "/api/deployment" -> "Pass a Live test and finish the protected access settings and durable file references.";
-            case "/api/verify", "/api/inspect" -> "Check the operation review, selected protocol, sandbox and Live confirmation.";
+            case "/api/verify", "/api/inspect" -> "Check the operation review, selected protocol, sandbox credentials and Live confirmation.";
             default -> "Complete the operation review first.";
         };
     }

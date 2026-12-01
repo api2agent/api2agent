@@ -60,7 +60,6 @@ final class StudioProtocolRuntime implements AutoCloseable {
     private static final String A2A_VERSION = "1.0";
     private static final String JSON_MEDIA = "application/json";
     private static final String A2A_EXTENSIONS = "A2A-Extensions";
-    private static final String EXTENSION = A2aEndpoint.EXTENSION;
     private static final String PROTOCOL_ERROR = "PROTOCOL_ERROR";
     private static final int REQUEST_BYTES = 65_536;
     private static final int RESPONSE_BYTES = 1_048_576;
@@ -78,6 +77,7 @@ final class StudioProtocolRuntime implements AutoCloseable {
     private static final Base64.Encoder TOKEN_ENCODING = Base64.getUrlEncoder().withoutPadding();
 
     private final Set<String> protocols;
+    private final String extension;
     private final Clock clock = Clock.systemUTC();
     private final KeyPair keys;
     private final Path directory;
@@ -86,7 +86,12 @@ final class StudioProtocolRuntime implements AutoCloseable {
     private final HttpClient client;
 
     StudioProtocolRuntime(RestExecutor executor, Set<String> protocols) throws IOException {
+        this(executor, protocols, false);
+    }
+
+    StudioProtocolRuntime(RestExecutor executor, Set<String> protocols, boolean sandboxPost) throws IOException {
         this.protocols = protocols.stream().map(StudioProtocolRuntime::protocolName).collect(Collectors.toUnmodifiableSet());
+        extension = sandboxPost ? A2aEndpoint.STUDIO_POST_EXTENSION : A2aEndpoint.EXTENSION;
         if (this.protocols.isEmpty() || !Set.of("mcp", "a2a").containsAll(this.protocols)) {
             throw new IOException("Unsupported verification protocol.");
         }
@@ -115,8 +120,10 @@ final class StudioProtocolRuntime implements AutoCloseable {
                 context.addServletContainerInitializer((classes, container) -> mcp.registration().onStartup(container), Set.of());
             }
             if (this.protocols.contains("a2a")) {
-                var a2a = new A2aEndpoint(new A2aEndpoint.Configuration(A2A_RESOURCE, ISSUER, Set.of(),
-                        Map.of(), REQUEST_BYTES, 4, CONNECT_TIMEOUT), invocation(A2A_RESOURCE, executor));
+                var configuration = new A2aEndpoint.Configuration(A2A_RESOURCE, ISSUER, Set.of(),
+                        Map.of(), REQUEST_BYTES, 4, CONNECT_TIMEOUT);
+                var secured = invocation(A2A_RESOURCE, executor);
+                var a2a = sandboxPost ? A2aEndpoint.forStudioPost(configuration, secured) : new A2aEndpoint(configuration, secured);
                 context.addServletContainerInitializer((classes, container) -> a2a.registration().onStartup(container), Set.of());
             }
             tomcat.start();
@@ -155,7 +162,7 @@ final class StudioProtocolRuntime implements AutoCloseable {
                 details.set("a2a", agentCard());
                 var catalog = send(a2aRequest(A2aEndpoint.CATALOG_PATH).GET().build());
                 if (catalog.status() != 200 || !catalog.activated()
-                        || !EXTENSION.equals(catalog.body().path("extension").textValue())
+                        || !extension.equals(catalog.body().path("extension").textValue())
                         || !catalog.body().path("operations").isArray()) {
                     throw protocolError();
                 }
@@ -254,7 +261,7 @@ final class StudioProtocolRuntime implements AutoCloseable {
         }
         agentCard();
         var message = Message.newBuilder().setMessageId(UUID.randomUUID().toString()).setRole(Role.ROLE_USER)
-                .addExtensions(EXTENSION).addParts(Part.newBuilder().setMediaType(JSON_MEDIA));
+                .addExtensions(extension).addParts(Part.newBuilder().setMediaType(JSON_MEDIA));
         var typed = SendMessageRequest.newBuilder().setMessage(message)
                 .setConfiguration(SendMessageConfiguration.newBuilder().addAcceptedOutputModes(JSON_MEDIA));
         var params = JSON.readTree(A2A_WIRE.print(typed));
@@ -281,7 +288,7 @@ final class StudioProtocolRuntime implements AutoCloseable {
         A2A_JSON.merge(result.toString(), response);
         var received = response.getMessage();
         if (!response.hasMessage() || received.getRole() != Role.ROLE_AGENT || received.getMessageId().isBlank()
-                || received.getContextId().isBlank() || !received.getExtensionsList().contains(EXTENSION)
+                || received.getContextId().isBlank() || !received.getExtensionsList().contains(extension)
                 || received.getPartsCount() != 1 || !JSON_MEDIA.equals(received.getParts(0).getMediaType())) {
             throw protocolError();
         }
@@ -301,7 +308,7 @@ final class StudioProtocolRuntime implements AutoCloseable {
                 || !A2A_VERSION.equals(interfaces.getFirst().getProtocolVersion())
                 || !A2A_RESOURCE.toASCIIString().equals(interfaces.getFirst().getUrl())
                 || card.getCapabilities().getExtensionsList().stream().noneMatch(extension -> extension.getRequired()
-                        && EXTENSION.equals(extension.getUri()) && catalog.equals(extension.getParams()
+                        && this.extension.equals(extension.getUri()) && catalog.equals(extension.getParams()
                         .getFieldsOrDefault("catalogUrl", Value.getDefaultInstance()).getStringValue()))) {
             throw protocolError();
         }
@@ -310,7 +317,7 @@ final class StudioProtocolRuntime implements AutoCloseable {
 
     private HttpRequest.Builder a2aRequest(String path) throws IOException {
         return request(path).header("Accept", JSON_MEDIA).header("A2A-Version", A2A_VERSION)
-                .header(A2A_EXTENSIONS, EXTENSION).header("Authorization", bearer(A2A_RESOURCE));
+                .header(A2A_EXTENSIONS, extension).header("Authorization", bearer(A2A_RESOURCE));
     }
 
     private HttpRequest.Builder request(String path) {
@@ -349,7 +356,7 @@ final class StudioProtocolRuntime implements AutoCloseable {
             if (body == null) {
                 throw protocolError();
             }
-            return new Reply(response.statusCode(), body, response.headers().firstValue(A2A_EXTENSIONS).filter(EXTENSION::equals).isPresent());
+            return new Reply(response.statusCode(), body, response.headers().firstValue(A2A_EXTENSIONS).filter(extension::equals).isPresent());
         } catch (InterruptedException interrupted) {
             exchange.cancel(true);
             Thread.currentThread().interrupt();

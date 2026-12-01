@@ -15,7 +15,7 @@ Local embedded visual setup, operation inspection, mock/live testing; no multi-t
 | --- | --- |
 | SPEC-007/R1 | Implement import, connection, agent mode/protocol, permissions and verification steps; infer fields where possible. |
 | SPEC-007/R2 | Show endpoints, mapping, generated card/tools, typed argument form, sanitized results and trace. |
-| SPEC-007/R3 | Execute real mock fixture and explicitly authorized live reads using protocol clients; per-operation verification report. |
+| SPEC-007/R3 | Execute real mock fixtures, explicitly authorized live reads and individually confirmed Live Sandbox POSTs using protocol clients. Record a per-operation verification report. |
 | SPEC-007/R4 | Protect temporary secrets, admin endpoints and browser data; production Studio disabled by default. |
 
 ## Acceptance criteria
@@ -28,6 +28,7 @@ Local embedded visual setup, operation inspection, mock/live testing; no multi-t
 | SPEC-007/AC4 | SPEC-007/R4 | Given temporary secret and runtime profile, when browser storage/export/admin endpoints inspected, then secret absent and production admin inaccessible. |
 | SPEC-007/AC5 | SPEC-007/R3, R4 | Given a browser connection interruption during Test, show the error and stop the current run. The user can retry in the same active session after connectivity returns. Previous results are invalidated before any new invocation. |
 | SPEC-007/AC6 | SPEC-007/R1, R4 | An unapproved import URL and an imported Swagger 2.0 document receive distinct guidance. Both leave the current workspace intact. Unapproved URLs are refused before any download. |
+| SPEC-007/AC7 | SPEC-007/R2, R3, R4 | A provisioned Bearer-authenticated JSON POST can be reviewed and verified in a Live Sandbox. Each confirmation permits one protocol and one attempt. Replays, missing credentials or approval, out-of-scope paths and other environments cause zero upstream requests. The report exposes only the reviewed `ok` boolean. |
 
 ## Contracts and constraints
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.
@@ -36,4 +37,4 @@ Follow AGENTS.md, applicable ADRs, technical specification, security architectur
 Build accessible UI with React/TypeScript, no fake live result; test backend and browser integration.
 
 ## Evidence
-The [Studio guide](usage.md) documents the local launcher, approved sandbox provisioning and reproducible Live and browser checks. `StudioHttpTest`, `StudioProtocolRuntimeTest` and the React model tests cover the acceptance scenarios.
+The [Studio guide](usage.md) documents the local launcher, approved sandbox provisioning and reproducible Live and browser checks. `StudioHttpTest`, `StudioProtocolRuntimeTest` and the React model tests cover the read workflows. The [sandbox POST plan](sandbox-post-plan.md) maps the sandbox controls to their acceptance checks.

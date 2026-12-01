@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { knownPeers } from './model'
+import { knownPeers, sandboxPostBearer, sandboxPostCandidate, sandboxPostPaths } from './model'
 import type { Mode, Operation, ReviewDraft } from './model'
 import { StudioIcon } from './studio-icons'
 import { StepFooter } from './wizard-fields'
@@ -24,6 +24,8 @@ type ProvisionedOperation = Operation & {
 
 export interface ConnectionStepProps extends WizardFormProps {
   operation?: Operation
+  operations: Operation[]
+  selectOperation: (operation: string) => void
   draft?: ReviewDraft
   change: (draft: Partial<ReviewDraft>) => void
   connection: ConnectionSettings
@@ -34,6 +36,7 @@ export interface ConnectionStepProps extends WizardFormProps {
   credentialReferences?: string[]
   saveCredential?: (scheme: string, secret: Credential) => Promise<boolean>
   liveAvailable?: boolean
+  mockAvailable: boolean
 }
 
 function typeName(scheme?: Scheme) {
@@ -53,22 +56,31 @@ function validHttps(value: string): boolean {
   }
 }
 
-export function ConnectionStep({ operation, draft, change, connection, changeConnection, busy, next, previous,
-  checkConnection, connectionStatus, credentialStates = {}, credentialReferences, saveCredential, liveAvailable = true }: ConnectionStepProps) {
+export function ConnectionStep({ operation, operations, selectOperation, draft, change, connection, changeConnection, busy, next, previous,
+  checkConnection, connectionStatus, credentialStates = {}, credentialReferences, saveCredential, liveAvailable = true,
+  mockAvailable }: ConnectionStepProps) {
   const baseUrlId = useId()
   const environmentId = useId()
   const authenticationId = useId()
+  const operationId = useId()
   const live = connection.mode === 'LIVE'
+  const post = !!operation && sandboxPostCandidate(operation)
+  const showOperation = operations.length > 1 && operations.some(sandboxPostCandidate)
   const alternatives = operation?.security.alternatives ?? []
   const schemes = operation?.security.schemes ?? {}
-  const selected = draft?.securityAlternative ? alternatives[Number(draft.securityAlternative)] : undefined
+  const selectedIndex = draft?.securityAlternative ? Number(draft.securityAlternative) : -1
+  const selected = alternatives[selectedIndex]
   const selectedNames = Object.keys(selected ?? {})
-  const authorizable = (alternative: Record<string, string[]>) => Object.keys(alternative).every(name => usableScheme(schemes[name]))
-  const noAuth = !alternatives.length ? !Object.keys(schemes).length : selectedNames.length === 0 && selected !== undefined
+  const authorizable = (alternative: Record<string, string[]>, index: number) => post && operation
+    ? sandboxPostBearer(operation, index) : Object.keys(alternative).every(name => usableScheme(schemes[name]))
+  const validAlternative = !!selected && authorizable(selected, selectedIndex)
+  const noAuth = !post && (!alternatives.length ? !Object.keys(schemes).length : selectedNames.length === 0 && selected !== undefined)
   const nonHeader = selectedNames.some(name => schemes[name]?.type === 'apiKey' && schemes[name]?.location !== 'header')
-  const servers = operation?.serverOptions ?? []
+  const servers = (post ? operation?.sandboxPostDestinations : operation?.serverOptions) ?? []
   const destination = draft?.serverUrl.trim() ?? ''
   const peers = operation && destination ? knownPeers(operation, destination) : []
+  const postDestination = !!operation && connection.environment === 'sandbox' && !!sandboxPostPaths(operation, destination).length
+  const canSetCredential = peers.length > 0 && (!post || postDestination && connection.destinationConfirmed)
   const sourceOperation = operation as ProvisionedOperation | undefined
   const choices = [
     { mode: 'MOCK', name: 'Mock', detail: 'Try without connecting to your API', icon: 'box' },
@@ -86,11 +98,13 @@ export function ConnectionStep({ operation, draft, change, connection, changeCon
     changeConnection({ destinationConfirmed: false, productionConfirmed: false })
   }
 
-  const connectionReason = !draft || !operation ? 'Import a source with an available read operation.'
+  const connectionReason = !draft || !operation ? 'Import a source with a read operation or a provisioned sandbox POST.'
     : !connection.environment ? 'Choose the API environment.'
+    : post && connection.environment !== 'sandbox' ? 'Choose Sandbox to configure this POST.'
     : !validHttps(destination) ? 'Enter the HTTPS address of the API.'
+    : post && !postDestination ? 'Choose a destination provisioned for this sandbox POST.'
     : peers.length === 0 ? 'Add this destination to the local allowlist, or choose Mock.'
-    : (alternatives.length && (!selected || !authorizable(selected))) || (!alternatives.length && !noAuth)
+    : (alternatives.length && !validAlternative) || (!alternatives.length && !noAuth)
       ? 'Choose a supported authentication option.'
     : noAuth && !draft.confirmedNoAuthentication ? 'Confirm that the API does not need credentials.'
     : nonHeader && !draft.allowNonHeaderApiKeys ? 'Review where the API key will be sent.'
@@ -99,7 +113,7 @@ export function ConnectionStep({ operation, draft, change, connection, changeCon
     : undefined
   const credentialReason = live && !!saveCredential && selectedNames.some(name => !credentialStates[name])
     ? 'Configure the required credentials.' : undefined
-  const reason = live ? connectionReason || credentialReason : undefined
+  const reason = live ? connectionReason || credentialReason : !mockAvailable ? 'Choose Live to test the provisioned sandbox POST.' : undefined
 
   return <form className="wizard-form" onSubmit={event => { event.preventDefault(); if (!reason && !busy) next() }}>
     <fieldset className="plain-fieldset wizard-fields" disabled={busy}>
@@ -109,12 +123,19 @@ export function ConnectionStep({ operation, draft, change, connection, changeCon
           className={`wizard-choice${connection.mode === choice.mode ? ' is-selected' : ''}`}>
           <StudioIcon name={choice.icon} /><span><strong>{choice.name}</strong><small>{choice.detail}</small></span>
           <input type="radio" name="test-mode" checked={connection.mode === choice.mode}
-            disabled={choice.mode === 'LIVE' && !liveAvailable} onChange={() => choose(choice.mode)} />
+            disabled={choice.mode === 'LIVE' ? !liveAvailable : !mockAvailable} onChange={() => choose(choice.mode)} />
         </label>)}</div>
       </fieldset>
-      {!live && <div className="wizard-inline-status"><StudioIcon name="check" /><strong>Mock — no external connection</strong></div>}
+      {!live && mockAvailable && <div className="wizard-inline-status"><StudioIcon name="check" /><strong>Mock — no external connection</strong></div>}
       {!liveAvailable && <small>Import your own API to use Live.</small>}
       {live && draft && operation && <>
+        {showOperation && <div className="field"><label htmlFor={operationId}>Operation to configure</label>
+          <select id={operationId} value={operation.operationId} onChange={event => selectOperation(event.target.value)}>
+            {operations.map(item => <option key={item.operationId} value={item.operationId}>
+              {sandboxPostCandidate(item) ? 'Sandbox POST' : item.method} {item.pathTemplate}</option>)}
+          </select>
+        </div>}
+        {post && <div className="wizard-inline-status"><StudioIcon name="lock" /><strong>Sandbox POST · Live only</strong></div>}
         <div className="field"><label htmlFor={environmentId}>API environment</label>
           <select id={environmentId} required value={connection.environment} onChange={event => changeConnection({
             environment: event.target.value, destinationConfirmed: false, productionConfirmed: false,
@@ -138,8 +159,8 @@ export function ConnectionStep({ operation, draft, change, connection, changeCon
               securityAlternative: event.target.value, confirmedNoAuthentication: false, allowNonHeaderApiKeys: false,
             })}>
               <option value="" disabled>Choose an authentication option</option>
-              {alternatives.map((choice, index) => <option key={index} value={index} disabled={!authorizable(choice)}>
-                {Object.keys(choice).map(name => typeName(schemes[name])).join(' + ') || 'No authentication'}{!authorizable(choice) ? ' (unavailable)' : ''}
+              {alternatives.map((choice, index) => <option key={index} value={index} disabled={!authorizable(choice, index)}>
+                {Object.keys(choice).map(name => typeName(schemes[name])).join(' + ') || 'No authentication'}{!authorizable(choice, index) ? ' (unavailable)' : ''}
               </option>)}
             </select>
           </> : <div className="wizard-inline-status"><StudioIcon name="key" /><div><strong>Authentication</strong>
@@ -148,11 +169,11 @@ export function ConnectionStep({ operation, draft, change, connection, changeCon
         {noAuth && <label className="check"><input type="checkbox" required checked={draft.confirmedNoAuthentication}
           onChange={event => change({ confirmedNoAuthentication: event.target.checked })} />
           This API does not require credentials</label>}
-        {selected && authorizable(selected) && Object.entries(selected).map(([name, scopes]) => {
+        {selected && validAlternative && Object.entries(selected).map(([name, scopes]) => {
           const scheme = schemes[name]
           if (!scheme) return null
           const oauth = sourceOperation?.oauthClients?.[name]
-          return <div key={`${destination}/${draft.securityAlternative}/${name}`} className="credential-group">
+          return <div key={`${operation.operationId}/${destination}/${draft.securityAlternative}/${name}`} className="credential-group">
             {selectedNames.length > 1 && <h3>{typeName(scheme)}</h3>}
             {scheme.type === 'apiKey' && <dl className="credential-facts">
               <div><dt>Name</dt><dd>{scheme.name}</dd></div><div><dt>Location</dt><dd>{scheme.location}</dd></div>
@@ -162,7 +183,7 @@ export function ConnectionStep({ operation, draft, change, connection, changeCon
               <div><dt>Client ID</dt><dd>{oauth?.clientId || 'Set in the local launcher'}</dd></div>
               {scopes.length > 0 && <div><dt>Scopes</dt><dd>{scopes.join(', ')}</dd></div>}
             </dl>}
-            {saveCredential && (peers.length > 0) && <CredentialField
+            {saveCredential && canSetCredential && <CredentialField
               label={scheme.type === 'basic' ? 'Password' : scheme.type === 'bearer' ? 'Access token' : scheme.type === 'clientCredentials' ? 'Client Secret' : 'API key'}
               basic={scheme.type === 'basic'} status={credentialStates[name]} busy={busy}
               references={sourceOperation?.provisionedCredentials?.[destination]?.[name] ?? credentialReferences ?? []}
