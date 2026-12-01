@@ -58,6 +58,18 @@ The verification report shows the selected mode. Run each approved operation thr
 
 The review download contains the versioned operation artifact, reviewed settings and canonical digests. Production runtime disables Studio.
 
+## Run a reviewed agent locally
+
+For an imported API, choose Live and review the anonymous reads you want to expose. In Test, **Start local agent** opens a loopback HTTPS listener and shows its actual endpoints. Use **Run Live A2A call** or the MCP equivalent to make the first reviewed call. **Download temporary connection** gives a client the session certificate and short-lived credential. Keep this file private.
+
+**Download agent** produces a portable ZIP when Studio was started from the executable CLI. Extract it and run `.\start.ps1` with JDK 25 on Windows, or `sh start.sh` on Linux or macOS. With A2A enabled, use the displayed connection file path and reviewed operation ID from a second terminal.
+
+```powershell
+java -jar api2agent.jar local-call --connection 'C:/path/to/connection.json' --operation getHealth
+```
+
+Changing the review or ending the Studio session stops its local listener. A standalone launch lasts up to 15 minutes. See the [local agent contract](local-agent.md).
+
 ## Verify an authorized sandbox POST
 
 Add an entry such as `{"operation":"submitFixture","address":"https://sandbox.example/v1","resourcePath":"/v1/fixture"}` to the `sandboxPosts` array in the operator file. The address must match a DNS-pinned `business` destination. Use an endpoint in an operator-controlled sandbox with a JSON request, a declared Bearer alternative and a typed boolean `ok` response. The OpenAPI operation ID and concrete request path must match the entry.

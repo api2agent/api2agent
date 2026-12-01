@@ -54,6 +54,7 @@ final class StudioEndpoint extends HttpServlet {
     private final StudioConnections connections;
     private final boolean loadDemo;
     private final StudioDeployment deployment;
+    private final StudioLocalLauncher local;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final Semaphore admission = new Semaphore(4);
     private final ScheduledThreadPoolExecutor cleanup = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().factory());
@@ -69,11 +70,17 @@ final class StudioEndpoint extends HttpServlet {
 
     StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections,
                    boolean loadDemo, StudioDeployment deployment) {
+        this(boundary, bootstrap, connections, loadDemo, deployment, null);
+    }
+
+    StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections,
+                   boolean loadDemo, StudioDeployment deployment, StudioLocalLauncher local) {
         this.boundary = boundary;
         this.bootstrap = bootstrap;
         this.connections = connections;
         this.loadDemo = loadDemo;
         this.deployment = deployment;
+        this.local = local;
         cleanup.setRemoveOnCancelPolicy(true);
     }
 
@@ -144,12 +151,26 @@ final class StudioEndpoint extends HttpServlet {
             error(response, 409, "SESSION_BUSY", "Wait for the current session operation to finish.");
             return;
         }
+        boolean locked = true;
         try {
             if (sessions.get(id) != session || !boundary.permits(admin, session.guard(), csrf)) {
                 error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
                 return;
             }
             try {
+                if (path.equals("/api/local-package") && admin.method().equals("POST")) {
+                    fields(input);
+                    if (local == null || !local.canArchive() || !session.workspace().canStartLocal()) {
+                        throw new IllegalArgumentException();
+                    }
+                    var review = session.workspace().configuration().deepCopy();
+                    session.lock().unlock();
+                    locked = false;
+                    response.setContentType("application/zip");
+                    response.setHeader("Content-Disposition", "attachment; filename=api2agent-local.zip");
+                    local.archive(review, response.getOutputStream());
+                    return;
+                }
                 if (path.equals("/api/deployment") && admin.method().equals("POST")) {
                     if (deployment == null || !session.workspace().hasDeploymentEvidence()) {
                         error(response, 400, "DEPLOYMENT_NOT_READY", "Complete verification for all reviewed operations and protocols in the selected mode.");
@@ -198,7 +219,7 @@ final class StudioEndpoint extends HttpServlet {
                 error(response, 500, "STUDIO_UNAVAILABLE", "Studio could not process the request.");
             }
         } finally {
-            session.lock().unlock();
+            if (locked) session.lock().unlock();
         }
     }
 
@@ -261,6 +282,22 @@ final class StudioEndpoint extends HttpServlet {
             }
             case "/api/verify" -> workspace.verify(input);
             case "/api/inspect" -> workspace.inspect(input);
+            case "/api/local-start" -> {
+                fields(input);
+                if (local == null) throw new IllegalArgumentException();
+                workspace.startLocal(local);
+                yield state(session);
+            }
+            case "/api/local-stop" -> {
+                fields(input);
+                workspace.stopLocal();
+                yield state(session);
+            }
+            case "/api/local-connection" -> {
+                fields(input);
+                yield workspace.localConnection(Duration.between(Instant.now(), session.guard().expiresAt()));
+            }
+            case "/api/local-call" -> workspace.callLocal(input);
             default -> missing(response);
         };
     }
@@ -302,7 +339,9 @@ final class StudioEndpoint extends HttpServlet {
     }
 
     private ObjectNode state(Session session) {
-        return session.workspace().state(session.guard().csrfToken()).put("deploymentEnabled", deployment != null);
+        return session.workspace().state(session.guard().csrfToken()).put("deploymentEnabled", deployment != null)
+                .put("localAgentAvailable", local != null && session.workspace().canStartLocal())
+                .put("localPackageAvailable", local != null && session.workspace().canStartLocal() && local.canArchive());
     }
 
     private void expire(String id, Session session) {
@@ -342,6 +381,8 @@ final class StudioEndpoint extends HttpServlet {
             case "/api/wizard" -> "Check the agent name, enabled protocols and approved connection.";
             case "/api/check-connection" -> "Check the approved destination, authentication settings and credentials.";
             case "/api/deployment" -> "Check the deployment inputs, including protected access and durable file references for Live.";
+            case "/api/local-start", "/api/local-package" -> "Use the packaged CLI and review anonymous Live reads. Starting a local agent requires JDK 25.";
+            case "/api/local-call", "/api/local-connection" -> "Start the local agent and check the reviewed operation.";
             case "/api/verify", "/api/inspect" -> "Check the operation review, selected protocol, sandbox credentials and Live confirmation.";
             default -> "Complete the operation review first.";
         };

@@ -162,7 +162,7 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
         return review(object(readFile(file)));
     }
 
-    private static Review review(ObjectNode document) throws IOException {
+    static Review review(ObjectNode document) throws IOException {
         fields(document, "version", "artifactSha256", "artifact", "reviews", "digest");
         version(document, "version", 1);
         var reviewHash = digest(document, "digest");
@@ -240,7 +240,7 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
         }
     }
 
-    private static CatalogArtifact artifact(ObjectNode model, String digest) throws IOException {
+    static CatalogArtifact artifact(ObjectNode model, String digest) throws IOException {
         validateArtifact(model);
         var contents = bytes(model);
         if (!sha256(contents).equals(digest)) {
@@ -362,5 +362,5 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
                 """;
     }
 
-    private record Review(ObjectNode artifact, ObjectNode selections, String artifactHash, String sha256) {}
+    record Review(ObjectNode artifact, ObjectNode selections, String artifactHash, String sha256) {}
 }

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { downloadConfiguration, downloadDeployment, StudioError, studioRequest, takeBootstrap } from './api'
+import { downloadConfiguration, downloadDeployment, downloadLocalAgent, downloadLocalConnection, StudioError, studioRequest, takeBootstrap } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
 import { fieldKey, knownPeers, newDraft, parameterSchema, responseFields, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
   sandboxPostCandidate, sandboxPostExportReason, sandboxPostPaths } from './model'
-import type { Discovery, Mode, Operation, Protocol, ReportEntry, ReviewDraft, StudioState } from './model'
+import type { Discovery, Json, Mode, Operation, Protocol, ReportEntry, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { Verification } from './verification'
 import { AgentStep, ConnectionStep, ImportStep, SecurityStep } from './wizard-forms'
@@ -363,6 +363,16 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     })} previous={() => navigate(3)} openStudio={inspection ? undefined : () => setInspection(true)}
     download={exportPackage} exportReady={!exportReason} exportReason={exportReason} exportLabel={exportLabel}
     invalidateEvidence={retryProtocols => changed(operation.operationId, retryProtocols)}
+    local={state.localAgentAvailable ? {
+      addresses: state.localAgent, canDownload: !!state.localPackageAvailable,
+      start: () => { void run(() => post<StudioState>('/local-start', {}), setState) },
+      stop: () => { void run(() => post<StudioState>('/local-stop', {}), setState) },
+      download: () => { void run(() => downloadLocalAgent(state.csrf)) },
+      connection: () => { void run(() => post('/local-connection', {}), downloadLocalConnection) },
+      call: (protocol, args) => run(() => post<Json>('/local-call', {
+        operation: operation.operationId, protocol, arguments: args, confirmedLive: true,
+      })),
+    } : undefined}
     downloadReview={state.demo || sandboxExportReason ? undefined : () => { void run(() => studioRequest('/configuration'), downloadConfiguration) }} />
 
   if (inspection && operation) return <main className="workspace workspace-inspection" id="main-content">

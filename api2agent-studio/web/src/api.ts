@@ -46,6 +46,14 @@ export async function downloadDeployment(settings: unknown, csrf: string) {
   download(await response.blob(), template ? 'api2agent-deployment-template.zip' : 'api2agent-deployment.zip')
 }
 
+export async function downloadLocalAgent(csrf: string) {
+  const response = await studioResponse('/local-package', { method: 'POST', csrf, body: {} }, 'application/zip')
+  download(await response.blob(), 'api2agent-local.zip')
+}
+
+export function downloadLocalConnection(connection: unknown) {
+  download(new Blob([JSON.stringify(connection, null, 2) + '\n'], { type: 'application/json' }), 'api2agent-local-connection.json')
+}
 export function takeBootstrap(): string | null {
   const fragment = new URLSearchParams(window.location.hash.slice(1))
   if (!fragment.has('bootstrap')) return null

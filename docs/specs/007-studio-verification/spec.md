@@ -31,6 +31,7 @@ Local embedded visual setup, operation inspection, mock/live testing; no multi-t
 | SPEC-007/AC7 | SPEC-007/R2, R3, R4 | A provisioned Bearer-authenticated JSON POST can be reviewed and verified in a Live Sandbox. Each confirmation permits one protocol and one attempt. Replays, missing credentials or approval, out-of-scope paths and other environments cause zero upstream requests. The report exposes only the reviewed `ok` boolean. |
 | SPEC-007/AC8 | SPEC-007/R3, R4 | The report includes only the selected mode. Export requires a pass for every approved operation and enabled protocol in that mode. Live produces the validated deployment ZIP. Mock produces a deployment template marked as synthetic. Changing mode clears the previous evidence. |
 | SPEC-007/AC9 | SPEC-007/R4, SPEC-008/R4 | A rejected Live export identifies the invalid Protected service field when the package validator can classify the failure. The browser receives fixed guidance without supplied values and the operator can correct the field and retry with the same verification evidence. |
+| SPEC-007/AC10 | SPEC-007/R2, R3, R4 | An approved anonymous Live read can start a loopback HTTPS agent from Studio or the portable ZIP. A separate authenticated A2A client can discover and invoke the reviewed operation with the same projection. |
 
 ## Contracts and constraints
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.

@@ -32,13 +32,17 @@ public final class StudioServer implements AutoCloseable {
     }
 
     public static void openStudio(StudioDeployment deployment) throws Exception {
+        openStudio(deployment, null);
+    }
+
+    public static void openStudio(StudioDeployment deployment, StudioLocalLauncher local) throws Exception {
         var provisioned = System.getProperty("api2agent.studio.sandbox");
         var connections = StudioConnections.load(provisioned == null ? null : Path.of(provisioned));
-        open(connections, false, deployment);
+        open(connections, false, deployment, local);
     }
 
     public static void openDemo() throws Exception {
-        open(new StudioConnections(Set.of(), Set.of(), Map.of()), true, null);
+        open(new StudioConnections(Set.of(), Set.of(), Map.of()), true, null, null);
     }
 
     public static void verifyDemo() throws Exception {
@@ -47,11 +51,11 @@ public final class StudioServer implements AutoCloseable {
         }
     }
 
-    private static void open(StudioConnections connections, boolean demo, StudioDeployment deployment) throws Exception {
+    private static void open(StudioConnections connections, boolean demo, StudioDeployment deployment, StudioLocalLauncher local) throws Exception {
         if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
             throw new IllegalStateException("A local desktop browser is required to open Studio.");
         }
-        try (var studio = start(Integer.getInteger("api2agent.studio.port", 0), connections, demo, deployment)) {
+        try (var studio = start(Integer.getInteger("api2agent.studio.port", 0), connections, demo, deployment, local)) {
             Desktop.getDesktop().browse(studio.launchUri());
             studio.tomcat.getServer().await();
         }
@@ -70,6 +74,11 @@ public final class StudioServer implements AutoCloseable {
     }
 
     static StudioServer start(int port, StudioConnections connections, boolean demo, StudioDeployment deployment) throws Exception {
+        return start(port, connections, demo, deployment, null);
+    }
+
+    static StudioServer start(int port, StudioConnections connections, boolean demo, StudioDeployment deployment,
+                              StudioLocalLauncher local) throws Exception {
         if (port < 0 || port > 65_535) {
             throw new IllegalArgumentException("Invalid local Studio port.");
         }
@@ -86,7 +95,7 @@ public final class StudioServer implements AutoCloseable {
             tomcat.init();
             var origin = URI.create("http://127.0.0.1:" + connector.getLocalPort());
             var login = new StudioLogin(origin);
-            var endpoint = new StudioEndpoint(login.boundary(), login::consume, connections, demo, deployment);
+            var endpoint = new StudioEndpoint(login.boundary(), login::consume, connections, demo, deployment, local);
             var context = tomcat.addContext("", base.toString());
             var servlet = Tomcat.addServlet(context, "api2agentStudio", endpoint);
             servlet.setAsyncSupported(true);
