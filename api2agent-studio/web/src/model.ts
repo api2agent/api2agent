@@ -283,6 +283,13 @@ export function knownPeers(operation: Operation, serverUrl: string): string[] {
   return Object.hasOwn(peers, serverUrl) ? peers[serverUrl] : []
 }
 
+export function usesNoAuthentication(operation: Operation, selection: string): boolean {
+  const { alternatives, schemes } = operation.security
+  if (!alternatives.length) return !Object.keys(schemes).length
+  const selected = selection === '' ? undefined : alternatives[Number(selection)]
+  return selected !== undefined && !Object.keys(selected).length
+}
+
 export function sandboxPostCandidate(operation: Operation): boolean {
   return operation.method === 'POST' && operation.status !== 'UNSUPPORTED' && !!operation.sandboxPostDestinations?.length
 }

@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Method, TypedFields } from './controls'
-import { responseFields, reviewPayload, reviewable, sandboxPostAvailable, sandboxPostCandidate, sandboxPostPaths } from './model'
+import { responseFields, reviewPayload, reviewable, sandboxPostAvailable, sandboxPostCandidate, sandboxPostPaths, usesNoAuthentication } from './model'
 import type { Mode, Operation, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { StepFooter } from './wizard-fields'
@@ -23,11 +23,17 @@ export interface SecurityStepProps extends WizardFormProps {
 
 const perPage = 12
 
+function requiresNoAuthenticationConfirmation(operation: Operation, draft: ReviewDraft, mode: Mode): boolean {
+  return mode === 'LIVE' && reviewable(operation) && usesNoAuthentication(operation, draft.securityAlternative)
+}
+
 function validation(operation: Operation, draft: ReviewDraft | undefined, mode: Mode): string | undefined {
   if (!draft?.resourcePath.trim()) return `Choose the resource path for ${operation.operationId}.`
   if (responseFields(operation).length && !draft.outputPointers.trim()) return `Choose response fields for ${operation.operationId}.`
   if (mode === 'LIVE' && !draft.peers.trim()) return `Approve a destination for ${operation.operationId}.`
-  if (mode === 'LIVE' && !operation.security.alternatives.length && !draft.confirmedNoAuthentication) return `Confirm authentication for ${operation.operationId}.`
+  if (requiresNoAuthenticationConfirmation(operation, draft, mode) && !draft.confirmedNoAuthentication) {
+    return `Confirm that ${operation.operationId} needs no credentials.`
+  }
   try {
     reviewPayload(operation, draft)
     return undefined
@@ -127,7 +133,7 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
         <button type="button" className="button secondary" disabled={currentPage === pages - 1} onClick={() => setPage(currentPage + 1)}>Next page</button>
       </div>}
       {reviewed.length > 0 && <div className="security-review-list">{reviewed.map(operation => drafts[operation.operationId] &&
-        <OperationSettings key={operation.operationId} operation={operation} draft={drafts[operation.operationId]}
+        <OperationSettings key={operation.operationId} operation={operation} draft={drafts[operation.operationId]} mode={mode}
           change={update => changeReview(operation.operationId, update)} />)}</div>}
       {(hasReads || !hasSandboxPost && supported.length > 0) && <label className="check"><input type="checkbox" checked={safeReadConfirmed} disabled={!hasReads}
         onChange={event => setSafeReadConfirmed(event.target.checked)} />{hasSandboxPost ? 'I confirm the selected reads are safe to test' : 'Only reviewed read operations are allowed'}</label>}
@@ -140,7 +146,9 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
   </form>
 }
 
-function OperationSettings({ operation, draft, change }: { operation: Operation; draft: ReviewDraft; change: (update: Partial<ReviewDraft>) => void }) {
+function OperationSettings({ operation, draft, mode, change }: {
+  operation: Operation; draft: ReviewDraft; mode: Mode; change: (update: Partial<ReviewDraft>) => void
+}) {
   const path = useId()
   const post = sandboxPostCandidate(operation)
   const paths = post ? sandboxPostPaths(operation, draft.serverUrl) : []
@@ -155,6 +163,11 @@ function OperationSettings({ operation, draft, change }: { operation: Operation;
       </select> : <input id={path} value={draft.resourcePath} required readOnly={post}
         onChange={event => change({ resourcePath: event.target.value })} placeholder={operation.pathTemplate} spellCheck={false} />}
     </div>
+    {requiresNoAuthenticationConfirmation(operation, draft, mode) && <label className="check">
+      <input type="checkbox" checked={draft.confirmedNoAuthentication}
+        onChange={event => change({ confirmedNoAuthentication: event.target.checked })} />
+      This operation does not require credentials
+    </label>}
     {fixed.length > 0 && <details className="section-details" open={fixed.some(parameter => parameter.required)}>
       <summary>Fixed request inputs</summary><TypedFields parameters={fixed} values={draft.argumentProfile} fixed
         onChange={argumentProfile => change({ argumentProfile })} />

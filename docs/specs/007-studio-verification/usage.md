@@ -44,6 +44,8 @@ Provision the HTTPS destination and exact literal peers in a local operator-owne
 
 Use your sandbox URLs, reviewed peers and a client ID when the selected alternative uses OAuth client credentials. The optional `sources` list authorizes exact HTTPS document URLs separately from business and token routes. Source downloads accept JSON or YAML and require the configured TLS trust and numeric peers. Studio sends no source credentials and follows no redirects. The optional `credentials` list scopes a file or environment reference to an operation, scheme and destination. Files require approved roots. Enter temporary credentials through the masked controls in Connection. Studio requires explicit placement consent for API keys in queries or cookies. Temporary values expire with the session. Studio withholds projected responses that reflect protected credentials. Use non-sensitive resource and argument values in reviews intended for download.
 
+In Security, select **This operation does not require credentials** for each selected Live read that uses no upstream authentication. The operation already confirmed in Connection appears checked. Finish reviewing the selected reads to enable **Continue**.
+
 ```powershell
 java '-Dapi2agent.studio.sandbox=C:/path/to/studio-sandbox.json' -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
 ```

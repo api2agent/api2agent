@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { knownPeers, sandboxPostBearer, sandboxPostCandidate, sandboxPostPaths } from './model'
+import { knownPeers, sandboxPostBearer, sandboxPostCandidate, sandboxPostPaths, usesNoAuthentication } from './model'
 import type { Mode, Operation, ReviewDraft } from './model'
 import { StudioIcon } from './studio-icons'
 import { StepFooter } from './wizard-fields'
@@ -74,7 +74,7 @@ export function ConnectionStep({ operation, operations, selectOperation, draft, 
   const authorizable = (alternative: Record<string, string[]>, index: number) => post && operation
     ? sandboxPostBearer(operation, index) : Object.keys(alternative).every(name => usableScheme(schemes[name]))
   const validAlternative = !!selected && authorizable(selected, selectedIndex)
-  const noAuth = !post && (!alternatives.length ? !Object.keys(schemes).length : selectedNames.length === 0 && selected !== undefined)
+  const noAuth = !!operation && !!draft && !post && usesNoAuthentication(operation, draft.securityAlternative)
   const nonHeader = selectedNames.some(name => schemes[name]?.type === 'apiKey' && schemes[name]?.location !== 'header')
   const servers = (post ? operation?.sandboxPostDestinations : operation?.serverOptions) ?? []
   const destination = draft?.serverUrl.trim() ?? ''

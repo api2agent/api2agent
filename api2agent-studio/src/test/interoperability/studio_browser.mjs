@@ -208,6 +208,58 @@ try {
     await screen('02-live-oauth', 'Connect to your API', false)
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await page.getByRole('button', { name: 'Replace source' }).click()
+    await page.locator('input[type="file"]').setInputFiles({ name: 'public-reads.yaml', mimeType: 'application/yaml', buffer: Buffer.from(`
+openapi: 3.1.0
+info: {title: Public reads, version: '1'}
+servers: [{url: "${new URL(sandbox.source).origin}"}]
+paths:
+  /baseline:
+    get:
+      operationId: getBaseline
+      security: []
+      responses: {'204': {description: No content}}
+  /health:
+    get:
+      operationId: getHealth
+      responses: {'204': {description: No content}}
+  /status:
+    get:
+      operationId: getStatus
+      security: [{}]
+      responses: {'204': {description: No content}}
+`) })
+    page.once('dialog', dialog => dialog.accept())
+    await page.getByRole('button', { name: 'Import API', exact: true }).click()
+    const advance = page.getByRole('button', { name: 'Continue', exact: true })
+    await advance.click()
+    await page.getByRole('radio', { name: /Live/ }).check()
+    await page.getByRole('checkbox', { name: 'This API does not require credentials', exact: true }).check()
+    await page.getByRole('checkbox', { name: 'I approve this destination' }).check()
+    await advance.click()
+    await advance.click()
+    await page.getByRole('button', { name: 'Select read candidates' }).click()
+    await page.getByRole('region', { name: 'getBaseline', exact: true }).getByLabel('Approved resource path').fill('/baseline')
+    const confirmSafeReads = page.getByRole('checkbox', { name: /Only reviewed read/ })
+    await confirmSafeReads.check()
+    assert.match((await page.getByRole('status').allTextContents()).join(' '), /Confirm .*getHealth/)
+    assert.equal(await advance.isDisabled(), true)
+    const confirmationFor = operation => page.getByRole('region', { name: operation, exact: true })
+      .getByRole('checkbox', { name: 'This operation does not require credentials', exact: true })
+    assert.equal(await confirmationFor('getBaseline').count(), 1, 'Security should expose the operation-specific confirmation')
+    assert.equal(await confirmationFor('getBaseline').isChecked(), true)
+    for (const operation of ['getHealth', 'getStatus']) {
+      const confirmation = confirmationFor(operation)
+      assert.equal(await confirmation.isChecked(), false)
+      await confirmation.check()
+      await confirmSafeReads.check()
+      assert.equal(await advance.isDisabled(), operation === 'getHealth')
+    }
+    await screen('04-live-public-reads', 'Choose what to expose', false)
+    await advance.click()
+    await page.getByRole('heading', { name: 'Test your agent', exact: true }).waitFor()
+    await progress.getByRole('button', { name: 'Connection', exact: true }).click()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.getByRole('button', { name: 'Replace source' }).click()
     await page.locator('input[type="file"]').setInputFiles({ name: 'warehouse.yaml', mimeType: 'application/yaml', buffer: Buffer.from(`
 openapi: 3.1.0
 info: {title: Warehouse, version: '3'}
