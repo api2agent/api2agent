@@ -3,8 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { downloadConfiguration, downloadDeployment, StudioError, studioRequest, takeBootstrap } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
-import { fieldKey, knownPeers, newDraft, parameterSchema, responseFields, reviewPayload, reviewable, sampleInput } from './model'
-import type { Arguments, Discovery, Mode, Operation, ReportEntry, ReviewDraft, StudioState } from './model'
+import { fieldKey, knownPeers, newDraft, parameterSchema, responseFields, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
+  sandboxPostCandidate, sandboxPostExportReason, sandboxPostPaths } from './model'
+import type { Discovery, Mode, Operation, ReportEntry, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { Verification } from './verification'
 import { AgentStep, ConnectionStep, ImportStep, SecurityStep } from './wizard-forms'
@@ -113,10 +114,12 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   const [furthest, setFurthest] = useState(Object.keys(state.reviews).length ? 4 : 0)
   const [drafts, setDrafts] = useState<Record<string, ReviewDraft>>({})
   const [selected, setSelected] = useState(Object.keys(state.reviews))
-  const [safeReadConfirmed, setSafeReadConfirmed] = useState(!!selected.length)
+  const [safeReadConfirmed, setSafeReadConfirmed] = useState(() => state.operations.some(
+    item => reviewable(item) && Object.hasOwn(state.reviews, item.operationId)))
   const [excluded, setExcluded] = useState(!!selected.length)
   const [agent, setAgent] = useState<AgentSettings>(() => agentSettings(state))
   const [connection, setConnection] = useState<ConnectionSettings>(() => connectionSettings(state))
+  const [connectionOperationId, setConnectionOperationId] = useState('')
   const [access, setAccess] = useState(initialAccess)
   const [testOperation, setTestOperation] = useState('')
   const [inspection, setInspection] = useState(false)
@@ -126,9 +129,14 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   const focus = useRef(false)
   const pendingInvalidations = useRef(new Set<string | undefined>())
   const invalidation = useRef<Promise<void> | undefined>(undefined)
-  const connectionOperation = state.operations.find(operation => state.demo && operation.operationId === 'getProduct')
+  const connectionOperations = state.operations.filter(operation => reviewable(operation) || !state.demo && sandboxPostCandidate(operation))
+  const connectionOperation = connectionOperations.find(operation => operation.operationId === connectionOperationId)
+    ?? state.operations.find(operation => state.demo && operation.operationId === 'getProduct')
+    ?? connectionOperations.find(operation => state.reviews[operation.operationId]?.sandboxPost)
     ?? state.operations.find(operation => reviewable(operation) && (!!state.wizard?.serverUrl && operation.serverOptions.includes(state.wizard.serverUrl)))
-    ?? state.operations.find(reviewable)
+    ?? connectionOperations[0]
+  const reviewCandidates = state.operations.filter(item => reviewable(item) || sandboxPostAvailable(item, state.wizard, state.demo))
+  const selectedCandidates = selected.filter(id => reviewCandidates.some(item => item.operationId === id))
   const approved = state.operations.filter(item => Object.hasOwn(state.reviews, item.operationId))
   const operation = approved.find(item => item.operationId === testOperation)
     ?? approved.find(item => state.demo && item.operationId === 'getProduct')
@@ -148,13 +156,23 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     }
   }, [error])
 
-  function post<T>(path: string, body: unknown) {
-    return studioRequest<T>(path, { method: 'POST', csrf: state.csrf, body })
+  function post<T>(path: string, body: unknown, connectionFailure?: string) {
+    return studioRequest<T>(path, { method: 'POST', csrf: state.csrf, body, connectionFailure })
   }
 
-  function draftFor(item: Operation): ReviewDraft {
+  function draftFor(item: Operation, reviewing = false): ReviewDraft {
     const review = state.reviews[item.operationId]
     const value = drafts[item.operationId] ?? newDraft(item, state.demo, review)
+    if (sandboxPostCandidate(item)) {
+      const currentDestination = state.wizard?.serverUrl ?? ''
+      const serverUrl = reviewing ? currentDestination
+        : value.serverUrl || (item.sandboxPostDestinations?.includes(currentDestination) ? currentDestination : '')
+      const paths = sandboxPostPaths(item, serverUrl)
+      const fits = value.serverUrl === serverUrl && paths.includes(value.resourcePath)
+      return { ...value, serverUrl, peers: knownPeers(item, serverUrl).join('\n'), protocols: agent.protocols,
+        resourcePath: fits ? value.resourcePath : paths[0] ?? '',
+        sandboxPost: fits && value.sandboxPost, liveAllowed: connection.mode === 'LIVE' }
+    }
     if (connection.mode === 'LIVE') {
       const serverUrl = value.serverUrl || state.wizard?.serverUrl || ''
       return { ...value, serverUrl, peers: knownPeers(item, serverUrl).join('\n'), liveAllowed: true, protocols: agent.protocols }
@@ -221,6 +239,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     setExcluded(false)
     setAgent(agentSettings(next))
     setConnection(connectionSettings(next))
+    setConnectionOperationId('')
     setAccess(initialAccess)
     setConnectionStatus(undefined)
     setFurthest(0)
@@ -232,9 +251,26 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   }
 
   function changeDraft(item: Operation, update: Partial<ReviewDraft>) {
-    setDrafts(previous => ({ ...previous, [item.operationId]: { ...draftFor(item), ...update } }))
-    if (stage === 3) setSafeReadConfirmed(false)
+    const draft = draftFor(item, stage === 3)
+    const resetPost = sandboxPostCandidate(item) && ['serverUrl', 'securityAlternative', 'resourcePath', 'argumentProfile', 'liveAllowed']
+      .some(field => Object.hasOwn(update, field))
+    setDrafts(previous => ({ ...previous, [item.operationId]: { ...draft, ...update, ...(resetPost ? { sandboxPost: false } : {}) } }))
+    if (stage === 3 && reviewable(item)) setSafeReadConfirmed(false)
     changed()
+  }
+
+  function selectConnectionOperation(id: string) {
+    const item = connectionOperations.find(candidate => candidate.operationId === id)
+    if (!item) return
+    const destination = connectionDraft?.serverUrl ?? ''
+    const compatible = sandboxPostCandidate(item) ? item.sandboxPostDestinations?.includes(destination)
+      : item.serverOptions.length === 0 || item.serverOptions.includes(destination)
+    const next = draftFor(item)
+    const serverUrl = compatible ? destination : next.serverUrl
+    if (next.serverUrl !== serverUrl) changeDraft(item, { serverUrl, resourcePath: '' })
+    if (destination !== serverUrl) setConnection(value => ({ ...value, destinationConfirmed: false, productionConfirmed: false }))
+    setConnectionOperationId(id)
+    setConnectionStatus(undefined)
   }
 
   function saveConnection(next: number) {
@@ -259,6 +295,10 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   async function saveCredential(item: Operation, scheme: string, credential: Credential) {
     const settings = draftFor(item)
     const next = await run(async () => {
+      if (sandboxPostCandidate(item)) {
+        await flushInvalidations()
+        setState(await post<StudioState>('/wizard', { ...connection, serverUrl: settings.serverUrl.trim() }))
+      }
       await post('/secret', { operation: item.operationId, scheme, ...credential, serverUrl: settings.serverUrl.trim(),
         securityAlternative: settings.securityAlternative === '' ? undefined : Number(settings.securityAlternative) })
       return studioRequest<StudioState>('/state')
@@ -269,22 +309,24 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   function approve() {
     void run(async () => {
       await flushInvalidations()
-      const operations = state.operations.filter(item => selected.includes(item.operationId)).map(item => ({
-        ...reviewPayload(item, draftFor(item)), excludedUnsupported: excluded,
+      const selectedOperations = reviewCandidates.filter(item => selectedCandidates.includes(item.operationId))
+      const operations = selectedOperations.map(item => ({
+        ...reviewPayload(item, draftFor(item, true)), excludedUnsupported: excluded,
       }))
-      return post<StudioState>('/reviews', { operations, confirmedRead: safeReadConfirmed })
+      return post<StudioState>('/reviews', { operations, confirmedRead: safeReadConfirmed && selectedOperations.some(reviewable) })
     }, value => { setState(value); setTestOperation(''); advance(4) })
   }
 
   const report = state.report.filter(item => item.mode === 'LIVE' && item.status === 'PASSED')
   const livePassed = approved.some(item => state.reviews[item.operationId].protocols.every(protocol =>
     report.some(result => result.operation === item.operationId && result.protocol === protocol)))
-  const exportReason = !state.deploymentEnabled ? 'Open Studio from the CLI to export a deployment.'
+  const sandboxExportReason = sandboxPostExportReason(state.reviews)
+  const exportReason = sandboxExportReason ?? (!state.deploymentEnabled ? 'Open Studio from the CLI to export a deployment.'
     : !livePassed ? 'Pass a Live test before exporting.'
     : access.kind !== 'protected' || ![access.publicOrigin, access.issuer, access.publicKeyPem, access.runtimeImage, access.subjects, access.serviceIdentity].every(value => value.trim())
       ? 'Complete Protected service in Security.'
       : approved.some(item => state.reviews[item.operationId].credentials.some(scheme => !access.credentialRefs[`${item.operationId}:${scheme}`]?.startsWith('file:')))
-        ? 'Add a mounted file reference for each credential.' : ''
+        ? 'Add a mounted file reference for each credential.' : '')
   const inspect = (mode: Mode) => run(async () => {
     await flushInvalidations()
     return post<Discovery>('/inspect', { operation: operation?.operationId, mode })
@@ -295,15 +337,17 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   }) }
   const check = operation && <Verification key={`${operation.operationId}:${connection.mode}`} state={state} operation={operation}
     review={state.reviews[operation.operationId]} busy={busy} mode={connection.mode} agentName={agent.name} selectOperation={setTestOperation}
-    inspect={inspect} verify={(protocol, mode, confirmedLive, args: Arguments) => run(async () => {
+    inspect={inspect} verify={request => run(async () => {
       await flushInvalidations()
-      const result = await post<ReportEntry>('/verify', { operation: operation.operationId, protocol, mode, confirmedLive, arguments: args })
-      setState(await studioRequest<StudioState>('/state'))
+      const connectionFailure = request.confirmedPost
+        ? 'Studio lost the connection. Check the sandbox for the outcome before sending another POST.' : undefined
+      const result = await post<ReportEntry>('/verify', request, connectionFailure)
+      setState(await studioRequest<StudioState>('/state', { connectionFailure }))
       return result
     })} previous={() => navigate(3)} openStudio={inspection ? undefined : () => setInspection(true)}
     download={exportPackage} exportReady={!exportReason} exportReason={exportReason}
     invalidateEvidence={clearPreviousTest => changed(operation.operationId, clearPreviousTest)}
-    downloadReview={state.demo ? undefined : () => { void run(() => studioRequest('/configuration'), downloadConfiguration) }} />
+    downloadReview={state.demo || sandboxExportReason ? undefined : () => { void run(() => studioRequest('/configuration'), downloadConfiguration) }} />
 
   if (inspection && operation) return <main className="workspace workspace-inspection" id="main-content">
     <ErrorNotice message={error} /><StudioInspection state={state} operation={operation} agentName={agent.name} busy={busy}
@@ -327,17 +371,20 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
         importFile={file => { void run(async () => post<StudioState>('/import', { filename: file.name, source: await file.text() }), replace) }}
         importUrl={url => { void run(() => post<StudioState>('/import', { url }), replace) }} />}
       {stage === 1 && <ConnectionStep operation={connectionOperation} draft={connectionDraft} busy={busy}
+        operations={connectionOperations} selectOperation={selectConnectionOperation}
+        mockAvailable={state.operations.some(reviewable)}
         connection={connection} changeConnection={update => { setConnection(value => ({ ...value, ...update })); changed() }}
         change={update => { if (connectionOperation) changeDraft(connectionOperation, update) }}
         checkConnection={checkConnection} connectionStatus={connectionStatus} liveAvailable={!state.demo}
-        credentialStates={connectionOperation ? state.credentialStatus?.[connectionOperation.operationId] : undefined}
+        credentialStates={connectionOperation && (!sandboxPostCandidate(connectionOperation) || state.wizard?.serverUrl === connectionDraft?.serverUrl)
+          ? state.credentialStatus?.[connectionOperation.operationId] : undefined}
         saveCredential={connectionOperation ? (scheme, value) => saveCredential(connectionOperation, scheme, value) : undefined}
         next={() => saveConnection(2)} previous={() => navigate(0)} />}
       {stage === 2 && <AgentStep agent={agent} busy={busy} changeAgent={update => { setAgent(value => ({ ...value, ...update })); changed() }}
         next={() => { void run(async () => { await flushInvalidations(); return post<StudioState>('/wizard', { agentName: agent.name.trim(), protocols: agent.protocols }) }, value => {
           setState(value); advance(3)
         }) }} previous={() => navigate(1)} />}
-      {stage === 3 && <SecurityStep state={state} selected={selected} drafts={Object.fromEntries(state.operations.filter(reviewable).map(item => [item.operationId, draftFor(item)]))}
+      {stage === 3 && <SecurityStep state={state} selected={selectedCandidates} drafts={Object.fromEntries(reviewCandidates.map(item => [item.operationId, draftFor(item, true)]))}
         select={value => { setSelected(value); changed() }} changeReview={(id, update) => {
           const item = state.operations.find(candidate => candidate.operationId === id)
           if (item) changeDraft(item, update)

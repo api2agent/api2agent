@@ -1,9 +1,9 @@
-import { useId, useState } from 'react'
-import { ErrorNotice, Mapping, Method, TypedFields } from './controls'
-import { buildArguments, pathArguments } from './model'
+import { useId, useRef, useState } from 'react'
+import { ErrorNotice, JsonBlock, Mapping, Method, TypedFields } from './controls'
+import { buildArguments, pathArguments, sandboxBodyLimit, sandboxPostAvailable, sandboxPostExportReason, verificationPayload, verificationProtocols } from './model'
 import { ProtocolContracts, OutcomeLabel, ResultDetails, VerificationReport, resultGuidance } from './result-details'
 import { StudioIcon } from './studio-icons'
-import type { Arguments, Discovery, FieldValues, Mode, Operation, Protocol, ReportEntry, Review, StudioState } from './model'
+import type { Discovery, FieldValues, Mode, Operation, Protocol, ReportEntry, Review, StudioState, VerificationInput } from './model'
 
 export interface VerificationProps {
   state: StudioState
@@ -14,7 +14,7 @@ export interface VerificationProps {
   agentName: string
   selectOperation: (id: string) => void
   inspect: (mode: Mode) => Promise<Discovery | undefined>
-  verify: (protocol: Protocol, mode: Mode, confirmedLive: boolean, args: Arguments) => Promise<ReportEntry | undefined>
+  verify: (request: VerificationInput) => Promise<ReportEntry | undefined>
   previous: () => void
   openStudio?: () => void
   download: () => void
@@ -28,73 +28,103 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
   openStudio, download, downloadReview, exportReady, exportReason, invalidateEvidence }: VerificationProps) {
   const opId = useId()
   const protocolId = useId()
+  const bodyId = useId()
   const initial = review.protocols
-  const [protocol, setProtocol] = useState<Protocol | 'BOTH'>(initial.length === 2 ? 'BOTH' : initial[0])
+  const post = operation.method === 'POST'
+  const [protocol, setProtocol] = useState<Protocol | 'BOTH'>(!post && initial.length === 2 ? 'BOTH' : initial[0])
   const [values, setValues] = useState<FieldValues>(() => pathArguments(operation, review.serverUrl, review.resourcePath))
+  const [body, setBody] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [localError, setLocalError] = useState('')
   const [working, setWorking] = useState(false)
+  const running = useRef(false)
   const [discovery, setDiscovery] = useState<Discovery>()
-  const chosen = protocol === 'BOTH' ? initial : [protocol]
+  const chosen = verificationProtocols(initial, protocol, post)
   const entries = chosen.map(value => state.report.find(entry => entry.operation === operation.operationId && entry.mode === mode && entry.protocol === value))
-  const complete = entries.every(entry => entry?.status === 'PASSED')
+  const complete = entries.length > 0 && entries.every(entry => entry?.status === 'PASSED')
   const failed = entries.some(entry => entry?.status === 'FAILED')
   const reviewedOperations = state.operations.filter(item => Object.hasOwn(state.reviews, item.operationId))
   const missing = mode === 'LIVE' && review.credentials.some(scheme => !state.credentialStatus?.[operation.operationId]?.[scheme])
-  const reason = missing ? 'Configure this operation’s credentials in Connection.'
-    : mode === 'LIVE' && !confirmed ? 'Confirm the Live request.' : ''
+  const postExportBlocked = !!sandboxPostExportReason(state.reviews)
+  const reason = post && (!review.sandboxPost || mode !== 'LIVE' || !sandboxPostAvailable(operation, state.wizard, state.demo))
+    ? 'Approve this sandbox POST in Security before running it.'
+    : missing ? 'Configure this operation’s credentials in Connection.'
+      : !chosen.length ? 'Choose a protocol.'
+        : mode === 'LIVE' && !confirmed ? post ? 'Confirm this single sandbox POST.' : 'Confirm the Live request.' : ''
 
   async function runTest() {
-    if (working || busy || reason) return
+    if (running.current || busy || reason) return
     setLocalError('')
-    let args: Arguments
+    if (post) setConfirmed(false)
+    let requests: VerificationInput[]
     try {
-      args = buildArguments(operation, values, review.argumentProfile)
+      const args = buildArguments(operation, values, review.argumentProfile)
+      const confirmationId = post ? crypto.randomUUID() : undefined
+      requests = chosen.map(selected => verificationPayload(operation, selected, mode, confirmed, args, confirmationId, body))
     } catch (error) {
       setLocalError((error as Error).message)
       return
     }
+    running.current = true
     setWorking(true)
     invalidateEvidence(true)
     try {
-      const contracts = await inspect(mode)
-      if (!contracts) return
-      setDiscovery(contracts)
-      for (const selected of chosen) {
-        if (!await verify(selected, mode, confirmed, args)) return
+      if (!post) {
+        const contracts = await inspect(mode)
+        if (!contracts) return
+        setDiscovery(contracts)
+      }
+      for (const request of requests) {
+        if (!await verify(request)) return
       }
     } finally {
       setConfirmed(false)
       setWorking(false)
+      running.current = false
     }
   }
 
   return <div className="verification">
     <div className="test-agent"><span className="source-symbol"><StudioIcon name="activity" /></span><div>
-      <strong>{agentName}</strong><small>{initial.join(' + ')} · {reviewedOperations.length} approved {reviewedOperations.length === 1 ? 'read' : 'reads'}</small>
+      <strong>{agentName}</strong><small>{initial.join(' + ')} · {reviewedOperations.length} approved {reviewedOperations.length === 1 ? 'operation' : 'operations'}</small>
     </div></div>
     <form className="wizard-form test-form" onSubmit={event => { event.preventDefault(); void runTest() }}>
       <fieldset className="plain-fieldset wizard-fields" disabled={working || busy}>
         <div className="test-selectors">
           <div className="field"><label htmlFor={opId}>Operation</label><select id={opId} value={operation.operationId}
             onChange={event => selectOperation(event.target.value)}>{reviewedOperations.map(item => <option key={item.operationId} value={item.operationId}>
-              {item.method} {item.pathTemplate}</option>)}</select></div>
+              {state.reviews[item.operationId].sandboxPost ? 'Sandbox POST' : item.method} {item.pathTemplate}</option>)}</select></div>
           <div className="field"><label htmlFor={protocolId}>Protocol</label><select id={protocolId} value={protocol}
-            onChange={event => setProtocol(event.target.value as typeof protocol)}>
-            {initial.length === 2 && <option value="BOTH">Both</option>}{initial.map(item => <option key={item}>{item}</option>)}
+            onChange={event => { setProtocol(event.target.value as typeof protocol); if (post) setConfirmed(false) }}>
+            {!post && initial.length === 2 && <option value="BOTH">Both</option>}{initial.map(item => <option key={item}>{item}</option>)}
           </select></div>
         </div>
-        {operation.parameters.some(parameter => parameter.location === 'path') && <TypedFields
+        {!post && operation.parameters.some(parameter => parameter.location === 'path') && <TypedFields
           parameters={operation.parameters.filter(parameter => parameter.location === 'path')} values={values}
           onChange={next => { setValues(next); setConfirmed(false); invalidateEvidence() }} />}
         {mode === 'MOCK' && operation.parameters.some(parameter => parameter.location === 'path') && <small className="muted">Sample values are synthetic.</small>}
+        {post && operation.requestBody && <div className="field">
+          <label htmlFor={bodyId}>JSON request body {operation.requestBody.required ? '(required)' : '(optional)'}</label>
+          <textarea id={bodyId} rows={5} maxLength={sandboxBodyLimit} value={body} autoComplete="off" spellCheck={false}
+            aria-describedby={`${bodyId}-hint`} onChange={event => {
+              setBody(event.target.value); setConfirmed(false); setLocalError(''); invalidateEvidence()
+            }} />
+          <small id={`${bodyId}-hint`}>{operation.requestBody.required ? 'Enter a JSON value.'
+            : 'Leave blank to omit the body. Enter null to send JSON null.'} The JSON request body must fit within 64 KiB.</small>
+        </div>}
         <details className="section-details"><summary>Request details</summary>
           <div className="endpoint"><Method method={operation.method} /><code>{review.resourcePath}</code></div>
           <Mapping operation={operation} />
+          {post && operation.requestBody && <details className="section-details"><summary>Request body schema</summary>
+            <JsonBlock value={JSON.parse(operation.requestBody.schema.json)} />
+          </details>}
           {discovery && <ProtocolContracts discovery={discovery} />}
         </details>
         {mode === 'LIVE' && <label className="check notice notice-warning"><input type="checkbox" checked={confirmed}
-          onChange={event => setConfirmed(event.target.checked)} />Run {operation.method} {review.resourcePath} on {new URL(review.serverUrl).host}</label>}
+          onChange={event => setConfirmed(event.target.checked)} />
+          {post ? <span>Send one {protocol} POST to <code>{review.resourcePath}</code> on {new URL(review.serverUrl).host}. This can change sandbox data.</span>
+            : <>Run {operation.method} {review.resourcePath} on {new URL(review.serverUrl).host}</>}
+        </label>}
         <ErrorNotice message={localError} />
       </fieldset>
       <div className="wizard-footer">
@@ -103,6 +133,7 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
           <button className="button primary" disabled={working || busy || !!reason}><StudioIcon name="play" />{working ? 'Running…' : 'Run test'}</button></div>
       </div>
     </form>
+    {postExportBlocked && !complete && <p className="muted">{exportReason}</p>}
     {(complete || failed || entries.some(entry => entry && entry.status !== 'UNTESTED')) && <section className="test-results" aria-labelledby="result-title">
       <h2 id="result-title" role="status">{complete ? 'Test passed' : failed ? 'Test failed' : 'Test results'}</h2>
       <ul className="test-outcomes">{entries.map((entry, index) => <li className="test-outcome" key={chosen[index]}>

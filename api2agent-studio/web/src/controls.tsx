@@ -32,7 +32,10 @@ export function Mapping({ operation }: { operation: Operation }) {
           <td>{parameter.required ? 'Required' : 'Optional'}</td>
         </tr>)}</tbody>
       </table>
-    </div> : <p className="muted">This operation accepts no request arguments.</p>}
+    </div> : !operation.requestBody && <p className="muted">This operation accepts no request arguments.</p>}
+    {operation.requestBody && <div className="response-codes">
+      <span>{operation.requestBody.required ? 'Required request body' : 'Optional request body'}</span><code>{operation.requestBody.mediaType}</code>
+    </div>}
     {operation.responses.length > 0 && <div className="response-codes">
       <span>Declared responses</span>
       {operation.responses.map(response => <code key={response.status} title={response.description}>{response.status}{response.mediaType ? ` ${response.mediaType}` : ''}</code>)}
