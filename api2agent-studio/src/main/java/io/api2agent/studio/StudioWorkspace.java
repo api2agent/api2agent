@@ -69,6 +69,8 @@ final class StudioWorkspace implements AutoCloseable {
     private boolean demo;
     private boolean wizardActive;
     private ObjectNode wizard = initialWizard("");
+    private StudioLocalAgent localAgent;
+    private ObjectNode localAddresses;
 
     StudioWorkspace(StudioConnections connections) {
         this.connections = connections;
@@ -77,6 +79,7 @@ final class StudioWorkspace implements AutoCloseable {
     ObjectNode state(String csrf) {
         var state = JSON.createObjectNode().put("demo", demo).put("csrf", csrf);
         state.set("wizard", wizard.deepCopy());
+        if (localAddresses != null) state.set("localAgent", localAddresses);
         var approvedSources = state.putArray("approvedSources");
         connections.sources().stream().map(route -> route.address().toASCIIString()).sorted().forEach(approvedSources::add);
         if (source != null) {
@@ -260,6 +263,7 @@ final class StudioWorkspace implements AutoCloseable {
         }
         next.set("protocols", JSON.valueToTree(enabled));
         if (!next.equals(wizard)) {
+            stopLocal();
             boolean connectionChanged = !next.path("mode").equals(wizard.path("mode")) || !next.path("serverUrl").equals(wizard.path("serverUrl"));
             if (connectionChanged) {
                 var activeDestination = destination.asText("");
@@ -353,6 +357,7 @@ final class StudioWorkspace implements AutoCloseable {
         if (!preview(report, name, replacement).discoverable(StudioProtocolRuntime.CALLER, name)) {
             throw new IllegalArgumentException("The reviewed resource is incompatible with the operation mapping.");
         }
+        stopLocal();
         reviews.put(name, replacement);
         artifact = report;
         reports.clear();
@@ -581,6 +586,53 @@ final class StudioWorkspace implements AutoCloseable {
                 }));
     }
 
+    boolean canStartLocal() {
+        return !demo && wizardActive && "LIVE".equals(verificationMode()) && !reviews.isEmpty()
+                && reviews.values().stream().allMatch(item -> !item.sandboxPost() && item.references().isEmpty()
+                        && flag(item.settings(), "confirmedNoAuthentication"));
+    }
+
+    void startLocal(StudioLocalLauncher launcher) throws Exception {
+        if (!canStartLocal()) throw new IllegalArgumentException("Review anonymous Live reads first.");
+        if (localAgent != null) return;
+        var started = launcher.start(configuration());
+        try {
+            localAddresses = started.addresses();
+            localAgent = started;
+        } catch (IOException failure) {
+            started.close();
+            throw failure;
+        }
+    }
+
+    ObjectNode localConnection(Duration remaining) throws IOException {
+        if (localAgent == null) throw new IllegalArgumentException("Start the local agent first.");
+        return localAgent.connection(remaining);
+    }
+
+    ObjectNode callLocal(ObjectNode input) {
+        fields(input, "operation", "protocol", "arguments", "confirmedLive");
+        var name = text(input, "operation");
+        var protocol = text(input, "protocol");
+        if (localAgent == null || !flag(input, "confirmedLive") || !approved(name).protocols().contains(protocol)) {
+            throw new IllegalArgumentException("Start the local agent and confirm the reviewed Live call.");
+        }
+        return localAgent.verify(protocol, name, object(input, "arguments"));
+    }
+
+    void stopLocal() {
+        var running = localAgent;
+        localAgent = null;
+        localAddresses = null;
+        if (running != null) {
+            try {
+                running.close();
+            } catch (IOException failure) {
+                System.getLogger(StudioWorkspace.class.getName()).log(System.Logger.Level.WARNING, "Unable to close the local agent.");
+            }
+        }
+    }
+
     ObjectNode configuration() throws Exception {
         if (hasSandboxPost()) {
             throw new IllegalArgumentException("Remove sandbox POST operations before exporting a deployment review.");
@@ -633,6 +685,9 @@ final class StudioWorkspace implements AutoCloseable {
         var mode = text(request, "mode");
         if (!MODES.contains(mode) || selected.sandboxPost() && !"LIVE".equals(mode)) {
             throw new IllegalArgumentException("Select a verification mode.");
+        }
+        if (localAgent != null && "LIVE".equals(mode)) {
+            return localAgent.inspect(operation);
         }
         try (var runtime = new StudioProtocolRuntime(preview(artifact, operation, selected),
                 Set.copyOf(selected.protocols()), selected.sandboxPost())) {
@@ -874,6 +929,7 @@ final class StudioWorkspace implements AutoCloseable {
 
     @Override
     public void close() {
+        stopLocal();
         secrets.close();
         demo = false;
         source = null;

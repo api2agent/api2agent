@@ -26,7 +26,7 @@ final class PackageJson {
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .build();
-    private static final int MAX_DOCUMENT = 2 * 1024 * 1024;
+    static final int MAX_DOCUMENT = 2 * 1024 * 1024;
     private static final Pattern DIGEST = Pattern.compile("[a-f0-9]{64}");
     private static final Pattern IMAGE = Pattern.compile("[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?/[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[a-zA-Z0-9][a-zA-Z0-9._-]{0,127})?@sha256:[a-f0-9]{64}");
 

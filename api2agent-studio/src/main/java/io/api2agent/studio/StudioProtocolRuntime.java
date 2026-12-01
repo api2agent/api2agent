@@ -52,10 +52,7 @@ import org.apache.catalina.startup.Tomcat;
 
 final class StudioProtocolRuntime implements AutoCloseable {
     static final String CALLER = "studio-reader";
-    private static final URI CANONICAL_ORIGIN = URI.create("https://studio-verification.example");
-    private static final URI ISSUER = CANONICAL_ORIGIN.resolve("/issuer");
-    private static final URI MCP_RESOURCE = CANONICAL_ORIGIN.resolve(McpEndpoint.PATH);
-    private static final URI A2A_RESOURCE = CANONICAL_ORIGIN.resolve(A2aEndpoint.PATH);
+    private static final URI VERIFICATION_ORIGIN = URI.create("https://studio-verification.example");
     private static final String MCP_VERSION = "2025-11-25";
     private static final String A2A_VERSION = "1.0";
     private static final String JSON_MEDIA = "application/json";
@@ -83,6 +80,11 @@ final class StudioProtocolRuntime implements AutoCloseable {
     private final Path directory;
     private final Tomcat tomcat = new Tomcat();
     private final URI loopback;
+    private final URI origin;
+    private final URI issuer;
+    private final URI mcpResource;
+    private final URI a2aResource;
+    private final String certificate;
     private final HttpClient client;
 
     StudioProtocolRuntime(RestExecutor executor, Set<String> protocols) throws IOException {
@@ -90,6 +92,10 @@ final class StudioProtocolRuntime implements AutoCloseable {
     }
 
     StudioProtocolRuntime(RestExecutor executor, Set<String> protocols, boolean sandboxPost) throws IOException {
+        this(executor, protocols, sandboxPost, false);
+    }
+
+    StudioProtocolRuntime(RestExecutor executor, Set<String> protocols, boolean sandboxPost, boolean localHttps) throws IOException {
         this.protocols = protocols.stream().map(StudioProtocolRuntime::protocolName).collect(Collectors.toUnmodifiableSet());
         extension = sandboxPost ? A2aEndpoint.STUDIO_POST_EXTENSION : A2aEndpoint.EXTENSION;
         if (this.protocols.isEmpty() || !Set.of("mcp", "a2a").containsAll(this.protocols)) {
@@ -104,6 +110,14 @@ final class StudioProtocolRuntime implements AutoCloseable {
             connector.setProperty("address", "127.0.0.1");
             connector.setProperty("connectionTimeout", Long.toString(EXCHANGE_TIMEOUT.toMillis()));
             connector.setProperty("maxThreads", "12");
+            connector.setProperty("maxConnections", "32");
+            certificate = localHttps ? LocalTls.configure(directory, connector) : null;
+            tomcat.init();
+            loopback = URI.create((localHttps ? "https" : "http") + "://127.0.0.1:" + connector.getLocalPort());
+            origin = localHttps ? loopback : VERIFICATION_ORIGIN;
+            issuer = origin.resolve("/issuer");
+            mcpResource = origin.resolve(McpEndpoint.PATH);
+            a2aResource = origin.resolve(A2aEndpoint.PATH);
             var context = tomcat.addContext("", directory.toString());
             context.setThreadBindingListener(new ThreadBindingListener() {
                 @Override
@@ -115,14 +129,14 @@ final class StudioProtocolRuntime implements AutoCloseable {
                 public void unbind() {}
             });
             if (this.protocols.contains("mcp")) {
-                var mcp = new McpEndpoint(new McpEndpoint.Configuration(MCP_RESOURCE, ISSUER, Set.of(), Set.of(),
-                        Map.of(), REQUEST_BYTES, 4, CONNECT_TIMEOUT), invocation(MCP_RESOURCE, executor));
+                var mcp = new McpEndpoint(new McpEndpoint.Configuration(mcpResource, issuer, Set.of(), Set.of(),
+                        Map.of(), REQUEST_BYTES, 4, CONNECT_TIMEOUT), invocation(mcpResource, executor));
                 context.addServletContainerInitializer((classes, container) -> mcp.registration().onStartup(container), Set.of());
             }
             if (this.protocols.contains("a2a")) {
-                var configuration = new A2aEndpoint.Configuration(A2A_RESOURCE, ISSUER, Set.of(),
+                var configuration = new A2aEndpoint.Configuration(a2aResource, issuer, Set.of(),
                         Map.of(), REQUEST_BYTES, 4, CONNECT_TIMEOUT);
-                var secured = invocation(A2A_RESOURCE, executor);
+                var secured = invocation(a2aResource, executor);
                 var a2a = sandboxPost ? A2aEndpoint.forStudioPost(configuration, secured) : new A2aEndpoint(configuration, secured);
                 context.addServletContainerInitializer((classes, container) -> a2a.registration().onStartup(container), Set.of());
             }
@@ -130,10 +144,11 @@ final class StudioProtocolRuntime implements AutoCloseable {
             if (!context.getState().isAvailable() || connector.getLocalPort() < 1) {
                 throw new IOException("Verification listener unavailable.");
             }
-            loopback = URI.create("http://127.0.0.1:" + connector.getLocalPort());
-            client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+            var builder = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
                     .proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER)
-                    .connectTimeout(CONNECT_TIMEOUT).build();
+                    .connectTimeout(CONNECT_TIMEOUT);
+            if (localHttps) builder.sslContext(LocalTls.trust(certificate));
+            client = builder.build();
         } catch (Exception failure) {
             stopListener();
             throw new IOException("Unable to start the protocol verification listener.");
@@ -251,7 +266,7 @@ final class StudioProtocolRuntime implements AutoCloseable {
 
     private HttpRequest.Builder mcpRequest(boolean negotiated) throws IOException {
         var request = request(McpEndpoint.PATH).header("Accept", JSON_MEDIA + ", text/event-stream")
-                .header("Authorization", bearer(MCP_RESOURCE));
+                .header("Authorization", bearer(mcpResource));
         return negotiated ? request.header("MCP-Protocol-Version", MCP_VERSION) : request;
     }
 
@@ -260,16 +275,8 @@ final class StudioProtocolRuntime implements AutoCloseable {
             return failed("INVALID_ARGUMENTS", null, null);
         }
         agentCard();
-        var message = Message.newBuilder().setMessageId(UUID.randomUUID().toString()).setRole(Role.ROLE_USER)
-                .addExtensions(extension).addParts(Part.newBuilder().setMediaType(JSON_MEDIA));
-        var typed = SendMessageRequest.newBuilder().setMessage(message)
-                .setConfiguration(SendMessageConfiguration.newBuilder().addAcceptedOutputModes(JSON_MEDIA));
-        var params = JSON.readTree(A2A_WIRE.print(typed));
-        var data = arguments.deepCopy().put("operation", operation);
-        ((ObjectNode) params.at("/message/parts/0")).set("data", data);
         String id = UUID.randomUUID().toString();
-        var request = JSON.createObjectNode().put("jsonrpc", "2.0").put("id", id).put("method", "SendMessage");
-        request.set("params", params);
+        var request = a2aInvocation(id, operation, arguments, extension);
         sentInvocation = request.deepCopy();
         ((ObjectNode) sentInvocation.at("/params/message/parts/0/data")).retain("operation");
         var reply = rpc(post(a2aRequest(A2aEndpoint.PATH), JSON.writeValueAsBytes(request)), id);
@@ -295,6 +302,18 @@ final class StudioProtocolRuntime implements AutoCloseable {
         return passed(reply.status(), value);
     }
 
+    static ObjectNode a2aInvocation(String id, String operation, ObjectNode arguments, String extension) throws IOException {
+        var message = Message.newBuilder().setMessageId(UUID.randomUUID().toString()).setRole(Role.ROLE_USER)
+                .addExtensions(extension).addParts(Part.newBuilder().setMediaType(JSON_MEDIA));
+        var typed = SendMessageRequest.newBuilder().setMessage(message)
+                .setConfiguration(SendMessageConfiguration.newBuilder().addAcceptedOutputModes(JSON_MEDIA));
+        var params = JSON.readTree(A2A_WIRE.print(typed));
+        ((ObjectNode) params.at("/message/parts/0")).set("data", arguments.deepCopy().put("operation", operation));
+        var request = JSON.createObjectNode().put("jsonrpc", "2.0").put("id", id).put("method", "SendMessage");
+        request.set("params", params);
+        return request;
+    }
+
     private JsonNode agentCard() throws IOException {
         var reply = send(request(A2aEndpoint.CARD_PATH).header("Accept", JSON_MEDIA).GET().build());
         if (reply.status() != 200 || !reply.body().isObject()) {
@@ -303,10 +322,10 @@ final class StudioProtocolRuntime implements AutoCloseable {
         var card = AgentCard.newBuilder();
         A2A_JSON.merge(reply.body().toString(), card);
         var interfaces = card.getSupportedInterfacesList();
-        String catalog = CANONICAL_ORIGIN.resolve(A2aEndpoint.CATALOG_PATH).toASCIIString();
+        String catalog = origin.resolve(A2aEndpoint.CATALOG_PATH).toASCIIString();
         if (interfaces.size() != 1 || !"JSONRPC".equals(interfaces.getFirst().getProtocolBinding())
                 || !A2A_VERSION.equals(interfaces.getFirst().getProtocolVersion())
-                || !A2A_RESOURCE.toASCIIString().equals(interfaces.getFirst().getUrl())
+                || !a2aResource.toASCIIString().equals(interfaces.getFirst().getUrl())
                 || card.getCapabilities().getExtensionsList().stream().noneMatch(extension -> extension.getRequired()
                         && this.extension.equals(extension.getUri()) && catalog.equals(extension.getParams()
                         .getFieldsOrDefault("catalogUrl", Value.getDefaultInstance()).getStringValue()))) {
@@ -317,7 +336,7 @@ final class StudioProtocolRuntime implements AutoCloseable {
 
     private HttpRequest.Builder a2aRequest(String path) throws IOException {
         return request(path).header("Accept", JSON_MEDIA).header("A2A-Version", A2A_VERSION)
-                .header(A2A_EXTENSIONS, extension).header("Authorization", bearer(A2A_RESOURCE));
+                .header(A2A_EXTENSIONS, extension).header("Authorization", bearer(a2aResource));
     }
 
     private HttpRequest.Builder request(String path) {
@@ -343,10 +362,8 @@ final class StudioProtocolRuntime implements AutoCloseable {
     }
 
     private Reply send(HttpRequest request) throws IOException {
-        var exchange = client.sendAsync(request, ignored ->
-                HttpResponse.BodySubscribers.limiting(HttpResponse.BodySubscribers.ofByteArray(), RESPONSE_BYTES));
         try {
-            var response = exchange.get(EXCHANGE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            var response = boundedExchange(client, request);
             var empty = response.body().length == 0;
             if (!empty && response.headers().firstValue("Content-Type").stream().noneMatch(value ->
                     value.split(";", 2)[0].strip().equalsIgnoreCase(JSON_MEDIA))) {
@@ -358,9 +375,19 @@ final class StudioProtocolRuntime implements AutoCloseable {
             }
             return new Reply(response.statusCode(), body, response.headers().firstValue(A2A_EXTENSIONS).filter(extension::equals).isPresent());
         } catch (InterruptedException interrupted) {
-            exchange.cancel(true);
             Thread.currentThread().interrupt();
             throw protocolError();
+        }
+    }
+
+    static HttpResponse<byte[]> boundedExchange(HttpClient client, HttpRequest request) throws IOException, InterruptedException {
+        var exchange = client.sendAsync(request, ignored ->
+                HttpResponse.BodySubscribers.limiting(HttpResponse.BodySubscribers.ofByteArray(), RESPONSE_BYTES));
+        try {
+            return exchange.get(EXCHANGE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            exchange.cancel(true);
+            throw interrupted;
         } catch (ExecutionException | TimeoutException failed) {
             exchange.cancel(true);
             throw protocolError();
@@ -428,14 +455,18 @@ final class StudioProtocolRuntime implements AutoCloseable {
     }
 
     private SecuredInvocation invocation(URI audience, RestExecutor executor) {
-        return new SecuredInvocation(new JwtCallerAuthentication(ISSUER, audience.toASCIIString(),
+        return new SecuredInvocation(new JwtCallerAuthentication(issuer, audience.toASCIIString(),
                 (RSAPublicKey) keys.getPublic(), clock), executor);
     }
 
     private String bearer(URI audience) throws IOException {
+        return bearer(audience, 60);
+    }
+
+    private String bearer(URI audience, long seconds) throws IOException {
         var header = JSON.createObjectNode().put("alg", "RS256").put("typ", "at+jwt");
-        var claims = JSON.createObjectNode().put("iss", ISSUER.toASCIIString()).put("aud", audience.toASCIIString())
-                .put("sub", CALLER).put("exp", clock.instant().plusSeconds(60).getEpochSecond());
+        var claims = JSON.createObjectNode().put("iss", issuer.toASCIIString()).put("aud", audience.toASCIIString())
+                .put("sub", CALLER).put("exp", clock.instant().plusSeconds(seconds).getEpochSecond());
         String payload = TOKEN_ENCODING.encodeToString(JSON.writeValueAsBytes(header))
                 + "." + TOKEN_ENCODING.encodeToString(JSON.writeValueAsBytes(claims));
         try {
@@ -446,6 +477,21 @@ final class StudioProtocolRuntime implements AutoCloseable {
         } catch (GeneralSecurityException failure) {
             throw protocolError();
         }
+    }
+
+    ObjectNode connection(long credentialSeconds) throws IOException {
+        var details = JSON.createObjectNode();
+        if (protocols.contains("a2a")) {
+            details.put("agentCard", origin.resolve(A2aEndpoint.CARD_PATH).toASCIIString());
+            details.put("a2a", a2aResource.toASCIIString());
+            if (credentialSeconds > 0) details.put("a2aToken", bearer(a2aResource, credentialSeconds).substring("Bearer ".length()));
+        }
+        if (protocols.contains("mcp")) {
+            details.put("mcp", mcpResource.toASCIIString());
+            if (credentialSeconds > 0) details.put("mcpToken", bearer(mcpResource, credentialSeconds).substring("Bearer ".length()));
+        }
+        if (credentialSeconds > 0) details.put("certificate", certificate);
+        return details;
     }
 
     private static KeyPair signingKeys() throws IOException {

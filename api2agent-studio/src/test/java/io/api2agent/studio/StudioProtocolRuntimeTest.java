@@ -25,6 +25,36 @@ class StudioProtocolRuntimeTest {
     @TempDir Path directory;
 
     @Test
+    void localListenerAdvertisesItsAddressAndAuthenticatesIndependentClients() throws Exception {
+        var upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 4);
+        var calls = new AtomicInteger();
+        upstream.createContext("/products", exchange -> {
+            try (exchange) {
+                calls.incrementAndGet();
+                exchange.sendResponseHeaders(204, -1);
+            }
+        });
+        upstream.start();
+        try (var agent = StudioLocalAgent.start(executor(upstream.getAddress().getPort()), Set.of("A2A"))) {
+            var connection = agent.connection();
+            assertTrue(connection.path("a2a").asText().startsWith("https://127.0.0.1:"));
+            assertEquals(0, calls.get());
+            var anonymous = connection.deepCopy();
+            anonymous.remove("a2aToken");
+            assertThrows(java.io.IOException.class, () -> StudioLocalAgent.callA2a(anonymous, "getProduct", args("empty")));
+            assertThrows(java.io.IOException.class, () -> StudioLocalAgent.callA2a(
+                    connection.deepCopy().put("a2aToken", "invalid"), "getProduct", args("empty")));
+            assertThrows(java.io.IOException.class, () -> StudioLocalAgent.callA2a(connection, "unreviewed", args("empty")));
+            assertThrows(java.io.IOException.class, () -> StudioLocalAgent.callA2a(connection, "getProduct", args("wrong")));
+            assertEquals(0, calls.get());
+            assertEquals(204, StudioLocalAgent.callA2a(connection, "getProduct", args("empty")).path("status").asInt());
+            assertEquals(1, calls.get());
+        } finally {
+            upstream.stop(0);
+        }
+    }
+
+    @Test
     void reportsReviewedReadsAndPreservesNormalizedDenialsAcrossProtocols() throws Exception {
         var requests = new AtomicInteger();
         var upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 4);

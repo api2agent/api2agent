@@ -205,3 +205,11 @@ The `feature/007-deployment-field-diagnostics` branch gives the CLI and Studio f
 
 - The targeted `DeploymentPackageTest#identifiesInvalidProtectedServiceFieldsWithoutEchoingTheirValues` run initially returned generic configuration guidance for an origin containing a path. The regression now checks all six Protected service fields and credential references at the package validator and Studio adapter boundaries.
 - `.\mvnw.cmd -o -B -ntp clean verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture,StudioSandboxPostFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with fresh `studio.browser.directory` and `studio.post.browser.directory` paths passed 131 JVM and 12 TypeScript tests. Chromium verified a sanitized image digest error and successful export after correcting the field without repeating the Live tests. Both browser workflows and accessibility checks across 12 screens passed. Dependency manifests were unchanged.
+
+## Executable local agent on 1 December 2026
+
+The `feature/007-local-agent` branch adds a runnable local agent and portable ZIP for approved anonymous Live reads. The listeners reuse the reviewed authorization pipeline and advertise their actual loopback HTTPS endpoints. Temporary connection credentials are separate from the archive and expire within the owning session.
+
+- The new protocol listener test initially failed to compile because the local launcher was absent. The HTTPS check later verified discovery, successful invocation and rejection of invalid callers and unreviewed resources.
+- The clean reactor verification with opt-in Studio fixtures passed 132 JVM and 12 TypeScript tests during the implementation. Both Chromium workflows and the 12-screen accessibility run passed.
+- Chromium imported the Nordbye OpenAPI document, approved `getHealth`, started the local agent, received the projected `{"status":"ok"}` body through A2A and downloaded the portable ZIP. A separate CLI process launched the extracted JAR. Another process verified the Agent Card and made the same successful A2A call.

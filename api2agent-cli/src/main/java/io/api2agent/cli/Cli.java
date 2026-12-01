@@ -1,6 +1,7 @@
 package io.api2agent.cli;
 
 import io.api2agent.studio.StudioServer;
+import io.api2agent.studio.StudioLocalAgent;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.net.HttpURLConnection;
@@ -18,6 +19,8 @@ public final class Cli {
             API2Agent
               studio [--json]
               demo [--check] [--json]
+              local --review FILE [--json]
+              local-call --connection FILE --operation ID [--arguments FILE]
               init --review FILE --output FILE [--json]
               export --review FILE --deployment FILE --output DIRECTORY [--json]
               doctor [--package DIRECTORY --secrets DIRECTORY] [--json]
@@ -61,7 +64,7 @@ public final class Cli {
         switch (arguments[0]) {
             case "studio" -> {
                 options(arguments, Set.of(), Set.of("json"));
-                StudioServer.openStudio(DeploymentPackage::archiveForStudio);
+                StudioServer.openStudio(DeploymentPackage::archiveForStudio, new LocalAgent());
             }
             case "demo" -> {
                 var options = options(arguments, Set.of(), Set.of("check", "json"));
@@ -71,6 +74,18 @@ public final class Cli {
                 } else {
                     StudioServer.openDemo();
                 }
+            }
+            case "local" -> {
+                var options = options(arguments, Set.of("review"), Set.of("json"));
+                new LocalAgent().run(path(options, "review"), output, json);
+            }
+            case "local-call" -> {
+                var options = options(arguments, Set.of("connection", "operation", "arguments"), Set.of());
+                if (!options.containsKey("operation")) throw usage();
+                var connection = PackageJson.object(PackageJson.readFile(path(options, "connection")));
+                var input = options.containsKey("arguments")
+                        ? PackageJson.object(PackageJson.readFile(path(options, "arguments"))) : PackageJson.JSON.createObjectNode();
+                output.println(StudioLocalAgent.callA2a(connection, options.get("operation"), input));
             }
             case "init" -> {
                 var options = options(arguments, Set.of("review", "output"), Set.of("json"));
