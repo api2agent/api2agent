@@ -59,6 +59,20 @@ test('submits the exact typed non-path profile together with verification path a
   assert.throws(() => reviewPayload(operation, newDraft(operation, false)), /scores is required/)
 })
 
+test('keeps synthesized paths in Mock and preserves operator edits on the same destination', () => {
+  const url = operation.serverOptions[0]
+  const draft = newDraft(operation, true)
+  assert.equal(draft.resourcePath, '/products/sample')
+  const live = model.draftResourcePath(operation, url, false, draft)
+  assert.equal(live.resourcePath, '')
+  assert.equal(model.draftResourcePath(operation, url, true, { ...draft, ...live }).resourcePath, '/products/sample')
+  const edited = { ...draft, resourcePath: '/products/p-7', resourcePathSource: 'edited' }
+  assert.equal(model.draftResourcePath(operation, url, false, edited).resourcePath, '/products/p-7')
+  assert.throws(() => reviewPayload(operation, { ...draft, liveAllowed: true,
+    argumentProfile: { 'query:scores': '[1]', 'header:trace': 'false' },
+  }), /concrete resource path/)
+})
+
 test('suggests a static resource path with upstream prefix and extracts typed array path values', () => {
   assert.equal(suggestResourcePath({ ...operation, pathTemplate: '/products' }, 'https://sandbox.example.test/v1/'), '/v1/products')
   assert.equal(suggestResourcePath(operation, 'https://sandbox.example.test/v1/'), '')

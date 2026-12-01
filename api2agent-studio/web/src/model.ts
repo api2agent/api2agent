@@ -117,6 +117,7 @@ export interface ReviewDraft {
   allowNonHeaderApiKeys: boolean
   protocols: Protocol[]
   resourcePath: string
+  resourcePathSource: 'declared' | 'synthetic' | 'edited'
   argumentProfile: FieldValues
   outputPointers: string[]
   peers: string
@@ -257,7 +258,7 @@ export function reviewPayload(operation: Operation, draft: ReviewDraft): ReviewI
     }
     if (!sameValues(payload.outputPointers, ['/ok'])) throw new Error('Use /ok as the sandbox POST response field.')
     payload.sandboxPost = true
-  } else if (!reviewablePath(payload.resourcePath)) {
+  } else if (!reviewablePath(payload.resourcePath) || payload.liveAllowed && draft.resourcePathSource === 'synthetic') {
     throw new Error(`Enter a concrete resource path for ${operation.operationId}.`)
   }
   return payload
@@ -381,10 +382,11 @@ function pathValueAccepted(schema: ScalarSchema, value: Json): boolean {
   return true
 }
 
-function pathSegments(parameter: Parameter, demo: boolean): Json[] {
+function pathSegments(parameter: Parameter, mock: boolean): Json[] {
   const schema = parameterSchema(parameter)
   const fixed = schema.type !== 'array' && schema.enum?.length === 1 ? schema.enum[0] : undefined
-  const proposed = schema.default ?? schema.const ?? fixed ?? (demo ? sampleScalar(schema.type === 'array' ? schema.items : schema) : undefined)
+  const proposed = schema.default ?? schema.const ?? fixed
+    ?? (mock ? schema.type === 'array' ? [sampleScalar(schema.items)] : sampleScalar(schema) : undefined)
   if (proposed === undefined) return []
   if (schema.type !== 'array') return pathValueAccepted(schema, proposed) ? [proposed] : []
   if (!Array.isArray(proposed) || proposed.length < (schema.minItems ?? 0) || proposed.length > (schema.maxItems ?? Infinity)
@@ -399,7 +401,7 @@ function encodePathValue(value: Json): string {
   return encodeURIComponent(text).replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
 }
 
-export function suggestResourcePath(operation: Operation, url: string, demo = false): string {
+export function suggestResourcePath(operation: Operation, url: string, mock = false): string {
   try {
     const server = new URL(url)
     if (!['https:', 'http:'].includes(server.protocol) || server.username || server.password || server.search || server.hash) return ''
@@ -407,13 +409,28 @@ export function suggestResourcePath(operation: Operation, url: string, demo = fa
     const path = template.replace(/\{([^}]+)\}/g, (original, name: string) => {
       const parameter = operation.parameters.find(item => item.location === 'path' && item.name === name)
       if (!parameter || credentialField(name)) return original
-      const segments = pathSegments(parameter, demo).map(encodePathValue)
+      const segments = pathSegments(parameter, mock).map(encodePathValue)
       return segments.length && segments.every(Boolean) ? segments.join(',') : original
     })
     return reviewablePath(path) ? path : ''
   } catch {
     return ''
   }
+}
+
+type DraftResourcePath = Pick<ReviewDraft, 'resourcePath' | 'resourcePathSource'>
+
+export function draftResourcePath(operation: Operation, serverUrl: string, mock: boolean,
+  current?: DraftResourcePath & { serverUrl: string }): DraftResourcePath {
+  if (current?.serverUrl.trim() === serverUrl.trim()) {
+    const { resourcePath, resourcePathSource } = current
+    if (resourcePathSource === 'edited' || resourcePathSource === 'declared' && !!resourcePath
+      || resourcePathSource === 'synthetic' && mock) return { resourcePath, resourcePathSource }
+  }
+  const declared = suggestResourcePath(operation, serverUrl)
+  if (declared || !mock) return { resourcePath: declared, resourcePathSource: 'declared' }
+  const synthetic = suggestResourcePath(operation, serverUrl, true)
+  return { resourcePath: synthetic, resourcePathSource: synthetic ? 'synthetic' : 'declared' }
 }
 
 interface ResponseShape {
@@ -477,12 +494,20 @@ export function pathArguments(operation: Operation, url: string, resourcePath: s
   }))
 }
 
-export function newDraft(operation: Operation, demo: boolean, saved?: Review): ReviewDraft {
+export function newDraft(operation: Operation, mock: boolean, saved?: Review): ReviewDraft {
   const post = sandboxPostCandidate(operation)
   const servers = post ? operation.sandboxPostDestinations ?? [] : operation.serverOptions
   const serverUrl = saved?.serverUrl ?? (servers.length === 1 ? servers[0] : '')
   const alternatives = operation.security.alternatives.flatMap((_, index) => !post || sandboxPostBearer(operation, index) ? [index] : [])
   const profile = saved?.argumentProfile ?? {}
+  const savedPath = saved && {
+    serverUrl, resourcePath: saved.resourcePath,
+    resourcePathSource: !saved.liveAllowed && !suggestResourcePath(operation, serverUrl)
+      && saved.resourcePath === suggestResourcePath(operation, serverUrl, true) ? 'synthetic' : 'edited',
+  } satisfies DraftResourcePath & { serverUrl: string }
+  const resource: DraftResourcePath = post
+    ? { resourcePath: saved?.resourcePath ?? sandboxPostPaths(operation, serverUrl)[0] ?? '', resourcePathSource: 'declared' }
+    : draftResourcePath(operation, serverUrl, mock, savedPath)
   const argumentProfile = Object.fromEntries(operation.parameters.filter(parameter => isFixed(parameter, profile)).map(parameter => {
     const group = groupFor[parameter.location] as Exclude<Group, 'path'>
     const value = profile[group]?.[parameter.name]
@@ -494,7 +519,7 @@ export function newDraft(operation: Operation, demo: boolean, saved?: Review): R
     confirmedNoAuthentication: saved?.confirmedNoAuthentication ?? false,
     allowNonHeaderApiKeys: saved?.allowNonHeaderApiKeys ?? false,
     protocols: saved?.protocols ?? [...protocols],
-    resourcePath: saved?.resourcePath ?? (post ? sandboxPostPaths(operation, serverUrl)[0] ?? '' : suggestResourcePath(operation, serverUrl, demo)),
+    ...resource,
     argumentProfile,
     outputPointers: saved?.outputPointers ?? (post ? ['/ok'] : responseFields(operation).map(field => field.pointer)),
     peers: saved?.peers.length ? saved.peers.join('\n') : knownPeers(operation, serverUrl).join('\n'),

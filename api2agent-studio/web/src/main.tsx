@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { downloadConfiguration, downloadDeployment, StudioError, studioRequest, takeBootstrap } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
-import { fieldKey, knownPeers, newDraft, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
-  sandboxPostCandidate, sandboxPostExportReason, sandboxPostPaths, suggestResourcePath } from './model'
+import { draftResourcePath, fieldKey, knownPeers, newDraft, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
+  sandboxPostCandidate, sandboxPostExportReason, sandboxPostPaths } from './model'
 import type { Discovery, Mode, Operation, Protocol, ReportEntry, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { Verification } from './verification'
@@ -162,7 +162,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
 
   function draftFor(item: Operation, reviewing = false): ReviewDraft {
     const review = state.reviews[item.operationId]
-    const value = drafts[item.operationId] ?? newDraft(item, state.demo, review)
+    const value = drafts[item.operationId] ?? newDraft(item, connection.mode === 'MOCK', review)
     if (sandboxPostCandidate(item)) {
       const currentDestination = state.wizard?.serverUrl ?? ''
       const serverUrl = reviewing ? currentDestination
@@ -176,14 +176,14 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     if (connection.mode === 'LIVE') {
       const serverUrl = value.serverUrl || state.wizard?.serverUrl || ''
       return { ...value, serverUrl, peers: knownPeers(item, serverUrl).join('\n'), liveAllowed: true, protocols: agent.protocols,
-        resourcePath: value.serverUrl === serverUrl ? value.resourcePath : suggestResourcePath(item, serverUrl, state.demo) }
+        ...draftResourcePath(item, serverUrl, false, value) }
     }
     const serverUrl = value.serverUrl || item.serverOptions[0] || 'https://mock.invalid'
     const alternative = value.securityAlternative || (item.security.alternatives.length ? '0' : '')
     const anonymous = !item.security.alternatives.length || !Object.keys(item.security.alternatives[Number(alternative)] ?? {}).length
     return { ...value, serverUrl, securityAlternative: alternative, liveAllowed: false, peers: '',
       confirmedNoAuthentication: anonymous, protocols: agent.protocols,
-      resourcePath: value.serverUrl === serverUrl ? value.resourcePath : suggestResourcePath(item, serverUrl, state.demo),
+      ...draftResourcePath(item, serverUrl, true, value),
       argumentProfile: { ...Object.fromEntries(item.parameters.filter(parameter => parameter.required && parameter.location !== 'path')
         .map(parameter => [fieldKey(parameter), sampleInput(parameter)])), ...value.argumentProfile } }
   }
@@ -262,8 +262,9 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     const serverUrl = update.serverUrl?.trim() ?? draft.serverUrl.trim()
     const serverChanged = serverUrl !== draft.serverUrl.trim()
     const modeChanged = update.liveAllowed !== undefined && update.liveAllowed !== draft.liveAllowed
-    const resourcePath = serverChanged && reviewable(item) ? suggestResourcePath(item, serverUrl, state.demo) : draft.resourcePath
-    setDrafts(previous => ({ ...previous, [item.operationId]: { ...draft, resourcePath, ...update, ...(resetPost ? { sandboxPost: false } : {}) } }))
+    const resource = sandboxPostCandidate(item) ? {} : update.resourcePath !== undefined ? { resourcePathSource: 'edited' as const }
+      : draftResourcePath(item, serverUrl, !(update.liveAllowed ?? draft.liveAllowed), draft)
+    setDrafts(previous => ({ ...previous, [item.operationId]: { ...draft, ...resource, ...update, ...(resetPost ? { sandboxPost: false } : {}) } }))
     if (modeChanged || serverChanged || stage === 3 && reviewable(item)) setSafeReadConfirmed(false)
     changed()
   }
