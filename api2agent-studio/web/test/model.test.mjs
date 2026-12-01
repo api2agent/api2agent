@@ -41,13 +41,13 @@ test('suggests demo values but leaves security and live authorization unconfirme
   assert.equal(draft.confirmedNoAuthentication, false)
   assert.equal(draft.liveAllowed, false)
   assert.deepEqual(draft.protocols, ['MCP', 'A2A'])
-  assert.equal(draft.outputPointers, '/id')
-  assert.equal(draft.resourcePath, '/products/p-1')
+  assert.deepEqual(draft.outputPointers, [])
+  assert.equal(draft.resourcePath, '/products/sample')
 })
 
 test('submits the exact typed non-path profile together with verification path arguments', () => {
-  const draft = { ...newDraft(operation, false), confirmedNoAuthentication: true,
-    argumentProfile: { 'query:scores': '[1]', 'header:trace': 'false' }, outputPointers: ' /id \r\n /name ',
+  const draft = { ...newDraft(operation, false), confirmedNoAuthentication: true, resourcePath: '/products/p-1',
+    argumentProfile: { 'query:scores': '[1]', 'header:trace': 'false' }, outputPointers: ['/name', '/id'],
   }
   const payload = reviewPayload(operation, draft)
   assert.deepEqual(payload.argumentProfile, { query: { scores: [1] }, headers: { trace: false } })
@@ -57,6 +57,20 @@ test('submits the exact typed non-path profile together with verification path a
   })
   assert.equal(reviewChanges(payload, { ...payload, credentials: ['temporary'] }), false)
   assert.throws(() => reviewPayload(operation, newDraft(operation, false)), /scores is required/)
+})
+
+test('keeps synthesized paths in Mock and preserves operator edits on the same destination', () => {
+  const url = operation.serverOptions[0]
+  const draft = newDraft(operation, true)
+  assert.equal(draft.resourcePath, '/products/sample')
+  const live = model.draftResourcePath(operation, url, false, draft)
+  assert.equal(live.resourcePath, '')
+  assert.equal(model.draftResourcePath(operation, url, true, { ...draft, ...live }).resourcePath, '/products/sample')
+  const edited = { ...draft, resourcePath: '/products/p-7', resourcePathSource: 'edited' }
+  assert.equal(model.draftResourcePath(operation, url, false, edited).resourcePath, '/products/p-7')
+  assert.throws(() => reviewPayload(operation, { ...draft, liveAllowed: true,
+    argumentProfile: { 'query:scores': '[1]', 'header:trace': 'false' },
+  }), /concrete resource path/)
 })
 
 test('suggests a static resource path with upstream prefix and extracts typed array path values', () => {
@@ -70,14 +84,96 @@ test('suggests a static resource path with upstream prefix and extracts typed ar
   })
 })
 
+test('prefills a concrete upstream resource from a valid OpenAPI default', () => {
+  const withDefault = { ...operation, parameters: [{ ...operation.parameters[0],
+    schema: { dialect: 'OPENAPI_3_1', json: '{"type":"string","default":"p 1","enum":["p 2","p 1"]}' },
+  }] }
+  assert.equal(suggestResourcePath(withDefault, 'https://sandbox.example.test/v1/'), '/v1/products/p%201')
+  assert.equal(newDraft(withDefault, false).resourcePath, '/products/p%201')
+})
+
+test('leaves unsafe or ambiguous path suggestions blank', () => {
+  for (const shape of [
+    { type: 'string', default: '../other' }, { type: 'string', default: '%2Fproducts' },
+    { type: 'string', default: '${REFERENCE}' }, { type: 'string', default: 'p-2', enum: ['p-1', 'p-3'] },
+    { type: 'integer', default: 10, minimum: 11 },
+    { type: 'array', items: { type: 'string' }, default: [] },
+  ]) {
+    const input = { ...operation, parameters: [{ ...operation.parameters[0],
+      schema: { dialect: 'OPENAPI_3_1', json: JSON.stringify(shape) },
+    }] }
+    assert.equal(suggestResourcePath(input, 'https://sandbox.example.test/v1/'), '')
+  }
+  assert.equal(suggestResourcePath(operation, 'https:'), '')
+})
+
+test('uses fixed schema values and serializes path array separators distinctly', () => {
+  const fixed = { ...operation, parameters: [{ ...operation.parameters[0],
+    schema: { dialect: 'OPENAPI_3_1', json: '{"type":"array","items":{"type":"string"},"const":["p,1","p!2"]}' },
+  }] }
+  assert.equal(suggestResourcePath(fixed, 'https://sandbox.example.test/'), '/products/p%2C1,p%212')
+  assert.deepEqual(pathArguments(fixed, 'https://sandbox.example.test/', '/products/p%2C1,p%212'), {
+    'path:id': '["p,1","p!2"]',
+  })
+})
+
+const response = (status, shape) => ({
+  status, mediaType: 'application/json', schema: { dialect: 'OPENAPI_3_1', json: JSON.stringify(shape) },
+})
+
+test('preselects safe declared leaves while excluding opaque, write-only and credential fields', () => {
+  const input = { ...operation, responses: [
+    response(200, { type: 'object', properties: {
+      id: { type: 'integer' },
+      items: { type: 'array', items: { type: 'object', properties: {
+        label: { type: 'string' }, accessToken: { type: 'string' }, password: { type: 'string' },
+        secretReference: { type: 'string' }, privateValue: { type: 'string', writeOnly: true },
+      } } },
+      metadata: {}, details: { type: 'object' },
+    } }),
+    response(403, { type: 'object', properties: { reason: { type: 'string' } } }),
+  ] }
+  assert.deepEqual(model.responseFields(input), [
+    { pointer: '/id', label: 'id' }, { pointer: '/items/label', label: 'items[].label' },
+  ])
+  assert.deepEqual(newDraft(input, false).outputPointers, ['/id', '/items/label'])
+})
+
+test('preserves imported property names as exact JSON pointer values', () => {
+  const values = { 'label\nmore': { type: 'string' }, 'label ': { type: 'integer' }, 'a/b~c': { type: 'boolean' } }
+  const input = { ...operation, parameters: [], pathTemplate: '/products', responses: [
+    response(200, { type: 'object', properties: values }),
+  ] }
+  assert.deepEqual(reviewPayload(input, newDraft(input, false)).outputPointers, ['/a~1b~0c', '/label\nmore', '/label '])
+})
+
+test('does not select a whole value that expands a different response variant', () => {
+  const input = { ...operation, responses: [
+    response(200, { type: 'object', properties: { data: { type: 'string' } } }),
+    response(202, { type: 'object', properties: { data: { type: 'object', properties: {
+      id: { type: 'integer' }, accessToken: { type: 'string' },
+    } } } }),
+    response(203, { type: 'string' }),
+  ] }
+  assert.deepEqual(model.responseFields(input), [{ pointer: '/data/id', label: 'data.id' }])
+})
+
+test('offers an explicitly typed scalar root but never defaults a previously saved field selection', () => {
+  const input = { ...operation, responses: [response(200, { type: 'boolean' })] }
+  const saved = { resourcePath: '/products/p-3', outputPointers: [], argumentProfile: {}, peers: [] }
+  assert.deepEqual(newDraft(input, false).outputPointers, [''])
+  assert.deepEqual(newDraft(input, false, saved).outputPointers, [])
+  assert.equal(newDraft(input, false, saved).resourcePath, '/products/p-3')
+})
+
 test('suggests known peers and forwards the root response pointer only when explicitly entered', () => {
   const withPeers = { ...operation, provisionedPeers: { 'https://sandbox.example.test': ['192.0.2.1'] } }
   const draft = newDraft(withPeers, false)
   assert.equal(draft.peers, '192.0.2.1')
   assert.equal(draft.liveAllowed, false)
   const fields = { 'query:scores': '[1]', 'header:trace': 'false' }
-  assert.deepEqual(reviewPayload(operation, { ...draft, argumentProfile: fields }).outputPointers, [])
-  assert.deepEqual(reviewPayload(operation, { ...draft, argumentProfile: fields, outputPointers: '""' }).outputPointers, [''])
+  assert.deepEqual(reviewPayload(operation, { ...draft, resourcePath: '/products/p-1', argumentProfile: fields }).outputPointers, [])
+  assert.deepEqual(reviewPayload(operation, { ...draft, resourcePath: '/products/p-1', argumentProfile: fields, outputPointers: [''] }).outputPointers, [''])
 })
 
 const serverUrl = 'https://sandbox.example.test'
@@ -113,7 +209,7 @@ test('requires individual POST approval with exact provisioned resource, peer an
   assert.throws(() => reviewPayload(sandboxPost, { ...approved, resourcePath: '/submit/another' }), /provisioned resource/i)
   assert.throws(() => reviewPayload(sandboxPost, { ...approved, peers: '192.0.2.2' }), /provisioned peer/i)
   assert.throws(() => reviewPayload(sandboxPost, { ...approved, securityAlternative: '0' }), /bearer/i)
-  assert.throws(() => reviewPayload(sandboxPost, { ...approved, outputPointers: '""' }), /\/ok/)
+  assert.throws(() => reviewPayload(sandboxPost, { ...approved, outputPointers: [''] }), /\/ok/)
   const payload = reviewPayload(sandboxPost, approved)
   assert.equal(payload.sandboxPost, true)
   assert.deepEqual(payload.outputPointers, ['/ok'])

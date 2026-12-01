@@ -29,7 +29,7 @@ function requiresNoAuthenticationConfirmation(operation: Operation, draft: Revie
 
 function validation(operation: Operation, draft: ReviewDraft | undefined, mode: Mode): string | undefined {
   if (!draft?.resourcePath.trim()) return `Choose the resource path for ${operation.operationId}.`
-  if (responseFields(operation).length && !draft.outputPointers.trim()) return `Choose response fields for ${operation.operationId}.`
+  if (responseFields(operation).length && !draft.outputPointers.length) return `Choose response fields for ${operation.operationId}.`
   if (mode === 'LIVE' && !draft.peers.trim()) return `Approve a destination for ${operation.operationId}.`
   if (requiresNoAuthenticationConfirmation(operation, draft, mode) && !draft.confirmedNoAuthentication) {
     return `Confirm that ${operation.operationId} needs no credentials.`
@@ -152,8 +152,10 @@ function OperationSettings({ operation, draft, mode, change }: {
   const path = useId()
   const post = sandboxPostCandidate(operation)
   const paths = post ? sandboxPostPaths(operation, draft.serverUrl) : []
-  const fields = responseFields(operation)
-  const selected = draft.outputPointers.split('\n')
+  const options = responseFields(operation)
+  const selected = draft.outputPointers
+  const previous = selected.filter(pointer => !options.some(option => option.pointer === pointer))
+    .map(pointer => ({ pointer, label: pointer || 'Response value' }))
   const fixed = operation.parameters.filter(parameter => parameter.location !== 'path')
   return <section className="review-settings" aria-label={operation.operationId}>
     <div className="endpoint"><Method method={operation.method} /><code>{operation.pathTemplate}</code></div>
@@ -172,15 +174,13 @@ function OperationSettings({ operation, draft, mode, change }: {
       <summary>Fixed request inputs</summary><TypedFields parameters={fixed} values={draft.argumentProfile} fixed
         onChange={argumentProfile => change({ argumentProfile })} />
     </details>}
-    {!post && fields.length > 0 && <details className="section-details" open={!selected.some(Boolean)}>
+    {!post && (options.length > 0 || previous.length > 0) && <details className="section-details" open>
       <summary>Response fields</summary>
-      <div className="response-field-grid">{fields.map(({ pointer, label }) => {
-        const value = pointer || '""'
-        return <label className="check" key={value}><input type="checkbox" checked={selected.includes(value)} onChange={event => {
-          const next = event.target.checked ? [...selected.filter(Boolean), value] : selected.filter(item => item !== value)
-          change({ outputPointers: next.join('\n') })
-        }} />{label}</label>
-      })}</div>
+      <div className="response-field-grid">{[...options, ...previous].map(({ pointer, label }) =>
+        <label className="check" key={pointer}><input type="checkbox" checked={selected.includes(pointer)} onChange={event => {
+          const next = event.target.checked ? [...selected, pointer] : selected.filter(item => item !== pointer)
+          change({ outputPointers: next })
+        }} />{label}</label>)}</div>
     </details>}
     {post && <>
       <small>Only the boolean <code>/ok</code> response field is visible.</small>

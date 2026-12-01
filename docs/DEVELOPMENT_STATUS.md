@@ -213,3 +213,12 @@ The `feature/007-local-agent` branch adds a runnable local agent and portable ZI
 - The new protocol listener test initially failed to compile because the local launcher was absent. The HTTPS check later verified discovery, successful invocation and rejection of invalid callers and unreviewed resources.
 - The clean reactor verification with opt-in Studio fixtures passed 132 JVM and 12 TypeScript tests during the implementation. Both Chromium workflows and the 12-screen accessibility run passed.
 - Chromium imported the Nordbye OpenAPI document, approved `getHealth`, started the local agent, received the projected `{"status":"ok"}` body through A2A and downloaded the portable ZIP. A separate CLI process launched the extracted JAR. Another process verified the Agent Card and made the same successful A2A call.
+
+## Security defaults and Agent Card results on 1 December 2026
+
+The `feature/007-review-defaults-agent-card` branch prefills concrete paths from the reviewed OpenAPI server and parameter defaults. Mock can use synthetic paths when no default is declared. Live requires a concrete reviewed path. Selectable response fields start checked and the response grid stays open while a selection changes.
+
+The Agent Card view highlights the advertised interface, capabilities, caller authentication and authenticated operation catalog. With an active local agent it displays the actual endpoint. The current operation's latest projected A2A response appears alongside the contracts.
+
+- Chromium reproduced the closed response field grid in the baseline. Frontend regression tests covered safe path defaults, exact response pointers and Mock samples scoped to Mock. The integrated browser regression first failed on the missing latest-result section.
+- `.\mvnw.cmd -o -B -ntp verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture,StudioSandboxPostFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with fresh `studio.browser.directory` and `studio.post.browser.directory` paths passed 132 JVM and 20 TypeScript tests. Chromium verified the integrated wizard and sandbox POST workflow. Accessibility checks passed across 13 screens. Dependency manifests were unchanged.

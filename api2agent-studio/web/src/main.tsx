@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { downloadConfiguration, downloadDeployment, downloadLocalAgent, downloadLocalConnection, StudioError, studioRequest, takeBootstrap } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
-import { fieldKey, knownPeers, newDraft, parameterSchema, responseFields, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
+import { draftResourcePath, fieldKey, knownPeers, newDraft, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
   sandboxPostCandidate, sandboxPostExportReason, sandboxPostPaths } from './model'
 import type { Discovery, Json, Mode, Operation, Protocol, ReportEntry, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
@@ -124,6 +124,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   const [testOperation, setTestOperation] = useState('')
   const [inspection, setInspection] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<{ ok: boolean; message: string }>()
+  const [localA2aResult, setLocalA2aResult] = useState<{ endpoint: string; operation: string; body: Json }>()
   const title = useRef<HTMLHeadingElement>(null)
   const panel = useRef<HTMLElement>(null)
   const focus = useRef(false)
@@ -162,7 +163,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
 
   function draftFor(item: Operation, reviewing = false): ReviewDraft {
     const review = state.reviews[item.operationId]
-    const value = drafts[item.operationId] ?? newDraft(item, state.demo, review)
+    const value = drafts[item.operationId] ?? newDraft(item, connection.mode === 'MOCK', review)
     if (sandboxPostCandidate(item)) {
       const currentDestination = state.wizard?.serverUrl ?? ''
       const serverUrl = reviewing ? currentDestination
@@ -175,17 +176,15 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     }
     if (connection.mode === 'LIVE') {
       const serverUrl = value.serverUrl || state.wizard?.serverUrl || ''
-      return { ...value, serverUrl, peers: knownPeers(item, serverUrl).join('\n'), liveAllowed: true, protocols: agent.protocols }
+      return { ...value, serverUrl, peers: knownPeers(item, serverUrl).join('\n'), liveAllowed: true, protocols: agent.protocols,
+        ...draftResourcePath(item, serverUrl, false, value) }
     }
     const serverUrl = value.serverUrl || item.serverOptions[0] || 'https://mock.invalid'
     const alternative = value.securityAlternative || (item.security.alternatives.length ? '0' : '')
     const anonymous = !item.security.alternatives.length || !Object.keys(item.security.alternatives[Number(alternative)] ?? {}).length
-    const availableOutput = state.demo ? responseFields(item) : []
-    const defaultOutput = (availableOutput.find(field => field.pointer === '/id') ?? availableOutput[0])?.pointer ?? ''
     return { ...value, serverUrl, securityAlternative: alternative, liveAllowed: false, peers: '',
       confirmedNoAuthentication: anonymous, protocols: agent.protocols,
-      resourcePath: value.resourcePath || mockPath(item, serverUrl), outputPointers: review || drafts[item.operationId]?.outputPointers !== undefined
-        ? value.outputPointers : defaultOutput,
+      ...draftResourcePath(item, serverUrl, true, value),
       argumentProfile: { ...Object.fromEntries(item.parameters.filter(parameter => parameter.required && parameter.location !== 'path')
         .map(parameter => [fieldKey(parameter), sampleInput(parameter)])), ...value.argumentProfile } }
   }
@@ -261,8 +260,13 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     const draft = draftFor(item, stage === 3)
     const resetPost = sandboxPostCandidate(item) && ['serverUrl', 'securityAlternative', 'resourcePath', 'argumentProfile', 'liveAllowed']
       .some(field => Object.hasOwn(update, field))
-    setDrafts(previous => ({ ...previous, [item.operationId]: { ...draft, ...update, ...(resetPost ? { sandboxPost: false } : {}) } }))
-    if (stage === 3 && reviewable(item)) setSafeReadConfirmed(false)
+    const serverUrl = update.serverUrl?.trim() ?? draft.serverUrl.trim()
+    const serverChanged = serverUrl !== draft.serverUrl.trim()
+    const modeChanged = update.liveAllowed !== undefined && update.liveAllowed !== draft.liveAllowed
+    const resource = sandboxPostCandidate(item) ? {} : update.resourcePath !== undefined ? { resourcePathSource: 'edited' as const }
+      : draftResourcePath(item, serverUrl, !(update.liveAllowed ?? draft.liveAllowed), draft)
+    setDrafts(previous => ({ ...previous, [item.operationId]: { ...draft, ...resource, ...update, ...(resetPost ? { sandboxPost: false } : {}) } }))
+    if (modeChanged || serverChanged || stage === 3 && reviewable(item)) setSafeReadConfirmed(false)
     changed()
   }
 
@@ -274,7 +278,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
       : item.serverOptions.length === 0 || item.serverOptions.includes(destination)
     const next = draftFor(item)
     const serverUrl = compatible ? destination : next.serverUrl
-    if (next.serverUrl !== serverUrl) changeDraft(item, { serverUrl, resourcePath: '' })
+    if (next.serverUrl !== serverUrl) changeDraft(item, { serverUrl })
     if (destination !== serverUrl) setConnection(value => ({ ...value, destinationConfirmed: false, productionConfirmed: false }))
     setConnectionOperationId(id)
     setConnectionStatus(undefined)
@@ -365,19 +369,27 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     invalidateEvidence={retryProtocols => changed(operation.operationId, retryProtocols)}
     local={state.localAgentAvailable ? {
       addresses: state.localAgent, canDownload: !!state.localPackageAvailable,
-      start: () => { void run(() => post<StudioState>('/local-start', {}), setState) },
-      stop: () => { void run(() => post<StudioState>('/local-stop', {}), setState) },
+      start: () => { void run(() => post<StudioState>('/local-start', {}), next => { setLocalA2aResult(undefined); setState(next) }) },
+      stop: () => { void run(() => post<StudioState>('/local-stop', {}), next => { setLocalA2aResult(undefined); setState(next) }) },
       download: () => { void run(() => downloadLocalAgent(state.csrf)) },
       connection: () => { void run(() => post('/local-connection', {}), downloadLocalConnection) },
       call: (protocol, args) => run(() => post<Json>('/local-call', {
         operation: operation.operationId, protocol, arguments: args, confirmedLive: true,
-      })),
+      }), result => {
+        const endpoint = state.localAgent?.a2a
+        if (endpoint && protocol === 'A2A' && result && typeof result === 'object' && !Array.isArray(result)) {
+          setLocalA2aResult(result.status === 'PASSED' && result.body !== undefined
+            ? { endpoint, operation: operation.operationId, body: result.body } : undefined)
+        }
+      }),
     } : undefined}
     downloadReview={state.demo || sandboxExportReason ? undefined : () => { void run(() => studioRequest('/configuration'), downloadConfiguration) }} />
 
   if (inspection && operation) return <main className="workspace workspace-inspection" id="main-content">
     <ErrorNotice message={error} /><StudioInspection state={state} operation={operation} agentName={agent.name} busy={busy}
       selectOperation={setTestOperation} inspect={inspect} mode={connection.mode} editConfiguration={() => navigate(3)}
+      localA2aResponse={localA2aResult?.endpoint === state.localAgent?.a2a && localA2aResult?.operation === operation.operationId
+        ? localA2aResult.body : undefined}
       exportReady={!exportReason} exportReason={exportReason} exportLabel={exportLabel} download={exportPackage} playground={check} />
   </main>
 
@@ -433,17 +445,6 @@ function agentSettings(state: StudioState): AgentSettings {
 function connectionSettings(state: StudioState): ConnectionSettings {
   return { mode: state.wizard?.mode ?? 'MOCK', environment: state.wizard?.environment || 'sandbox',
     destinationConfirmed: state.wizard?.destinationConfirmed ?? false, productionConfirmed: state.wizard?.productionConfirmed ?? false }
-}
-
-function mockPath(operation: Operation, server: string): string {
-  const base = new URL(server).pathname.replace(/\/$/, '')
-  return base + operation.pathTemplate.replace(/\{([^}]+)\}/g, (original, name: string) => {
-    const parameter = operation.parameters.find(item => item.location === 'path' && item.name === name)
-    if (!parameter) return original
-    const value = sampleInput(parameter)
-    return parameterSchema(parameter).type === 'array'
-      ? (JSON.parse(value) as unknown[]).map(item => encodeURIComponent(String(item))).join(',') : encodeURIComponent(value)
-  })
 }
 
 function packageSettings(state: StudioState, access: AccessSettings) {

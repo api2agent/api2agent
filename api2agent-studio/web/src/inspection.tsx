@@ -2,33 +2,36 @@ import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { JsonBlock, Mapping, Method, Status } from './controls'
 import { CopyJson, VerificationReport } from './result-details'
-import type { Discovery, Mode, Operation, StudioState } from './model'
+import type { Discovery, Json, Mode, Operation, StudioState } from './model'
 
 export function StudioInspection({ state, operation, agentName, busy, selectOperation, inspect, mode, editConfiguration,
-  exportReady, exportReason, exportLabel, download, playground }: {
+  exportReady, exportReason, exportLabel, download, playground, localA2aResponse }: {
   state: StudioState; operation: Operation; agentName: string; busy: boolean; selectOperation: (id: string) => void;
   inspect: (mode: Mode) => Promise<Discovery | undefined>; mode: Mode; editConfiguration: () => void;
   exportReady: boolean; exportReason: string; exportLabel: string; download: () => void; playground: ReactNode;
+  localA2aResponse?: Json
 }) {
   const choices = new Set(Object.values(state.reviews).flatMap(review => review.protocols))
   const views = ['Overview', 'Operations', ...(choices.has('A2A') ? ['A2A Agent Card'] : []), ...(choices.has('MCP') ? ['MCP Tools'] : []),
     'Playground', 'Security', 'Deployments', 'Verification']
   const [view, setView] = useState('Overview')
   const [search, setSearch] = useState('')
-  const [result, setResult] = useState<{ operation: string; evidence: Discovery }>()
+  const [result, setResult] = useState<{ operation: string; endpoint?: string; evidence: Discovery }>()
   const [details, setDetails] = useState(operation.operationId)
   const searchId = useId()
   const operationSelectId = useId()
-  const inspected = result?.operation === operation.operationId ? result.evidence : undefined
+  const endpoint = state.localAgent?.a2a
+  const inspected = result?.operation === operation.operationId && result.endpoint === endpoint ? result.evidence : undefined
+  const response = localA2aResponse ?? state.report.find(entry => entry.operation === operation.operationId
+    && entry.protocol === 'A2A' && entry.mode === mode && entry.status === 'PASSED')?.body
   const review = state.reviews[operation.operationId]
   const filter = search.toLowerCase().trim()
   const operations = state.operations.filter(item => [item.pathTemplate, item.operationId, item.method].some(value => value.toLowerCase().includes(filter)))
   const detail = state.operations.find(item => item.operationId === details)
   async function discover() {
     const evidence = await inspect(mode)
-    if (evidence) setResult({ operation: operation.operationId, evidence })
+    if (evidence) setResult({ operation: operation.operationId, endpoint, evidence })
   }
-  const contract = view === 'A2A Agent Card' ? inspected?.a2a : inspected?.mcp
 
   return <div className="inspection-workspace">
     <div className="inspection-heading"><h1>{agentName}</h1><button type="button" className="button secondary" onClick={editConfiguration}>Edit configuration</button></div>
@@ -59,8 +62,12 @@ export function StudioInspection({ state, operation, agentName, busy, selectOper
           onChange={event => selectOperation(event.target.value)}>{state.operations.filter(item => state.reviews[item.operationId]).map(item =>
             <option value={item.operationId} key={item.operationId}>{state.reviews[item.operationId].sandboxPost ? 'Sandbox POST' : item.method} {item.pathTemplate}</option>)}</select></div>
         <button type="button" className="button secondary" disabled={busy} onClick={() => { void discover() }}>Inspect protocols</button>
-        {contract !== undefined && <><JsonBlock value={contract} /><CopyJson value={contract} /></>}
-        {view === 'A2A Agent Card' && inspected?.a2aCatalog !== undefined && <details className="section-details"><summary>Structured operation catalog</summary><JsonBlock value={inspected.a2aCatalog} /></details>}
+        {view === 'A2A Agent Card' && inspected?.a2a !== undefined && <AgentCardView value={inspected.a2a} />}
+        {view === 'A2A Agent Card' && inspected?.a2aCatalog !== undefined && <OperationCatalogView value={inspected.a2aCatalog} />}
+        {view === 'A2A Agent Card' && response !== undefined && <section className="agent-card-view">
+          <h3>Latest A2A response</h3><JsonBlock value={response} />
+        </section>}
+        {view === 'MCP Tools' && inspected?.mcp !== undefined && <><JsonBlock value={inspected.mcp} /><CopyJson value={inspected.mcp} /></>}
       </>}
       {view === 'Playground' && playground}
       {view === 'Security' && <dl className="trace"><div><dt>Policy</dt><dd>Deny by default</dd></div>
@@ -71,4 +78,77 @@ export function StudioInspection({ state, operation, agentName, busy, selectOper
       {view === 'Verification' && <VerificationReport state={state} />}
     </section>
   </div>
+}
+
+type JsonObject = { [key: string]: Json }
+
+function jsonObject(value: Json | undefined): JsonObject | undefined {
+  return value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+}
+
+function jsonObjects(value: Json | undefined): JsonObject[] {
+  return Array.isArray(value) ? value.map(jsonObject).filter(item => item !== undefined) : []
+}
+
+function text(value: Json | undefined): string | undefined {
+  return typeof value === 'string' ? value : undefined
+}
+
+function AgentCardView({ value }: { value: Json }) {
+  const title = useId()
+  const card = jsonObject(value)
+  const interfaces = jsonObjects(card?.supportedInterfaces)
+  const extensions = jsonObjects(jsonObject(card?.capabilities)?.extensions)
+  const skills = jsonObjects(card?.skills)
+  const auth = Object.values(jsonObject(card?.securitySchemes) ?? {}).flatMap(item => {
+    const scheme = jsonObject(jsonObject(item)?.httpAuthSecurityScheme)
+    const name = text(scheme?.scheme)
+    const format = text(scheme?.bearerFormat)
+    return name ? [[name, format].filter(Boolean).join(' ')] : []
+  })
+  return <section className="agent-card-view" aria-labelledby={title}>
+    <h3 id={title}>{text(card?.name) ?? 'Agent Card'}</h3>
+    {text(card?.description) && <p>{text(card?.description)}</p>}
+    <dl className="trace">
+      {text(card?.version) && <div><dt>Card version</dt><dd>{text(card?.version)}</dd></div>}
+      {interfaces.map((binding, index) => <div key={index}><dt>Interface</dt>
+        <dd>{[text(binding.protocolBinding), text(binding.protocolVersion)].filter(Boolean).join(' ')}<br /><code>{text(binding.url)}</code></dd></div>)}
+      {auth.length > 0 && <div><dt>Caller authentication</dt><dd>{auth.join(', ')}</dd></div>}
+    </dl>
+    {skills.length > 0 && <div><h4>Skills</h4><ul className="contract-list">
+      {skills.map((skill, index) => <li key={index}><strong>{text(skill.name) || text(skill.id)}</strong>
+        {text(skill.description) && <p>{text(skill.description)}</p>}</li>)}</ul></div>}
+    {extensions.length > 0 && <div><h4>Extensions</h4><ul className="contract-list">{extensions.map((extension, index) =>
+      <li key={index}>{text(extension.description) && <p>{text(extension.description)}</p>}
+        <code>{text(extension.uri)}</code>{extension.required === true && <small className="extension-required">Required</small>}
+        {text(jsonObject(extension.params)?.catalogUrl) && <dl className="trace">
+          <div><dt>Catalog URL</dt><dd><code>{text(jsonObject(extension.params)?.catalogUrl)}</code></dd></div></dl>}
+      </li>)}</ul></div>}
+    <ContractJson label="Agent Card JSON" value={value} />
+  </section>
+}
+
+function OperationCatalogView({ value }: { value: Json }) {
+  const title = useId()
+  const operations = jsonObjects(jsonObject(value)?.operations)
+  return <section className="operation-catalog-view" aria-labelledby={title}>
+    <h3 id={title}>Authenticated operation catalog</h3>
+    {operations.length ? <ul className="contract-list catalog-operations">{operations.map((operation, index) =>
+      <li key={text(operation.operationId) ?? index}>
+        <h4><code>{text(operation.operationId)}</code></h4>
+        {text(operation.description) && <p>{text(operation.description)}</p>}
+        {operation.inputSchema !== undefined && <details className="section-details">
+          <summary>Input schema</summary><JsonBlock value={operation.inputSchema} />
+        </details>}
+        {operation.outputSchema !== undefined && <details className="section-details">
+          <summary>Projected output schema</summary><JsonBlock value={operation.outputSchema} />
+        </details>}
+      </li>)}</ul> : <p className="muted">The catalog returned no operations for this caller.</p>}
+    <ContractJson label="Operation catalog JSON" value={value} />
+  </section>
+}
+
+function ContractJson({ label, value }: { label: string; value: Json }) {
+  return <details className="section-details"><summary>{label}</summary><JsonBlock value={value} />
+    <CopyJson label="Copy JSON" value={value} /></details>
 }
