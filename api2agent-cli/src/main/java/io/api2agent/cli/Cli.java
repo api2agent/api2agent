@@ -61,7 +61,7 @@ public final class Cli {
         switch (arguments[0]) {
             case "studio" -> {
                 options(arguments, Set.of(), Set.of("json"));
-                StudioServer.openStudio(DeploymentPackage::archive);
+                StudioServer.openStudio(DeploymentPackage::archiveForStudio);
             }
             case "demo" -> {
                 var options = options(arguments, Set.of(), Set.of("check", "json"));

@@ -30,6 +30,7 @@ Local embedded visual setup, operation inspection, mock/live testing; no multi-t
 | SPEC-007/AC6 | SPEC-007/R1, R4 | An unapproved import URL and an imported Swagger 2.0 document receive distinct guidance. Both leave the current workspace intact. Unapproved URLs are refused before any download. |
 | SPEC-007/AC7 | SPEC-007/R2, R3, R4 | A provisioned Bearer-authenticated JSON POST can be reviewed and verified in a Live Sandbox. Each confirmation permits one protocol and one attempt. Replays, missing credentials or approval, out-of-scope paths and other environments cause zero upstream requests. The report exposes only the reviewed `ok` boolean. |
 | SPEC-007/AC8 | SPEC-007/R3, R4 | The report includes only the selected mode. Export requires a pass for every approved operation and enabled protocol in that mode. Live produces the validated deployment ZIP. Mock produces a deployment template marked as synthetic. Changing mode clears the previous evidence. |
+| SPEC-007/AC9 | SPEC-007/R4, SPEC-008/R4 | A rejected Live export identifies the invalid Protected service field when the package validator can classify the failure. The browser receives fixed guidance without supplied values and the operator can correct the field and retry with the same verification evidence. |
 
 ## Contracts and constraints
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.

@@ -53,6 +53,7 @@ java '-Dapi2agent.studio.sandbox=C:/path/to/studio-sandbox.json' -jar api2agent-
 The verification report shows the selected mode. Run each approved operation through every enabled protocol until the checks pass. Both modes use the same operation and protocol coverage rule.
 
 - **Live:** Complete **Protected service** in Security and provide a mounted file reference for each required credential. Use **Export deployment** after the Live checks pass. The ZIP uses the SPEC-008 package validator and excludes temporary credentials. You can fill in Protected service after testing when the operation reviews remain unchanged.
+- If Live export rejects a Protected service field, follow the field guidance, return to Security and retry. The error gives the expected format without echoing the submitted values.
 - **Mock:** Use **Export deployment template** after all selected Mock checks pass. The ZIP contains the reviewed configuration and instructions for completing deployment settings via the CLI. Its README identifies the verification as synthetic.
 
 The review download contains the versioned operation artifact, reviewed settings and canonical digests. Production runtime disables Studio.

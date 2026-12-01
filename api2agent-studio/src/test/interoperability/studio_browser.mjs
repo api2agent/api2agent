@@ -204,7 +204,7 @@ try {
       'Trusted issuer': 'https://login.example.test',
       'Authorized caller subjects': 'reviewer',
       'Upstream service identity': 'read-only',
-      'Pinned runtime image': 'example.test/api2agent:fixture',
+      'Pinned runtime image': 'example.test/api2agent:invalid-fixture-image',
       'RSA public key': 'Fixture public key',
       'getProduct productKey file reference': 'file:product_key',
     })) {
@@ -213,6 +213,15 @@ try {
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await page.getByText('Test passed', { exact: true }).waitFor()
     assert.equal(await exportDeployment.isEnabled(), true)
+    await exportDeployment.click()
+    const deploymentError = page.getByRole('alert').filter({ hasText: /Pinned runtime image.*SHA-256/ })
+    await deploymentError.waitFor()
+    assert.doesNotMatch(await deploymentError.innerText(), /invalid-fixture-image/)
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.getByText(/Who can access this service/).click()
+    await page.getByLabel('Pinned runtime image', { exact: true }).fill('example.test/api2agent@sha256:' + 'a'.repeat(64))
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByText('Test passed', { exact: true }).waitFor()
     const exported = page.waitForEvent('download')
     await exportDeployment.click()
     assert.equal((await exported).suggestedFilename(), 'api2agent-deployment.zip')

@@ -5,16 +5,19 @@ import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import io.api2agent.a2a.A2aEndpoint;
 import io.api2agent.core.OperationCatalog.SecurityScheme;
 import io.api2agent.openapi.CatalogArtifact;
 import io.api2agent.rest.OutboundNetwork;
 import io.api2agent.rest.RestExecutor;
+import io.api2agent.security.JwtCallerAuthentication;
 import io.api2agent.security.ReviewedResourceScope;
 import io.api2agent.security.ScopedCredentials;
 import io.api2agent.security.SecurityRuntime;
 import java.net.InetAddress;
 import java.net.URI;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.X509EncodedKeySpec;
@@ -24,6 +27,8 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import javax.net.ssl.SSLContext;
+
+import static io.api2agent.studio.StudioDeployment.Problem.*;
 
 record DeploymentReview(URI origin, URI issuer, RSAPublicKey key, Set<String> mcpScopes, CatalogArtifact artifact,
                         ReviewedResourceScope scope, Map<String, Operation> operations,
@@ -47,10 +52,9 @@ record DeploymentReview(URI origin, URI issuer, RSAPublicKey key, Set<String> mc
                 "oauthClients", "runtimeImage");
         fields(policy, "version", "operations");
         require(version(config.path("version"), 1) && version(policy.path("version"), 1));
-        var origin = https(config.path("publicOrigin"));
-        require(origin.getRawPath().isEmpty());
-        var issuer = https(config.path("issuer"));
-        var key = key(text(config.path("publicKeyPem"), 8192));
+        var origin = protectedAddress(config.path("publicOrigin"), true);
+        var issuer = protectedAddress(config.path("issuer"), false);
+        var key = key(config.path("publicKeyPem"));
         text(config.path("runtimeImage"), 512);
         var mcpScopes = strings(config.path("requiredMcpScopes"), 16, 128);
         var tokens = tokenRoutes(config.path("tokenRoutes"));
@@ -196,16 +200,31 @@ record DeploymentReview(URI origin, URI issuer, RSAPublicKey key, Set<String> mc
         return Set.copyOf(peers);
     }
 
-    private static RSAPublicKey key(String pem) throws Exception {
+    private static RSAPublicKey key(JsonNode value) {
         String header = "-----BEGIN PUBLIC KEY-----";
         String footer = "-----END PUBLIC KEY-----";
-        var normalized = pem.strip();
-        require(normalized.startsWith(header) && normalized.endsWith(footer));
-        var encoded = normalized.substring(header.length(), normalized.length() - footer.length()).replaceAll("[\\r\\n]", "");
-        var decoded = Base64.getDecoder().decode(encoded);
-        var publicKey = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(decoded));
-        require(publicKey instanceof RSAPublicKey rsa && rsa.getModulus().bitLength() >= 2048 && rsa.getModulus().bitLength() <= 8192);
-        return (RSAPublicKey) publicKey;
+        try {
+            var normalized = text(value, 8192).strip();
+            require(normalized.startsWith(header) && normalized.endsWith(footer));
+            var encoded = normalized.substring(header.length(), normalized.length() - footer.length()).replaceAll("[\\r\\n]", "");
+            var decoded = Base64.getDecoder().decode(encoded);
+            var publicKey = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(decoded));
+            require(publicKey instanceof RSAPublicKey rsa && rsa.getModulus().bitLength() >= 2048 && rsa.getModulus().bitLength() <= 8192);
+            return (RSAPublicKey) publicKey;
+        } catch (IllegalArgumentException | GeneralSecurityException invalid) {
+            throw new CliProblem(INVALID_RSA_PUBLIC_KEY);
+        }
+    }
+
+    private static URI protectedAddress(JsonNode value, boolean originOnly) {
+        try {
+            var address = https(value);
+            require(!originOnly || address.getRawPath().isEmpty()
+                    && JwtCallerAuthentication.validSubject(address.resolve(A2aEndpoint.PATH).toASCIIString()));
+            return address;
+        } catch (IllegalArgumentException invalid) {
+            throw new CliProblem(originOnly ? INVALID_PUBLIC_ORIGIN : INVALID_TRUSTED_ISSUER);
+        }
     }
 
     private static URI https(JsonNode node) {

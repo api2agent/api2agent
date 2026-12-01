@@ -37,6 +37,8 @@ Complete `deployment.json` before you export. Unknown fields, unsupported versio
 
 Keep raw credentials in a private directory outside the package. Match each file basename to its reference. API key and bearer files contain the value. Basic files contain `username:password`. For OAuth use the client secret. Rotate credentials and inbound trust through a controlled restart. Package checks validate integrity and configuration without contacting the upstream. Keep an authenticated copy of the package lock and verify the image separately.
 
+Export diagnostics identify invalid origins, issuers, RSA public keys, caller subjects, service identities, image digests and credential references without echoing operator input.
+
 ## Run the container
 
 For local development, build the image from the completed Maven reactor with `docker build --platform linux/amd64 -t api2agent:local .`. Use a trusted registry digest when distributing a package. For deployments, keep the generated `compose.yaml` next to the package files and follow the package README.

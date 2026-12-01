@@ -112,7 +112,7 @@ public final class JwtCallerAuthentication {
         return issuer.toString().equals(expectedIssuer.toString()) && audience.equals(expectedAudience.toString());
     }
 
-    static boolean validSubject(String value) {
+    public static boolean validSubject(String value) {
         return value != null && value.length() <= 256 && !value.isBlank() && value.equals(value.strip())
                 && value.codePoints().noneMatch(Character::isISOControl);
     }

@@ -158,7 +158,14 @@ final class StudioEndpoint extends HttpServlet {
                     var review = session.workspace().configuration();
                     boolean mock = "MOCK".equals(session.workspace().verificationMode());
                     if (mock) fields(input);
-                    var archive = mock ? StudioDeploymentTemplate.archive(review) : deployment.export(review, input);
+                    byte[] archive;
+                    try {
+                        archive = mock ? StudioDeploymentTemplate.archive(review) : deployment.export(review, input);
+                    } catch (StudioDeployment.Rejected rejected) {
+                        var problem = rejected.problem();
+                        error(response, 400, problem.name(), problem.guidance());
+                        return;
+                    }
                     if (!boundary.permits(admin, session.guard(), csrf)) {
                         error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
                         return;
