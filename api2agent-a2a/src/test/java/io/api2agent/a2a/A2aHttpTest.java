@@ -2,14 +2,26 @@ package io.api2agent.a2a;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import io.api2agent.openapi.LocalOpenApiConverter;
+import io.api2agent.rest.OutboundNetwork;
 import io.api2agent.rest.RestExecutor;
+import io.api2agent.security.JwtCallerAuthentication;
+import io.api2agent.security.ReviewedResourceScope;
+import io.api2agent.security.SecuredInvocation;
 import java.io.ByteArrayInputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.interfaces.RSAPublicKey;
+import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -46,6 +58,46 @@ class A2aHttpTest {
                     .path("operations").isEmpty());
             assertEquals(0, fixture.lookups.get());
             assertEquals(0, fixture.requests.get());
+        }
+    }
+
+    @Test
+    void sandboxCatalogExposesTheRequiredBodyOnlyToTheGrantedCaller() throws Exception {
+        try (var fixture = new A2aFixture(directory)) {
+            var source = Files.writeString(directory.resolve("post.json"), """
+                    {"openapi":"3.0.3","info":{"title":"Sandbox","version":"1"},
+                     "components":{"securitySchemes":{"bearer":{"type":"http","scheme":"bearer"}}},
+                     "paths":{"/sample":{"post":{"operationId":"sample","security":[{"bearer":[]}],
+                      "requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"string","nullable":true}}}},
+                      "responses":{"200":{"description":"Accepted","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"type":"boolean"}}}}}}}}}}}
+                    """);
+            var review = Files.writeString(directory.resolve("post-review.json"), """
+                    {"version":1,"metadataReviewed":true,"operations":{"sample":
+                      {"serverUrl":"https://sandbox.example","securityAlternative":0,"confirmedNoAuthentication":false}}}
+                    """);
+            var converter = new LocalOpenApiConverter();
+            var artifact = converter.export(converter.inspect(source), review);
+            var scope = new ReviewedResourceScope(Set.of(new ReviewedResourceScope.Grant("reader", "sample", "service", "/sample")));
+            var binding = new RestExecutor.Binding(true, false, Set.of("reader"), Set.of("reader"), "service",
+                    Map.of("bearer", "fixture:sample"), Set.of("/ok"), false);
+            var executor = RestExecutor.forStudioPost(artifact, artifact.sha256(), Map.of("sample", binding),
+                    RestExecutor.Limits.defaults(), scope, ignored -> fail("Discovery must not look up a credential"),
+                    new OutboundNetwork(Set.of(), SSLContext.getDefault()), ignored -> {}, "sample", null);
+            var auth = new JwtCallerAuthentication(A2aFixture.ISSUER, A2aFixture.RESOURCE.toString(),
+                    (RSAPublicKey) fixture.key.getPublic(), Clock.systemUTC());
+            var invocation = new SecuredInvocation(auth, executor);
+            var reads = new A2aReads(invocation, Map.of());
+            var header = List.of(fixture.bearer("reader"));
+            var reader = invocation.authenticate(header);
+            var schema = reads.catalog(reader).at("/operations/0/inputSchema");
+            assertEquals(JSON.readTree("[\"body\"]"), schema.path("required"));
+            assertEquals(JSON.readTree("{\"type\":[\"string\",\"null\"]}"), schema.at("/properties/body"));
+            var outsider = invocation.authenticate(List.of(fixture.bearer("outsider")));
+            assertTrue(reads.catalog(outsider).path("operations").isEmpty());
+            assertEquals(RestExecutor.Code.INVALID_ARGUMENTS,
+                    reads.invoke(reader, header, "sample", JSON.createObjectNode()).code());
+            assertEquals(RestExecutor.Code.ACCESS_DENIED,
+                    reads.invoke(reader, header, "sample", JSON.createObjectNode().putNull("body")).code());
         }
     }
 

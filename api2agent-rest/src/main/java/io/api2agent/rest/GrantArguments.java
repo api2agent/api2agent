@@ -12,7 +12,8 @@ import java.util.HashMap;
 final class GrantArguments {
     private GrantArguments() {}
 
-    static boolean applicable(ReviewedOperation.Prepared prepared, String grantedPath, JsonNode profile, int limit) {
+    static boolean applicable(ReviewedOperation.Prepared prepared, String grantedPath, JsonNode profile, int limit,
+                              boolean parametersOnly) {
         var operation = prepared.operation();
         var template = Arguments.absolutePath(operation, operation.pathTemplate()).split("/", -1);
         var segments = grantedPath.split("/", -1);
@@ -54,7 +55,8 @@ final class GrantArguments {
             var snapshot = ReviewedOperation.JSON.readTree(ReviewedOperation.boundedJson(envelope, limit));
             var normalized = snapshot.path("parameters");
             return nonPath.properties().stream().allMatch(group -> group.getValue().equals(normalized.get(group.getKey())))
-                    && Arguments.serialize(prepared, snapshot, limit).path().equals(grantedPath);
+                    && (parametersOnly ? Arguments.serializeGrant(prepared, snapshot, limit)
+                            : Arguments.serialize(prepared, snapshot, limit)).path().equals(grantedPath);
         } catch (Failure | IOException | IllegalArgumentException invalid) {
             return false;
         }
