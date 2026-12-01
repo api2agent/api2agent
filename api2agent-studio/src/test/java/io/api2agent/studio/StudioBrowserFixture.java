@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import io.api2agent.rest.OutboundNetwork;
 import io.api2agent.security.ScopedCredentials;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
@@ -20,10 +21,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipOutputStream;
 import javax.net.ssl.SSLContext;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class StudioBrowserFixture {
     @Test
@@ -53,6 +55,7 @@ class StudioBrowserFixture {
         var business = new AtomicInteger();
         var tokens = new AtomicInteger();
         var imports = new AtomicInteger();
+        var exports = new AtomicInteger();
         var authorization = "Basic " + Base64.getEncoder().encodeToString(("studio:" + marker).getBytes(StandardCharsets.UTF_8));
         var regular = StudioLiveFixture.spec(destination);
         var oauth = (ObjectNode) StudioJson.JSON.readTree(regular);
@@ -88,12 +91,23 @@ class StudioBrowserFixture {
             var connections = new StudioConnections(Set.of(new OutboundNetwork.Route(destination, Set.of(peer))),
                     Set.of(new OutboundNetwork.Route(token, Set.of(peer))), Map.of(token, new ScopedCredentials.OAuthClient(destination, token, "studio")),
                     Set.of(new OutboundNetwork.Route(file, Set.of(peer)), new OutboundNetwork.Route(oauthFile, Set.of(peer))), Set.of(), Set.of());
-            try (var studio = StudioServer.start(0, connections)) {
+            try (var studio = StudioServer.start(0, connections, false, (review, deployment) -> {
+                assertEquals("file:product_key", deployment.at("/operations/getProduct/credentials/productKey").asText());
+                assertEquals("/products/p-1", review.at("/reviews/getProduct/resourcePath").asText());
+                assertFalse(review.toString().contains(marker));
+                exports.incrementAndGet();
+                var bytes = new ByteArrayOutputStream();
+                try (var zip = new ZipOutputStream(bytes)) {
+                    zip.finish();
+                }
+                return bytes.toByteArray();
+            })) {
                 var details = details(studio);
                 details.putObject("sandbox").put("source", file.toASCIIString()).put("oauthSource", oauthFile.toASCIIString()).put("credential", marker);
                 waitForBrowser(directory, details);
             }
             assertTrue(imports.get() == 2 && business.get() == 4 && tokens.get() == 1, "Expected two imports, four Live reads and one token check");
+            assertEquals(1, exports.get());
         } finally {
             SSLContext.setDefault(previous);
             upstream.stop(0);

@@ -1,8 +1,15 @@
 package io.api2agent.studio;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.api2agent.rest.OutboundNetwork;
+import java.io.ByteArrayInputStream;
+import java.net.InetAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
 
 import static io.api2agent.studio.StudioJson.JSON;
@@ -189,7 +196,7 @@ class StudioCorrectiveContractTest {
     }
 
     @Test
-    void directDeploymentRequestCannotBypassCurrentLiveEvidence() throws Exception {
+    void directDeploymentRequestCannotBypassCurrentVerificationEvidence() throws Exception {
         var exports = new AtomicInteger();
         var connections = new StudioConnections(Set.of(), Set.of(), java.util.Map.of());
         try (var studio = StudioServer.start(0, connections, false, (review, deployment) -> {
@@ -203,6 +210,76 @@ class StudioCorrectiveContractTest {
             assertEquals(400, browser.request("POST", "/deployment", "{}", true).statusCode());
             assertEquals(0, exports.get());
         }
+    }
+
+    @Test
+    void mockTemplateRequiresEveryReviewedOperationAndProtocolInMockMode() throws Exception {
+        var route = new OutboundNetwork.Route(URI.create("https://inventory.example"), Set.of(InetAddress.ofLiteral("192.0.2.10")));
+        var connections = new StudioConnections(Set.of(route), Set.of(), java.util.Map.of());
+        try (var studio = StudioServer.start(0, connections, false, (review, deployment) -> fail("Mock must not use the production exporter"));
+             var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            var source = JSON.createObjectNode().put("filename", "inventory.yaml").put("source", SOURCE + """
+                      /status:
+                        get:
+                          operationId: readStatus
+                          security: []
+                          responses: {'204': {description: No content}}
+                    """);
+            browser.json("POST", "/import", source.toString());
+            browser.json("POST", "/wizard", "{\"mode\":\"MOCK\"}");
+            browser.json("POST", "/review", selection(true));
+            var state = browser.json("POST", "/review", """
+                    {"operation":"readStatus","serverUrl":"https://inventory.example","confirmedNoAuthentication":true,
+                     "protocols":["A2A","MCP"],"resourcePath":"/status","argumentProfile":{},"outputPointers":[],
+                     "peers":[],"liveAllowed":false,"excludedUnsupported":true}
+                    """);
+            assertEquals(4, state.path("report").size());
+            assertTrue(state.path("report").valueStream().allMatch(entry -> "MOCK".equals(entry.path("mode").asText())));
+            assertEquals(400, browser.request("POST", "/verify", """
+                    {"operation":"readStatus","protocol":"MCP","mode":"LIVE","confirmedLive":true,"arguments":{}}
+                    """, true).statusCode());
+            for (String protocol : Set.of("A2A", "MCP")) {
+                var result = browser.json("POST", "/verify", """
+                        {"operation":"getInventory","mode":"MOCK","protocol":"%s",
+                         "arguments":{"parameters":{"path":{"id":"in-stock"}}}}
+                        """.formatted(protocol));
+                assertEquals("PASSED", result.path("status").asText(), result::toString);
+            }
+            assertEquals(400, browser.download("/deployment").statusCode());
+            verifyMockStatus(browser, "MCP");
+            assertEquals(400, browser.download("/deployment").statusCode());
+            verifyMockStatus(browser, "A2A");
+            var archive = browser.download("/deployment");
+            assertEquals(200, archive.statusCode());
+            assertTrue(archive.headers().firstValue("Content-Disposition").orElseThrow().contains("deployment-template.zip"));
+            var files = new HashMap<String, String>();
+            try (var zip = new ZipInputStream(new ByteArrayInputStream(archive.body()))) {
+                for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                    files.put(entry.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+            assertEquals(Set.of("README.md", "review.json"), files.keySet());
+            assertTrue(files.get("README.md").contains("synthetic"));
+            assertEquals(browser.json("GET", "/configuration", null), JSON.readTree(files.get("review.json")));
+            browser.json("POST", "/invalidate-results", "{\"operation\":\"readStatus\",\"protocols\":[\"MCP\"]}");
+            assertEquals(400, browser.download("/deployment").statusCode());
+            verifyMockStatus(browser, "MCP");
+            assertEquals(200, browser.download("/deployment").statusCode());
+            var live = browser.json("POST", "/wizard", """
+                    {"mode":"LIVE","serverUrl":"https://inventory.example","destinationConfirmed":true}
+                    """);
+            assertTrue(live.path("reviews").isEmpty());
+            assertTrue(live.path("report").isEmpty());
+            assertEquals(400, browser.download("/deployment").statusCode());
+        }
+    }
+
+    private static void verifyMockStatus(StudioHttpTest.Browser browser, String protocol) throws Exception {
+        var result = browser.json("POST", "/verify", """
+                {"operation":"readStatus","protocol":"%s","mode":"MOCK","arguments":{}}
+                """.formatted(protocol));
+        assertEquals("PASSED", result.path("status").asText(), result::toString);
     }
 
     private static JsonNode imported(StudioHttpTest.Browser browser) throws Exception {

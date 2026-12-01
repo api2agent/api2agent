@@ -151,16 +151,21 @@ final class StudioEndpoint extends HttpServlet {
             }
             try {
                 if (path.equals("/api/deployment") && admin.method().equals("POST")) {
-                    if (deployment == null || !session.workspace().hasLiveEvidence()) {
-                        throw new IllegalArgumentException("Pass Live verification before exporting.");
+                    if (deployment == null || !session.workspace().hasDeploymentEvidence()) {
+                        error(response, 400, "DEPLOYMENT_NOT_READY", "Complete verification for all reviewed operations and protocols in the selected mode.");
+                        return;
                     }
-                    var archive = deployment.export(session.workspace().configuration(), input);
+                    var review = session.workspace().configuration();
+                    boolean mock = "MOCK".equals(session.workspace().verificationMode());
+                    if (mock) fields(input);
+                    var archive = mock ? StudioDeploymentTemplate.archive(review) : deployment.export(review, input);
                     if (!boundary.permits(admin, session.guard(), csrf)) {
                         error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
                         return;
                     }
                     response.setContentType("application/zip");
-                    response.setHeader("Content-Disposition", "attachment; filename=api2agent-deployment.zip");
+                    response.setHeader("Content-Disposition", "attachment; filename="
+                            + (mock ? "api2agent-deployment-template.zip" : "api2agent-deployment.zip"));
                     response.setContentLength(archive.length);
                     response.getOutputStream().write(archive);
                     return;
@@ -329,7 +334,7 @@ final class StudioEndpoint extends HttpServlet {
             case "/api/secret" -> "Enter a value for a credential in the reviewed authentication alternative.";
             case "/api/wizard" -> "Check the agent name, enabled protocols and approved connection.";
             case "/api/check-connection" -> "Check the approved destination, authentication settings and credentials.";
-            case "/api/deployment" -> "Pass a Live test and finish the protected access settings and durable file references.";
+            case "/api/deployment" -> "Check the deployment inputs, including protected access and durable file references for Live.";
             case "/api/verify", "/api/inspect" -> "Check the operation review, selected protocol, sandbox credentials and Live confirmation.";
             default -> "Complete the operation review first.";
         };

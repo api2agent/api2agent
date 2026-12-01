@@ -50,7 +50,12 @@ In Security, select **This operation does not require credentials** for each sel
 java '-Dapi2agent.studio.sandbox=C:/path/to/studio-sandbox.json' -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
 ```
 
-The review download contains the versioned operation artifact, reviewed settings and canonical digests. With the CLI launcher, pass Live verification and complete Protected service in Security to export the deployment ZIP. The export uses the SPEC-008 package validator and excludes temporary credentials. Production runtime disables Studio.
+The verification report shows the selected mode. Run each approved operation through every enabled protocol until the checks pass. Both modes use the same operation and protocol coverage rule.
+
+- **Live:** Complete **Protected service** in Security and provide a mounted file reference for each required credential. Use **Export deployment** after the Live checks pass. The ZIP uses the SPEC-008 package validator and excludes temporary credentials. You can fill in Protected service after testing when the operation reviews remain unchanged.
+- **Mock:** Use **Export deployment template** after all selected Mock checks pass. The ZIP contains the reviewed configuration and instructions for completing deployment settings via the CLI. Its README identifies the verification as synthetic.
+
+The review download contains the versioned operation artifact, reviewed settings and canonical digests. Production runtime disables Studio.
 
 ## Verify an authorized sandbox POST
 
