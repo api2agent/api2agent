@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { ErrorNotice, Method } from './controls'
-import { reviewable } from './model'
+import { reviewable, sandboxPostCandidate } from './model'
 import type { StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { StepFooter } from './wizard-fields'
@@ -35,7 +35,7 @@ export function ImportStep({ state, busy, error = '', source, approvedSources, i
   const [originalSource, setOriginalSource] = useState<SourceSummary>()
   const loaded = source !== undefined || state.operations.length > 0
   const choosing = !loaded || replacing && originalSource === source
-  const candidate = state.operations.some(reviewable)
+  const candidate = state.operations.some(operation => reviewable(operation) || !state.demo && sandboxPostCandidate(operation))
   const address = url.trim()
   const invalidAddress = address.length > 0 && !/^https:\/\/[^\s]+$/i.test(address)
   const canImport = !!file || !!address && !invalidAddress
@@ -68,7 +68,7 @@ export function ImportStep({ state, busy, error = '', source, approvedSources, i
     return <form className="wizard-form" onSubmit={event => { event.preventDefault(); if (candidate) next() }}>
       <SourceResult state={state} source={source} />
       <div className="wizard-inline-actions"><button className="button secondary" type="button" onClick={replace} disabled={busy}>Replace source</button></div>
-      <StepFooter busy={busy} reason={!candidate ? 'Choose a source with an available read operation.' : undefined} />
+      <StepFooter busy={busy} reason={!candidate ? 'Choose a source with a read operation or a provisioned sandbox POST.' : undefined} />
     </form>
   }
 
@@ -148,7 +148,10 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
     {problems.length > 0 && <details className="section-details"><summary>{compatibilityDetails}</summary>
       <ul className="operation-list">{problems.map(operation => <li key={operation.operationId} className="operation-row">
         <span className="endpoint"><Method method={operation.method} /><code>{operation.pathTemplate}</code></span>
-        <small className="operation-meta">{operation.diagnostics[0]?.message || 'This operation stays blocked.'}</small>
+        <small className="operation-meta">{sandboxPostCandidate(operation) && !state.demo
+          ? 'Sandbox POST. Review it after connecting to an approved Live sandbox.'
+          : operation.diagnostics[0]?.message || (operation.method === 'POST'
+            ? 'Sandbox POST locked. The local launcher must provision this operation.' : 'This operation stays blocked.')}</small>
       </li>)}</ul>
     </details>}
   </>

@@ -8,6 +8,7 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'DELETE'
   body?: unknown
   csrf?: string
+  connectionFailure?: string
 }
 
 async function studioResponse(endpoint: string, options: RequestOptions, accept: string): Promise<Response> {
@@ -22,7 +23,7 @@ async function studioResponse(endpoint: string, options: RequestOptions, accept:
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     })
   } catch {
-    throw new Error('The connection to Studio was interrupted. Keep the Studio terminal open and try again.')
+    throw new Error(options.connectionFailure ?? 'The connection to Studio was interrupted. Keep the Studio terminal open and try again.')
   }
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { code?: string; message?: string }
@@ -33,7 +34,10 @@ async function studioResponse(endpoint: string, options: RequestOptions, accept:
 
 export async function studioRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const response = await studioResponse(endpoint, options, 'application/json')
-  return response.status === 204 ? undefined as T : await response.json() as T
+  if (response.status === 204) return undefined as T
+  return response.json().catch(failure => {
+    throw options.connectionFailure ? new Error(options.connectionFailure) : failure
+  }) as Promise<T>
 }
 
 export async function downloadDeployment(settings: unknown, csrf: string) {

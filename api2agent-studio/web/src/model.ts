@@ -3,6 +3,7 @@ export type Protocol = typeof protocols[number]
 export type Mode = 'MOCK' | 'LIVE'
 export type Location = 'path' | 'query' | 'header' | 'cookie'
 export type Group = 'path' | 'query' | 'headers' | 'cookies'
+export const sandboxBodyLimit = 65_536
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 
@@ -22,11 +23,14 @@ export interface Operation {
   serverOptions: string[]
   provisionedPeers?: Record<string, string[]>
   provisionedCredentials?: Record<string, Record<string, string[]>>
+  sandboxPostDestinations?: string[]
+  sandboxPostResources?: Record<string, string[]>
   oauthClients?: Record<string, { clientId: string; tokenUrl: string; issuer: string; peers?: string[] }>
   tags?: string[]
   status: 'SUPPORTED' | 'REQUIRES_CONFIGURATION' | 'UNSUPPORTED'
   diagnostics: { code: string; message: string }[]
   parameters: Parameter[]
+  requestBody?: { required: boolean; mediaType: string; schema: { dialect: string; json: string } } | null
   responses: { status: number; mediaType?: string; description?: string; schema?: { dialect: string; json: string } }[]
   security: {
     alternatives: Record<string, string[]>[]
@@ -36,7 +40,18 @@ export interface Operation {
 
 export type FieldValues = Record<string, string>
 export type ArgumentProfile = Partial<Record<Exclude<Group, 'path'>, Record<string, Json>>>
-export type Arguments = { parameters?: Partial<Record<Group, Record<string, Json>>> }
+export type Arguments = { parameters?: Partial<Record<Group, Record<string, Json>>>; body?: Json }
+
+export interface VerificationInput {
+  operation: string
+  protocol: Protocol
+  mode: Mode
+  confirmedLive: boolean
+  arguments: Arguments
+  confirmedPost?: true
+  confirmationId?: string
+  bodyJson?: string
+}
 
 export interface ReviewInput {
   operation: string
@@ -50,6 +65,7 @@ export interface ReviewInput {
   outputPointers: string[]
   peers: string[]
   liveAllowed: boolean
+  sandboxPost?: boolean
 }
 
 export interface Review extends Omit<ReviewInput, 'operation' | 'securityAlternative'> {
@@ -105,6 +121,7 @@ export interface ReviewDraft {
   outputPointers: string
   peers: string
   liveAllowed: boolean
+  sandboxPost: boolean
 }
 
 interface ScalarSchema {
@@ -208,7 +225,7 @@ export function buildArguments(operation: Operation, fields: FieldValues, profil
 }
 
 export function reviewPayload(operation: Operation, draft: ReviewDraft): ReviewInput {
-  return {
+  const payload: ReviewInput = {
     operation: operation.operationId,
     serverUrl: draft.serverUrl.trim(),
     securityAlternative: draft.securityAlternative === '' ? undefined : Number(draft.securityAlternative),
@@ -222,6 +239,24 @@ export function reviewPayload(operation: Operation, draft: ReviewDraft): ReviewI
     peers: draft.liveAllowed ? draft.peers.split(/\s+/).filter(Boolean) : [],
     liveAllowed: draft.liveAllowed,
   }
+  if (operation.method === 'POST') {
+    if (!draft.sandboxPost || !payload.liveAllowed || !sandboxPostCandidate(operation)) {
+      throw new Error('Approve the sandbox POST to continue.')
+    }
+    if (!sandboxPostPaths(operation, payload.serverUrl).includes(payload.resourcePath)) {
+      throw new Error('Choose a provisioned resource path for the sandbox POST.')
+    }
+    const peers = knownPeers(operation, payload.serverUrl)
+    if (!peers.length || !sameValues([...payload.peers].sort(), [...peers].sort())) {
+      throw new Error('Use the provisioned peers for the sandbox POST.')
+    }
+    if (payload.securityAlternative === undefined || !sandboxPostBearer(operation, payload.securityAlternative)) {
+      throw new Error('Choose Bearer authentication for the sandbox POST.')
+    }
+    if (!sameValues(payload.outputPointers, ['/ok'])) throw new Error('Use /ok as the sandbox POST response field.')
+    payload.sandboxPost = true
+  }
+  return payload
 }
 
 function sameValues(one: Json, two: Json): boolean {
@@ -237,6 +272,7 @@ export function reviewChanges(payload: ReviewInput, saved?: Review): boolean {
   return !saved || payload.serverUrl !== saved.serverUrl || payload.securityAlternative !== (saved.securityAlternative ?? undefined)
     || payload.confirmedNoAuthentication !== saved.confirmedNoAuthentication || payload.resourcePath !== saved.resourcePath
     || payload.allowNonHeaderApiKeys !== saved.allowNonHeaderApiKeys
+    || Boolean(payload.sandboxPost) !== Boolean(saved.sandboxPost)
     || payload.liveAllowed !== saved.liveAllowed || !sameValues([...payload.protocols].sort(), [...saved.protocols].sort())
     || !sameValues(payload.outputPointers, saved.outputPointers) || !sameValues([...payload.peers].sort(), [...saved.peers].sort())
     || !sameValues(payload.argumentProfile, saved.argumentProfile)
@@ -245,6 +281,59 @@ export function reviewChanges(payload: ReviewInput, saved?: Review): boolean {
 export function knownPeers(operation: Operation, serverUrl: string): string[] {
   const peers = operation.provisionedPeers ?? {}
   return Object.hasOwn(peers, serverUrl) ? peers[serverUrl] : []
+}
+
+export function sandboxPostCandidate(operation: Operation): boolean {
+  return operation.method === 'POST' && operation.status !== 'UNSUPPORTED' && !!operation.sandboxPostDestinations?.length
+}
+
+export function sandboxPostPaths(operation: Operation, serverUrl: string): string[] {
+  const resources = operation.sandboxPostResources ?? {}
+  return operation.sandboxPostDestinations?.includes(serverUrl) && Object.hasOwn(resources, serverUrl) ? resources[serverUrl] : []
+}
+
+export function sandboxPostBearer(operation: Operation, index: number): boolean {
+  const alternative = operation.security.alternatives[index]
+  const names = Object.keys(alternative ?? {})
+  return names.length === 1 && alternative[names[0]].length === 0 && operation.security.schemes[names[0]]?.type === 'bearer'
+}
+
+export function sandboxPostAvailable(operation: Operation, wizard: Pick<NonNullable<StudioState['wizard']>,
+  'mode' | 'environment' | 'serverUrl' | 'destinationConfirmed'> | undefined, demo: boolean): boolean {
+  return !demo && sandboxPostCandidate(operation) && wizard?.mode === 'LIVE' && wizard.environment === 'sandbox'
+    && wizard.destinationConfirmed && !!sandboxPostPaths(operation, wizard.serverUrl).length && !!knownPeers(operation, wizard.serverUrl).length
+}
+
+export function verificationProtocols(enabled: Protocol[], selection: Protocol | 'BOTH', sandboxPost: boolean): Protocol[] {
+  if (selection === 'BOTH') return sandboxPost ? [] : enabled
+  return enabled.includes(selection) ? [selection] : []
+}
+
+export function verificationPayload(operation: Operation, protocol: Protocol, mode: Mode, confirmedLive: boolean, args: Arguments,
+  confirmationId?: string, bodyText = ''): VerificationInput {
+  const request = { operation: operation.operationId, protocol, mode, confirmedLive, arguments: args }
+  if (operation.method !== 'POST') return request
+  if (mode !== 'LIVE' || !confirmedLive || !confirmationId) throw new Error('Confirm the live sandbox POST before running it.')
+  const approval: VerificationInput = { ...request, confirmedPost: true, confirmationId }
+  if (new TextEncoder().encode(bodyText).length > sandboxBodyLimit) throw new Error('The JSON request body must fit within 64 KiB.')
+  if (/^[\t\n\r ]*$/.test(bodyText)) {
+    if (operation.requestBody?.required && args.body === undefined) throw new Error('The JSON request body is required.')
+    return approval
+  }
+  if (args.body !== undefined) throw new Error('Send only one request body.')
+  if (operation.requestBody?.mediaType !== 'application/json') throw new Error('This operation has no JSON request body.')
+  try {
+    JSON.parse(bodyText)
+  } catch {
+    throw new Error('Enter a valid JSON request body.')
+  }
+  return { ...approval, bodyJson: bodyText }
+}
+
+export function sandboxPostExportReason(reviews: Record<string, { sandboxPost?: boolean }>): string | undefined {
+  if (Object.values(reviews).some(review => review.sandboxPost)) {
+    return 'Remove all sandbox POST operations in Security to export a deployment or download the review.'
+  }
 }
 
 function absoluteTemplate(operation: Operation, url: string): string {
@@ -300,7 +389,10 @@ export function pathArguments(operation: Operation, url: string, resourcePath: s
 }
 
 export function newDraft(operation: Operation, demo: boolean, saved?: Review): ReviewDraft {
-  const serverUrl = saved?.serverUrl ?? (operation.serverOptions.length === 1 ? operation.serverOptions[0] : '')
+  const post = sandboxPostCandidate(operation)
+  const servers = post ? operation.sandboxPostDestinations ?? [] : operation.serverOptions
+  const serverUrl = saved?.serverUrl ?? (servers.length === 1 ? servers[0] : '')
+  const alternatives = operation.security.alternatives.flatMap((_, index) => !post || sandboxPostBearer(operation, index) ? [index] : [])
   const profile = saved?.argumentProfile ?? {}
   const argumentProfile = Object.fromEntries(operation.parameters.filter(parameter => isFixed(parameter, profile)).map(parameter => {
     const group = groupFor[parameter.location] as Exclude<Group, 'path'>
@@ -309,15 +401,16 @@ export function newDraft(operation: Operation, demo: boolean, saved?: Review): R
   }))
   return {
     serverUrl,
-    securityAlternative: saved ? String(saved.securityAlternative ?? '') : operation.security.alternatives.length === 1 ? '0' : '',
+    securityAlternative: saved ? String(saved.securityAlternative ?? '') : alternatives.length === 1 ? String(alternatives[0]) : '',
     confirmedNoAuthentication: saved?.confirmedNoAuthentication ?? false,
     allowNonHeaderApiKeys: saved?.allowNonHeaderApiKeys ?? false,
     protocols: saved?.protocols ?? [...protocols],
-    resourcePath: saved?.resourcePath ?? suggestResourcePath(operation, serverUrl, demo),
+    resourcePath: saved?.resourcePath ?? (post ? sandboxPostPaths(operation, serverUrl)[0] ?? '' : suggestResourcePath(operation, serverUrl, demo)),
     argumentProfile,
-    outputPointers: saved?.outputPointers.map(pointer => pointer === '' ? '""' : pointer).join('\n') ?? (demo ? '/id' : ''),
+    outputPointers: saved?.outputPointers.map(pointer => pointer === '' ? '""' : pointer).join('\n') ?? (post ? '/ok' : demo ? '/id' : ''),
     peers: saved?.peers.length ? saved.peers.join('\n') : knownPeers(operation, serverUrl).join('\n'),
     liveAllowed: saved?.liveAllowed ?? false,
+    sandboxPost: saved?.sandboxPost ?? false,
   }
 }
 

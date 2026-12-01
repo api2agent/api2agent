@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Method, TypedFields } from './controls'
-import { responseFields, reviewPayload, reviewable } from './model'
+import { responseFields, reviewPayload, reviewable, sandboxPostAvailable, sandboxPostCandidate, sandboxPostPaths } from './model'
 import type { Mode, Operation, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { StepFooter } from './wizard-fields'
@@ -47,12 +47,15 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
   const [page, setPage] = useState(0)
   const supported = state.operations.filter(reviewable)
   const reviewed = state.operations.filter(operation => selected.includes(operation.operationId))
+  const hasReads = reviewed.some(reviewable)
+  const hasSandboxPost = reviewed.some(sandboxPostCandidate)
+  const canReview = (operation: Operation) => reviewable(operation) || sandboxPostAvailable(operation, state.wizard, state.demo)
   const hasUnsupported = state.operations.some(operation => operation.status === 'UNSUPPORTED')
   const tags = [...new Set(state.operations.flatMap(operation => operation.tags ?? []))].sort()
   const query = search.trim().toLowerCase()
   const filtered = state.operations.filter(operation => {
     if (tag !== 'all' && !operation.tags?.includes(tag)) return false
-    if (filter === 'reads' && !reviewable(operation) || filter === 'blocked' && reviewable(operation)
+    if (filter === 'reads' && !reviewable(operation) || filter === 'blocked' && canReview(operation)
       || filter === 'selected' && !selected.includes(operation.operationId)) return false
     if (filter === 'needs-setup' && operation.status !== 'REQUIRES_CONFIGURATION') return false
     return !query || [operation.operationId, operation.method, operation.pathTemplate, ...(operation.tags ?? [])]
@@ -60,14 +63,16 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
   })
   const pages = Math.max(1, Math.ceil(filtered.length / perPage))
   const currentPage = Math.min(page, pages - 1)
-  const reason = !reviewed.length ? 'Select a read operation to continue.'
-    : !safeReadConfirmed ? 'Confirm the selected reads are safe to test.'
+  const reason = !reviewed.length ? 'Select an operation to continue.'
+    : hasReads && !safeReadConfirmed ? 'Confirm the selected reads are safe to test.'
     : hasUnsupported && !excluded ? 'Confirm that unsupported operations stay excluded.'
     : reviewed.map(operation => validation(operation, drafts[operation.operationId], mode)).find(Boolean)
 
   function toggle(id: string) {
     select(selected.includes(id) ? selected.filter(item => item !== id) : [...selected, id])
-    setSafeReadConfirmed(false)
+    const operation = reviewed.find(item => item.operationId === id) ?? supported.find(item => item.operationId === id)
+    if (operation && reviewable(operation)) setSafeReadConfirmed(false)
+    if (selected.includes(id) && operation && sandboxPostCandidate(operation)) changeReview(id, { sandboxPost: false })
   }
 
   return <form className="wizard-form" onSubmit={event => { event.preventDefault(); if (!reason && !busy) next() }}>
@@ -88,22 +93,30 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
       </div>
       <div className="wizard-inline-actions operation-selection"><span role="status">{selected.length} selected</span>
         <button className="button secondary" type="button" disabled={!supported.length} onClick={() => {
-          select(supported.slice(0, 24).map(operation => operation.operationId)); setSafeReadConfirmed(false)
+          const posts = reviewed.filter(sandboxPostCandidate).map(operation => operation.operationId)
+          select([...posts, ...supported.slice(0, 24 - posts.length).map(operation => operation.operationId)])
+          setSafeReadConfirmed(false)
         }}>Select read candidates</button>
       </div>
       <ul className="operation-list" aria-label="Imported operations">
         {filtered.slice(currentPage * perPage, (currentPage + 1) * perPage).map(operation => {
-          const allowed = reviewable(operation)
+          const allowed = canReview(operation)
+          const post = sandboxPostCandidate(operation)
           const marked = selected.includes(operation.operationId)
           return <li className={`operation-row${marked ? ' is-selected' : ''}`} key={operation.operationId}>
             <label className="operation-choice">
               <input type="checkbox" checked={marked} disabled={!allowed || !marked && selected.length >= 24} onChange={() => toggle(operation.operationId)} />
               <span className="operation-line"><span className="endpoint"><Method method={operation.method} /><code>{operation.pathTemplate}</code></span>
                 <small className="operation-meta">{operation.operationId}</small></span>
-              {!allowed ? <span className="operation-status"><StudioIcon name="lock" />{operation.status === 'UNSUPPORTED' ? 'Unsupported' : 'Write blocked'}</span>
-                : !state.demo && operation.status === 'REQUIRES_CONFIGURATION' && <small className="operation-status">Needs setup</small>}
+              {!allowed ? <span className="operation-status"><StudioIcon name="lock" />{operation.status === 'UNSUPPORTED' ? 'Unsupported'
+                : operation.method === 'POST' ? 'Sandbox POST locked' : 'Write blocked'}</span>
+                : post ? <small className="operation-status">Sandbox POST</small>
+                  : !state.demo && operation.status === 'REQUIRES_CONFIGURATION' && <small className="operation-status">Needs setup</small>}
             </label>
             {operation.status === 'UNSUPPORTED' && operation.diagnostics[0] && <small className="operation-reason">{operation.diagnostics[0].message}</small>}
+            {post && !allowed && <small className="operation-reason">Choose Live and a provisioned Sandbox destination in Connection.</small>}
+            {!post && operation.method === 'POST' && operation.status !== 'UNSUPPORTED' &&
+              <small className="operation-reason">The local launcher must provision this operation before it can be reviewed.</small>}
           </li>
         })}
       </ul>
@@ -114,32 +127,39 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
         <button type="button" className="button secondary" disabled={currentPage === pages - 1} onClick={() => setPage(currentPage + 1)}>Next page</button>
       </div>}
       {reviewed.length > 0 && <div className="security-review-list">{reviewed.map(operation => drafts[operation.operationId] &&
-        <ReadSettings key={operation.operationId} operation={operation} draft={drafts[operation.operationId]}
+        <OperationSettings key={operation.operationId} operation={operation} draft={drafts[operation.operationId]}
           change={update => changeReview(operation.operationId, update)} />)}</div>}
-      <label className="check"><input type="checkbox" checked={safeReadConfirmed} disabled={!reviewed.length}
-        onChange={event => setSafeReadConfirmed(event.target.checked)} />Only reviewed read operations are allowed</label>
+      {(hasReads || !hasSandboxPost && supported.length > 0) && <label className="check"><input type="checkbox" checked={safeReadConfirmed} disabled={!hasReads}
+        onChange={event => setSafeReadConfirmed(event.target.checked)} />{hasSandboxPost ? 'I confirm the selected reads are safe to test' : 'Only reviewed read operations are allowed'}</label>}
       {hasUnsupported && <label className="check"><input type="checkbox" checked={excluded} onChange={event => setExcluded(event.target.checked)} />Exclude unsupported operations</label>}
-      <AccessReview access={access} change={changeAccess} selected={reviewed} drafts={drafts} />
+      {hasSandboxPost ? <div className="wizard-inline-status"><StudioIcon name="lock" /><span>Sandbox POST approvals are for local testing only.</span></div>
+        : <AccessReview access={access} change={changeAccess} selected={reviewed} drafts={drafts} />}
       <div className="wizard-inline-status"><StudioIcon name="shield" /><strong>Deny by default</strong></div>
     </fieldset>
     <StepFooter previous={previous} busy={busy} reason={reason} />
   </form>
 }
 
-function ReadSettings({ operation, draft, change }: { operation: Operation; draft: ReviewDraft; change: (update: Partial<ReviewDraft>) => void }) {
+function OperationSettings({ operation, draft, change }: { operation: Operation; draft: ReviewDraft; change: (update: Partial<ReviewDraft>) => void }) {
   const path = useId()
+  const post = sandboxPostCandidate(operation)
+  const paths = post ? sandboxPostPaths(operation, draft.serverUrl) : []
   const fields = responseFields(operation)
   const selected = draft.outputPointers.split('\n')
   const fixed = operation.parameters.filter(parameter => parameter.location !== 'path')
   return <section className="review-settings" aria-label={operation.operationId}>
     <div className="endpoint"><Method method={operation.method} /><code>{operation.pathTemplate}</code></div>
-    <div className="field"><label htmlFor={path}>Approved resource path</label><input id={path} value={draft.resourcePath} required
-      onChange={event => change({ resourcePath: event.target.value })} placeholder={operation.pathTemplate} spellCheck={false} /></div>
+    <div className="field"><label htmlFor={path}>Approved resource path</label>
+      {post && paths.length > 1 ? <select id={path} value={draft.resourcePath} required onChange={event => change({ resourcePath: event.target.value })}>
+        {paths.map(value => <option key={value}>{value}</option>)}
+      </select> : <input id={path} value={draft.resourcePath} required readOnly={post}
+        onChange={event => change({ resourcePath: event.target.value })} placeholder={operation.pathTemplate} spellCheck={false} />}
+    </div>
     {fixed.length > 0 && <details className="section-details" open={fixed.some(parameter => parameter.required)}>
       <summary>Fixed request inputs</summary><TypedFields parameters={fixed} values={draft.argumentProfile} fixed
         onChange={argumentProfile => change({ argumentProfile })} />
     </details>}
-    {fields.length > 0 && <details className="section-details" open={!selected.some(Boolean)}>
+    {!post && fields.length > 0 && <details className="section-details" open={!selected.some(Boolean)}>
       <summary>Response fields</summary>
       <div className="response-field-grid">{fields.map(({ pointer, label }) => {
         const value = pointer || '""'
@@ -149,6 +169,13 @@ function ReadSettings({ operation, draft, change }: { operation: Operation; draf
         }} />{label}</label>
       })}</div>
     </details>}
+    {post && <>
+      <small>Only the boolean <code>/ok</code> response field is visible.</small>
+      <label className="check notice notice-warning"><input type="checkbox" checked={draft.sandboxPost}
+        onChange={event => change({ sandboxPost: event.target.checked })} />
+        <span>I approve this POST for the sandbox only. It can change sandbox data and must never target production.</span>
+      </label>
+    </>}
   </section>
 }
 

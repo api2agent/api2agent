@@ -80,6 +80,9 @@ export function ProtocolContracts({ discovery }: { discovery: Discovery }) {
 }
 
 export function resultGuidance(result: ReportEntry) {
+  if (result.code === 'OUTCOME_UNKNOWN' || result.outcome === 'OUTCOME_UNKNOWN') {
+    return 'The sandbox may have applied the write. Check its state before sending another POST.'
+  }
   if (result.upstreamStatus === 401) return 'The API rejected the credentials. Check the Connection step.'
   if (result.upstreamStatus === 403) return 'The API refused access to this resource. Check upstream permissions.'
   if (result.upstreamStatus === 404) return 'The API could not find this resource. Review the identifier in Security.'
