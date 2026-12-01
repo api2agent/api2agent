@@ -56,6 +56,7 @@ class StudioBrowserFixture {
         var tokens = new AtomicInteger();
         var imports = new AtomicInteger();
         var exports = new AtomicInteger();
+        var refusedExports = new AtomicInteger();
         var authorization = "Basic " + Base64.getEncoder().encodeToString(("studio:" + marker).getBytes(StandardCharsets.UTF_8));
         var regular = StudioLiveFixture.spec(destination);
         var oauth = (ObjectNode) StudioJson.JSON.readTree(regular);
@@ -92,6 +93,10 @@ class StudioBrowserFixture {
                     Set.of(new OutboundNetwork.Route(token, Set.of(peer))), Map.of(token, new ScopedCredentials.OAuthClient(destination, token, "studio")),
                     Set.of(new OutboundNetwork.Route(file, Set.of(peer)), new OutboundNetwork.Route(oauthFile, Set.of(peer))), Set.of(), Set.of());
             try (var studio = StudioServer.start(0, connections, false, (review, deployment) -> {
+                if ("example.test/api2agent:invalid-fixture-image".equals(deployment.path("runtimeImage").asText())) {
+                    refusedExports.incrementAndGet();
+                    throw new StudioDeployment.Rejected(StudioDeployment.Problem.IMAGE_DIGEST_REQUIRED);
+                }
                 assertEquals("file:product_key", deployment.at("/operations/getProduct/credentials/productKey").asText());
                 assertEquals("/products/p-1", review.at("/reviews/getProduct/resourcePath").asText());
                 assertFalse(review.toString().contains(marker));
@@ -108,6 +113,7 @@ class StudioBrowserFixture {
             }
             assertTrue(imports.get() == 2 && business.get() == 4 && tokens.get() == 1, "Expected two imports, four Live reads and one token check");
             assertEquals(1, exports.get());
+            assertEquals(1, refusedExports.get());
         } finally {
             SSLContext.setDefault(previous);
             upstream.stop(0);

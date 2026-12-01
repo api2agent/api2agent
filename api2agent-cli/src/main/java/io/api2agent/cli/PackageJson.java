@@ -19,6 +19,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import static io.api2agent.studio.StudioDeployment.Problem.IMAGE_DIGEST_REQUIRED;
+
 final class PackageJson {
     static final JsonMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -111,9 +113,9 @@ final class PackageJson {
     }
 
     static String image(JsonNode root) {
-        var value = text(root, "runtimeImage");
-        if (value.length() > 512 || !IMAGE.matcher(value).matches()) {
-            throw new CliProblem("IMAGE_DIGEST_REQUIRED", "Use a registry image reference pinned to a SHA-256 manifest digest.");
+        var value = root.path("runtimeImage").textValue();
+        if (value == null || value.length() > 512 || !IMAGE.matcher(value).matches()) {
+            throw new CliProblem(IMAGE_DIGEST_REQUIRED);
         }
         return value;
     }

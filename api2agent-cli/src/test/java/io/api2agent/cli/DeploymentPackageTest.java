@@ -2,6 +2,7 @@ package io.api2agent.cli;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.openapi.LocalOpenApiConverter;
+import io.api2agent.studio.StudioDeployment;
 import java.io.ByteArrayOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.PrintStream;
@@ -109,6 +110,42 @@ class DeploymentPackageTest {
         assertEquals("UNSUPPORTED_VERSION", JSON.readTree(result.output()).path("code").textValue());
         assertEquals(2, run("doctor", "--secrets", "unused", "--json").code());
         assertEquals(2, run("serve", "--package", "unused", "--port", "65536", "--json").code());
+    }
+
+    @Test
+    void identifiesInvalidProtectedServiceFieldsWithoutEchoingTheirValues() throws Exception {
+        var source = review();
+        var operator = object(Files.readAllBytes(settings(write("review.json", source))));
+        assertRejectedField(source, operator.deepCopy().put("publicOrigin", "https://agent.example.test/untrusted-fixture"),
+                "INVALID_PUBLIC_ORIGIN", "Public HTTPS origin");
+        assertRejectedField(source, operator.deepCopy().put("issuer", "http://untrusted-fixture.example.test"),
+                "INVALID_TRUSTED_ISSUER", "Trusted issuer");
+        assertRejectedField(source, operator.deepCopy().put("publicKeyPem", "-----BEGIN PUBLIC KEY-----\nuntrusted-fixture\n-----END PUBLIC KEY-----"),
+                "INVALID_RSA_PUBLIC_KEY", "RSA public key");
+        assertRejectedField(source, operator.deepCopy().put("runtimeImage", "example.test/api2agent:untrusted-fixture"),
+                "IMAGE_DIGEST_REQUIRED", "Pinned runtime image");
+
+        var subjects = operator.deepCopy();
+        ((ObjectNode) subjects.at("/operations/getDemo")).putArray("subjects").add("untrusted-fixture\n");
+        assertRejectedField(source, subjects, "INVALID_CALLER_SUBJECTS", "Authorized caller subjects");
+
+        var identity = operator.deepCopy();
+        ((ObjectNode) identity.at("/operations/getDemo")).put("serviceIdentity", "untrusted-fixture\n");
+        assertRejectedField(source, identity, "INVALID_SERVICE_IDENTITY", "Upstream service identity");
+
+        var credentials = operator.deepCopy();
+        ((ObjectNode) credentials.at("/operations/getDemo")).putObject("credentials").put("extra", "untrusted-fixture");
+        assertRejectedField(source, credentials, "INVALID_CREDENTIAL_REFERENCE", "file:<filename>");
+    }
+
+    private static void assertRejectedField(ObjectNode review, ObjectNode operator, String code, String field) {
+        var problem = assertThrows(CliProblem.class, () -> DeploymentPackage.archive(review, operator));
+        assertEquals(code, problem.code());
+        assertTrue(problem.getMessage().contains(field), problem::getMessage);
+        assertFalse(problem.getMessage().contains("untrusted-fixture"));
+        var studio = assertThrows(StudioDeployment.Rejected.class, () -> DeploymentPackage.archiveForStudio(review, operator));
+        assertEquals(code, studio.problem().name());
+        assertEquals(problem.getMessage(), studio.problem().guidance());
     }
 
     @Test

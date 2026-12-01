@@ -3,6 +3,8 @@ package io.api2agent.cli;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.openapi.CatalogArtifact;
+import io.api2agent.security.JwtCallerAuthentication;
+import io.api2agent.studio.StudioDeployment;
 import java.io.IOException;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -20,6 +23,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static io.api2agent.cli.PackageJson.*;
+import static io.api2agent.studio.StudioDeployment.Problem.*;
 
 record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact artifact) {
     private static final String CONFIG = "config.json";
@@ -68,6 +72,15 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
         return encoded.toByteArray();
     }
 
+    static byte[] archiveForStudio(JsonNode review, JsonNode deployment) throws IOException {
+        try {
+            return archive(review, deployment);
+        } catch (CliProblem failure) {
+            if (failure.deploymentProblem() == null) throw failure;
+            throw new StudioDeployment.Rejected(failure.deploymentProblem());
+        }
+    }
+
     private static Map<String, byte[]> files(Review review, ObjectNode config) throws IOException {
         fields(config, "version", "publicOrigin", "issuer", "publicKeyPem", "runtimeImage", "requiredMcpScopes",
                 "tokenRoutes", "oauthClients", "operations");
@@ -84,6 +97,8 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
         var artifact = artifact(review.artifact(), review.artifactHash());
         try {
             DeploymentRuntime.validate(config, policy, artifact);
+        } catch (CliProblem failure) {
+            throw failure;
         } catch (Exception failure) {
             throw invalid();
         }
@@ -190,17 +205,21 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
         }
         var destination = text(selected, "serverUrl");
         var protocols = strings(selected, "protocols", 2);
-        var subjects = strings(operator, "subjects", 64);
-        if (protocols.isEmpty() || !Set.of("MCP", "A2A").containsAll(protocols) || subjects.isEmpty()) {
+        if (protocols.isEmpty() || !Set.of("MCP", "A2A").containsAll(protocols)) {
             throw invalid();
         }
-        var refs = object(operator.path("credentials"));
-        if (!keys(refs).equals(Set.copyOf(strings(selected, "credentials", 16)))
+        var subjects = callerSubjects(operator);
+        var identity = operator.path("serviceIdentity").textValue();
+        if (!JwtCallerAuthentication.validSubject(identity)) {
+            throw new CliProblem(INVALID_SERVICE_IDENTITY);
+        }
+        if (!(operator.path("credentials") instanceof ObjectNode refs)
+                || !keys(refs).equals(Set.copyOf(strings(selected, "credentials", 16)))
                 || refs.valueStream().anyMatch(ref -> !ref.isTextual() || !ref.textValue().matches("file:[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))) {
-            throw new CliProblem("INVALID_CREDENTIAL_REFERENCE", "Provide a scoped file reference for each reviewed scheme.");
+            throw new CliProblem(INVALID_CREDENTIAL_REFERENCE);
         }
         var operation = JSON.createObjectNode().put("serverUrl", destination).put("resourcePath", text(selected, "resourcePath"))
-                .put("serviceIdentity", text(operator, "serviceIdentity"))
+                .put("serviceIdentity", identity)
                 .put("allowNonHeaderApiKeys", flag(selected, "allowNonHeaderApiKeys"));
         operation.set("protocols", JSON.valueToTree(protocols));
         operation.set("subjects", JSON.valueToTree(subjects));
@@ -209,6 +228,16 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
         operation.set("argumentProfile", object(selected.path("argumentProfile")));
         operation.set("credentials", refs);
         return operation;
+    }
+
+    private static List<String> callerSubjects(JsonNode operator) {
+        try {
+            var subjects = strings(operator, "subjects", 64);
+            if (subjects.isEmpty() || !subjects.stream().allMatch(JwtCallerAuthentication::validSubject)) throw invalid();
+            return subjects;
+        } catch (CliProblem invalid) {
+            throw new CliProblem(INVALID_CALLER_SUBJECTS);
+        }
     }
 
     private static CatalogArtifact artifact(ObjectNode model, String digest) throws IOException {
