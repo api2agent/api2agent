@@ -42,7 +42,8 @@ export async function studioRequest<T>(endpoint: string, options: RequestOptions
 
 export async function downloadDeployment(settings: unknown, csrf: string) {
   const response = await studioResponse('/deployment', { method: 'POST', csrf, body: settings }, 'application/zip')
-  download(await response.blob(), 'api2agent-deployment.zip')
+  const template = response.headers.get('Content-Disposition')?.includes('api2agent-deployment-template.zip')
+  download(await response.blob(), template ? 'api2agent-deployment-template.zip' : 'api2agent-deployment.zip')
 }
 
 export function takeBootstrap(): string | null {

@@ -104,11 +104,10 @@ final class StudioWorkspace implements AutoCloseable {
         var approved = state.putObject("reviews");
         reviews.forEach((name, selection) -> approved.set(name, selection.settings()));
         var report = state.putArray("report");
+        var mode = verificationMode();
         reviews.forEach((name, selection) -> selection.protocols().forEach(protocol -> {
-            for (String mode : List.of("MOCK", "LIVE")) {
-                var key = new Verification(name, protocol, mode);
-                report.add(reports.getOrDefault(key, entry(key, "UNTESTED")));
-            }
+            var key = new Verification(name, protocol, mode);
+            report.add(reports.getOrDefault(key, entry(key, "UNTESTED")));
         }));
         return state;
     }
@@ -393,13 +392,21 @@ final class StudioWorkspace implements AutoCloseable {
     }
 
     void invalidate(ObjectNode input) {
-        fields(input, "operation");
+        fields(input, "operation", "protocols");
         if (input.isEmpty()) {
             reports.clear();
             testedArguments.clear();
             return;
         }
         String operation = text(input, "operation");
+        if (input.has("protocols")) {
+            var protocols = strings(input, "protocols", 2);
+            if (protocols.isEmpty() || !approved(operation).protocols().containsAll(protocols)) {
+                throw new IllegalArgumentException("Select reviewed protocols.");
+            }
+            reports.keySet().removeIf(key -> key.operation().equals(operation) && protocols.contains(key.protocol()));
+            return;
+        }
         reports.keySet().removeIf(key -> key.operation().equals(operation));
         testedArguments.remove(operation);
     }
@@ -561,11 +568,15 @@ final class StudioWorkspace implements AutoCloseable {
         if (reference.startsWith("memory:")) secrets.revoke(reference.substring("memory:".length()));
     }
 
-    boolean hasLiveEvidence() {
-        return !demo && wizardActive && !hasSandboxPost() && "LIVE".equals(wizard.path("mode").textValue())
-                && reviews.entrySet().stream().anyMatch(entry ->
-                entry.getValue().protocols().stream().allMatch(protocol -> {
-                    var report = reports.get(new Verification(entry.getKey(), protocol, "LIVE"));
+    String verificationMode() {
+        return wizard.path("mode").textValue();
+    }
+
+    boolean hasDeploymentEvidence() {
+        var mode = verificationMode();
+        return !demo && wizardActive && !reviews.isEmpty() && !hasSandboxPost()
+                && reviews.values().stream().allMatch(selection -> selection.protocols().stream().allMatch(protocol -> {
+                    var report = reports.get(new Verification(selection.grant().operation(), protocol, mode));
                     return report != null && "PASSED".equals(report.path("status").textValue());
                 }));
     }

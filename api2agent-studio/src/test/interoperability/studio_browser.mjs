@@ -179,6 +179,9 @@ try {
     await page.getByRole('button', { name: 'Run test', exact: true }).click()
     await page.getByText('Test passed', { exact: true }).waitFor()
     assert.equal(await page.locator('.test-outcome').getByText('PASS', { exact: true }).count(), 2)
+    await page.getByText('Verification details', { exact: true }).click()
+    assert.equal(await page.getByRole('cell', { name: 'Live', exact: true }).count(), 2)
+    assert.equal(await page.getByRole('cell', { name: 'Mock', exact: true }).count(), 0)
     await page.getByText('MCP result', { exact: true }).click()
     await page.getByRole('tab', { name: 'HTTP Trace', exact: true }).click()
     await page.getByRole('tabpanel', { name: 'HTTP Trace', exact: true }).getByText('Correlation ID', { exact: true }).waitFor()
@@ -189,6 +192,30 @@ try {
     const review = await readFile(await (await download).path(), 'utf8')
     assert.match(JSON.parse(review).digest, /^[a-f0-9]{64}$/)
     assert.ok(!review.includes(sandbox.credential) && !review.includes('memory:') && !review.includes('csrf'))
+
+    const exportDeployment = page.getByRole('button', { name: 'Export deployment', exact: true })
+    assert.equal(await exportDeployment.isDisabled(), true)
+    await page.getByText('Complete Protected service in Security.', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.getByText(/Who can access this service/).click()
+    await page.getByRole('radio', { name: 'Protected service', exact: true }).check()
+    for (const [label, value] of Object.entries({
+      'Public HTTPS origin': 'https://agent.example.test',
+      'Trusted issuer': 'https://login.example.test',
+      'Authorized caller subjects': 'reviewer',
+      'Upstream service identity': 'read-only',
+      'Pinned runtime image': 'example.test/api2agent:fixture',
+      'RSA public key': 'Fixture public key',
+      'getProduct productKey file reference': 'file:product_key',
+    })) {
+      await page.getByLabel(label, { exact: true }).fill(value)
+    }
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByText('Test passed', { exact: true }).waitFor()
+    assert.equal(await exportDeployment.isEnabled(), true)
+    const exported = page.waitForEvent('download')
+    await exportDeployment.click()
+    assert.equal((await exported).suggestedFilename(), 'api2agent-deployment.zip')
 
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await page.getByLabel('Approved resource path').fill('/products/p-2')
@@ -291,6 +318,27 @@ paths:
     await page.reload()
     await page.getByRole('heading', { name: 'Warehouse' }).waitFor()
     assert.equal(await progress.getByRole('button', { name: 'Test' }).isDisabled(), true)
+    for (let index = 0; index < 3; index++) await advance.click()
+    await page.getByRole('checkbox', { name: /countStock/i }).check()
+    await page.getByRole('checkbox', { name: 'Exclude unsupported operations', exact: true }).check()
+    await confirmSafeReads.check()
+    await advance.click()
+    const exportTemplate = page.getByRole('button', { name: 'Export deployment template', exact: true })
+    assert.equal(await exportTemplate.isDisabled(), true)
+    await page.getByLabel('Protocol', { exact: true }).selectOption('MCP')
+    await page.getByRole('button', { name: 'Run test', exact: true }).click()
+    await page.getByText('Test passed', { exact: true }).waitFor()
+    await page.getByText('Verification details', { exact: true }).click()
+    assert.equal(await page.getByRole('cell', { name: 'Mock', exact: true }).count(), 2)
+    assert.equal(await page.getByRole('cell', { name: 'Live', exact: true }).count(), 0)
+    assert.equal(await exportTemplate.isDisabled(), true)
+    await page.getByLabel('Protocol', { exact: true }).selectOption('A2A')
+    await page.getByRole('button', { name: 'Run test', exact: true }).click()
+    await page.getByText('Test passed', { exact: true }).waitFor()
+    assert.equal(await exportTemplate.isEnabled(), true)
+    const template = page.waitForEvent('download')
+    await exportTemplate.click()
+    assert.equal((await template).suggestedFilename(), 'api2agent-deployment-template.zip')
   }
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
   assert.deepEqual(pageErrors, [])

@@ -31,5 +31,7 @@ Follow AGENTS.md, applicable ADRs, technical specification, security architectur
 ## Open decisions and validation
 The CLI and versioned package contract are defined in the [implementation plan](plan.md). The deployment target for this release is Linux amd64. The [operator guide](usage.md) covers the pinned image, public HTTPS ingress, private credential mounts and egress controls.
 
+The Studio Mock template is preparation input for `init` and `export`. The portable deployment package and runtime startup validation retain their existing contract.
+
 ## Evidence
 `DeploymentPackageTest` and `DeploymentRuntimeTest` cover export reproducibility, authorization, validation, startup and credential rejection. The [operator guide](usage.md) records the independent Compose verification procedure.

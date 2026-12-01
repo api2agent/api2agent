@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { downloadConfiguration, downloadDeployment, StudioError, studioRequest, takeBootstrap } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
-import { fieldKey, knownPeers, newDraft, parameterSchema, responseFields, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
+import { fieldKey, knownPeers, newDraft, parameterSchema, responseFields, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
   sandboxPostCandidate, sandboxPostExportReason, sandboxPostPaths } from './model'
-import type { Discovery, Mode, Operation, ReportEntry, ReviewDraft, StudioState } from './model'
+import type { Discovery, Mode, Operation, Protocol, ReportEntry, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { Verification } from './verification'
 import { AgentStep, ConnectionStep, ImportStep, SecurityStep } from './wizard-forms'
@@ -127,7 +127,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   const title = useRef<HTMLHeadingElement>(null)
   const panel = useRef<HTMLElement>(null)
   const focus = useRef(false)
-  const pendingInvalidations = useRef(new Set<string | undefined>())
+  const pendingInvalidations = useRef(new Map<string | undefined, Protocol[] | undefined>())
   const invalidation = useRef<Promise<void> | undefined>(undefined)
   const connectionOperations = state.operations.filter(operation => reviewable(operation) || !state.demo && sandboxPostCandidate(operation))
   const connectionOperation = connectionOperations.find(operation => operation.operationId === connectionOperationId)
@@ -208,9 +208,10 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     const queue = pendingInvalidations.current
     if (invalidation.current || !queue.size) return invalidation.current
     const request = (async () => {
-      for (const operation of queue) {
-        await post('/invalidate-results', operation ? { operation } : {})
-        queue.delete(operation)
+      while (queue.size) {
+        const [operation, protocols] = queue.entries().next().value!
+        await post('/invalidate-results', { operation, protocols })
+        if (queue.get(operation) === protocols) queue.delete(operation)
       }
     })().finally(() => {
       if (invalidation.current === request) invalidation.current = undefined
@@ -219,14 +220,20 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     return request
   }
 
-  function changed(item?: string, clearPreviousTest = false) {
+  function changed(item?: string, retryProtocols?: Protocol[]) {
     setFurthest(value => Math.min(stage, value))
     setConnectionStatus(undefined)
-    const hasEvidence = state.report.some(entry => (!item || item === entry.operation) && entry.status !== 'UNTESTED')
-    if (hasEvidence) setState({ ...state, report: state.report.map(entry => !item || item === entry.operation
+    const affected = (entry: ReportEntry) => (!item || item === entry.operation) && (!retryProtocols || retryProtocols.includes(entry.protocol))
+    const hasEvidence = state.report.some(entry => affected(entry) && entry.status !== 'UNTESTED')
+    if (hasEvidence) setState({ ...state, report: state.report.map(entry => affected(entry)
       ? { operation: entry.operation, protocol: entry.protocol, mode: entry.mode, status: 'UNTESTED' } : entry) })
-    if (hasEvidence || clearPreviousTest) pendingInvalidations.current.add(item)
-    if (hasEvidence && !clearPreviousTest) void flushInvalidations()?.catch(() => {
+    if (hasEvidence || retryProtocols) {
+      const queue = pendingInvalidations.current
+      const previous = queue.get(item)
+      if (!retryProtocols || !queue.has(item)) queue.set(item, retryProtocols)
+      else if (previous) queue.set(item, [...new Set([...previous, ...retryProtocols])])
+    }
+    if (hasEvidence && !retryProtocols) void flushInvalidations()?.catch(() => {
       setError('Studio could not clear the previous test results. Try again.')
     })
   }
@@ -246,7 +253,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     setStage(0)
     setInspection(false)
     setTestOperation('')
-    pendingInvalidations.current = new Set()
+    pendingInvalidations.current = new Map()
     invalidation.current = undefined
   }
 
@@ -313,16 +320,25 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
       const operations = selectedOperations.map(item => ({
         ...reviewPayload(item, draftFor(item, true)), excludedUnsupported: excluded,
       }))
+      if (operations.length === approved.length && operations.every(item => !reviewChanges(item, state.reviews[item.operation]))) {
+        return state
+      }
       return post<StudioState>('/reviews', { operations, confirmedRead: safeReadConfirmed && selectedOperations.some(reviewable) })
     }, value => { setState(value); setTestOperation(''); advance(4) })
   }
 
-  const report = state.report.filter(item => item.mode === 'LIVE' && item.status === 'PASSED')
-  const livePassed = approved.some(item => state.reviews[item.operationId].protocols.every(protocol =>
-    report.some(result => result.operation === item.operationId && result.protocol === protocol)))
+  const report = state.report.filter(item => item.mode === connection.mode && item.status === 'PASSED')
+  const remaining = approved.reduce((count, item) => count + state.reviews[item.operationId].protocols.filter(protocol =>
+    !report.some(result => result.operation === item.operationId && result.protocol === protocol)).length, 0)
+  const modeName = connection.mode === 'MOCK' ? 'Mock' : 'Live'
+  const template = connection.mode === 'MOCK' && !state.demo
+  const exportLabel = template ? 'Export deployment template' : 'Export deployment'
   const sandboxExportReason = sandboxPostExportReason(state.reviews)
-  const exportReason = sandboxExportReason ?? (!state.deploymentEnabled ? 'Open Studio from the CLI to export a deployment.'
-    : !livePassed ? 'Pass a Live test before exporting.'
+  const exportReason = sandboxExportReason ?? (state.demo ? 'Import your own API to export a deployment.'
+    : !state.deploymentEnabled ? 'Open Studio from the CLI to export a deployment.'
+    : !approved.length ? 'Review an operation before exporting.'
+    : remaining ? `${remaining} ${modeName} ${remaining === 1 ? 'check still needs to pass' : 'checks still need to pass'}.`
+    : template ? ''
     : access.kind !== 'protected' || ![access.publicOrigin, access.issuer, access.publicKeyPem, access.runtimeImage, access.subjects, access.serviceIdentity].every(value => value.trim())
       ? 'Complete Protected service in Security.'
       : approved.some(item => state.reviews[item.operationId].credentials.some(scheme => !access.credentialRefs[`${item.operationId}:${scheme}`]?.startsWith('file:')))
@@ -333,7 +349,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   })
   const exportPackage = () => { if (!exportReason) void run(async () => {
     await flushInvalidations()
-    await downloadDeployment(packageSettings(state, access), state.csrf)
+    await downloadDeployment(template ? {} : packageSettings(state, access), state.csrf)
   }) }
   const check = operation && <Verification key={`${operation.operationId}:${connection.mode}`} state={state} operation={operation}
     review={state.reviews[operation.operationId]} busy={busy} mode={connection.mode} agentName={agent.name} selectOperation={setTestOperation}
@@ -345,14 +361,14 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
       setState(await studioRequest<StudioState>('/state', { connectionFailure }))
       return result
     })} previous={() => navigate(3)} openStudio={inspection ? undefined : () => setInspection(true)}
-    download={exportPackage} exportReady={!exportReason} exportReason={exportReason}
-    invalidateEvidence={clearPreviousTest => changed(operation.operationId, clearPreviousTest)}
+    download={exportPackage} exportReady={!exportReason} exportReason={exportReason} exportLabel={exportLabel}
+    invalidateEvidence={retryProtocols => changed(operation.operationId, retryProtocols)}
     downloadReview={state.demo || sandboxExportReason ? undefined : () => { void run(() => studioRequest('/configuration'), downloadConfiguration) }} />
 
   if (inspection && operation) return <main className="workspace workspace-inspection" id="main-content">
     <ErrorNotice message={error} /><StudioInspection state={state} operation={operation} agentName={agent.name} busy={busy}
       selectOperation={setTestOperation} inspect={inspect} mode={connection.mode} editConfiguration={() => navigate(3)}
-      exportReady={!exportReason} exportReason={exportReason} download={exportPackage} playground={check} />
+      exportReady={!exportReason} exportReason={exportReason} exportLabel={exportLabel} download={exportPackage} playground={check} />
   </main>
 
   return <main className="workspace" id="main-content">
@@ -390,7 +406,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
           if (item) changeDraft(item, update)
         }} safeReadConfirmed={safeReadConfirmed} setSafeReadConfirmed={value => { setSafeReadConfirmed(value); changed() }}
         excluded={excluded} setExcluded={value => { setExcluded(value); changed() }} access={access}
-        changeAccess={update => { setAccess(value => ({ ...value, ...update })); changed() }} mode={connection.mode}
+        changeAccess={update => { setAccess(value => ({ ...value, ...update })); setError('') }} mode={connection.mode}
         busy={busy} next={approve} previous={() => navigate(2)} />}
       {stage === 4 && check}
     </section>

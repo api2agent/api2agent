@@ -61,7 +61,8 @@ class StudioHttpTest {
             assertEquals(5, demo.at("/source/counts/discovered").intValue());
             assertEquals(400, browser.request("POST", "/verify", verify("MCP", "MOCK", false), true).statusCode());
             var reviewed = browser.json("POST", "/review", review(product.at("/serverOptions/0").asText()).replace("p-1", "123"));
-            assertEquals(4, reviewed.path("report").size());
+            assertEquals(2, reviewed.path("report").size());
+            assertTrue(reviewed.path("report").valueStream().allMatch(item -> item.path("mode").asText().equals("MOCK")));
             assertTrue(reviewed.path("report").valueStream().allMatch(item -> item.path("status").asText().equals("UNTESTED")));
             var inspect = browser.json("POST", "/inspect", "{\"operation\":\"getProduct\",\"mode\":\"MOCK\"}");
             assertTrue(inspect.has("mcp"));
@@ -180,6 +181,14 @@ class StudioHttpTest {
         }
 
         HttpResponse<String> request(String method, String path, String body, boolean guarded, String origin) throws Exception {
+            return http.send(requestFor(method, path, body, guarded, origin), HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<byte[]> download(String path) throws Exception {
+            return http.send(requestFor("POST", path, "{}", true, studio.origin().toString()), HttpResponse.BodyHandlers.ofByteArray());
+        }
+
+        private HttpRequest requestFor(String method, String path, String body, boolean guarded, String origin) {
             var request = HttpRequest.newBuilder(studio.origin().resolve("/studio/api" + path))
                     .header("Origin", origin).method(method, body == null
                             ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
@@ -192,7 +201,7 @@ class StudioHttpTest {
             if (cookie != null) {
                 request.header("Cookie", cookie);
             }
-            return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            return request.build();
         }
 
         @Override

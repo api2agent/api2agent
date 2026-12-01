@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { ErrorNotice, JsonBlock, Mapping, Method, TypedFields } from './controls'
-import { buildArguments, pathArguments, sandboxBodyLimit, sandboxPostAvailable, sandboxPostExportReason, verificationPayload, verificationProtocols } from './model'
+import { buildArguments, pathArguments, sandboxBodyLimit, sandboxPostAvailable, verificationPayload, verificationProtocols } from './model'
 import { ProtocolContracts, OutcomeLabel, ResultDetails, VerificationReport, resultGuidance } from './result-details'
 import { StudioIcon } from './studio-icons'
 import type { Discovery, FieldValues, Mode, Operation, Protocol, ReportEntry, Review, StudioState, VerificationInput } from './model'
@@ -21,11 +21,12 @@ export interface VerificationProps {
   downloadReview?: () => void
   exportReady: boolean
   exportReason: string
-  invalidateEvidence: (clearPreviousTest?: boolean) => void
+  exportLabel: string
+  invalidateEvidence: (retryProtocols?: Protocol[]) => void
 }
 
 export function Verification({ state, operation, review, busy, mode, agentName, selectOperation, inspect, verify, previous,
-  openStudio, download, downloadReview, exportReady, exportReason, invalidateEvidence }: VerificationProps) {
+  openStudio, download, downloadReview, exportReady, exportReason, exportLabel, invalidateEvidence }: VerificationProps) {
   const opId = useId()
   const protocolId = useId()
   const bodyId = useId()
@@ -45,7 +46,6 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
   const failed = entries.some(entry => entry?.status === 'FAILED')
   const reviewedOperations = state.operations.filter(item => Object.hasOwn(state.reviews, item.operationId))
   const missing = mode === 'LIVE' && review.credentials.some(scheme => !state.credentialStatus?.[operation.operationId]?.[scheme])
-  const postExportBlocked = !!sandboxPostExportReason(state.reviews)
   const reason = post && (!review.sandboxPost || mode !== 'LIVE' || !sandboxPostAvailable(operation, state.wizard, state.demo))
     ? 'Approve this sandbox POST in Security before running it.'
     : missing ? 'Configure this operation’s credentials in Connection.'
@@ -67,7 +67,7 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
     }
     running.current = true
     setWorking(true)
-    invalidateEvidence(true)
+    invalidateEvidence(chosen)
     try {
       if (!post) {
         const contracts = await inspect(mode)
@@ -133,7 +133,6 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
           <button className="button primary" disabled={working || busy || !!reason}><StudioIcon name="play" />{working ? 'Running…' : 'Run test'}</button></div>
       </div>
     </form>
-    {postExportBlocked && !complete && <p className="muted">{exportReason}</p>}
     {(complete || failed || entries.some(entry => entry && entry.status !== 'UNTESTED')) && <section className="test-results" aria-labelledby="result-title">
       <h2 id="result-title" role="status">{complete ? 'Test passed' : failed ? 'Test failed' : 'Test results'}</h2>
       <ul className="test-outcomes">{entries.map((entry, index) => <li className="test-outcome" key={chosen[index]}>
@@ -145,11 +144,13 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
         <summary>{entry.protocol} result</summary><ResultDetails result={entry} operation={operation} />
       </details>)}
       <details className="section-details"><summary>Verification details</summary><VerificationReport state={state} /></details>
-      {complete && <div className="completion"><div className="wizard-inline-actions">
-        {openStudio && <button type="button" className="button secondary" onClick={openStudio}>Open Studio</button>}
-        <button type="button" className="button secondary" disabled={!exportReady} onClick={download}><StudioIcon name="download" />Export deployment</button>
-        {downloadReview && <button type="button" className="button quiet" onClick={downloadReview}>Download review</button>}
-      </div>{!exportReady && <p className="muted">{exportReason}</p>}</div>}
     </section>}
+    <div className="completion"><div className="wizard-inline-actions">
+      {complete && openStudio && <button type="button" className="button secondary" onClick={openStudio}>Open Studio</button>}
+      <button type="button" className="button secondary" disabled={!exportReady || busy || working} onClick={download}>
+        <StudioIcon name="download" />{exportLabel}</button>
+      {complete && downloadReview && <button type="button" className="button quiet" onClick={downloadReview}>Download review</button>}
+    </div>{!exportReady && <p className="muted">{exportReason}</p>}
+      {exportReady && mode === 'MOCK' && <p className="muted">Verified with synthetic responses only.</p>}</div>
   </div>
 }
