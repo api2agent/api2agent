@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.openapi.InvalidOpenApiException;
 import io.api2agent.rest.SpecificationSource.UnapprovedUrlException;
+import io.api2agent.rest.SpecificationSource.UnreviewedPeersException;
 import io.api2agent.security.AdminBoundary;
 import io.api2agent.transport.BoundedUpload;
 import jakarta.servlet.http.Cookie;
@@ -208,6 +209,9 @@ final class StudioEndpoint extends HttpServlet {
                 }
             } catch (UnapprovedUrlException denied) {
                 error(response, 400, "IMPORT_URL_NOT_APPROVED", "This URL is not approved. Upload a file or configure an approved HTTPS source.");
+            } catch (UnreviewedPeersException denied) {
+                error(response, 400, "IMPORT_PEERS_CHANGED",
+                        "This OpenAPI URL resolved outside its reviewed HTTPS peers. Verify the destination and update its peers in the Studio sandbox configuration.");
             } catch (IllegalArgumentException | IOException invalid) {
                 if (path.equals("/api/import") && invalid instanceof InvalidOpenApiException document
                         && document.kind() == InvalidOpenApiException.Kind.UNSUPPORTED_VERSION) {

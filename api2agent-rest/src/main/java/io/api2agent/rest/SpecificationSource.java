@@ -29,6 +29,12 @@ public final class SpecificationSource {
         }
     }
 
+    public static final class UnreviewedPeersException extends IOException {
+        private UnreviewedPeersException() {
+            super("The OpenAPI URL resolved outside its reviewed HTTPS peers.");
+        }
+    }
+
     public record Document(String filename, byte[] bytes) {
         public Document {
             bytes = bytes.clone();
@@ -73,6 +79,9 @@ public final class SpecificationSource {
                 Thread.currentThread().interrupt();
                 throw new IOException("OpenAPI download interrupted.");
             } catch (ExecutionException failure) {
+                if (failure.getCause() instanceof OutboundNetwork.UnreviewedPeers) {
+                    throw new UnreviewedPeersException();
+                }
                 throw new IOException("The provisioned OpenAPI URL did not return an accepted document.");
             }
         }

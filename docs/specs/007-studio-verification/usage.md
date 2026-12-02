@@ -13,6 +13,8 @@ Use the five steps to import up to 64 KiB of supported OpenAPI 3.0 or 3.1 JSON o
 
 The plain `studio` command starts with no approved URL sources. Upload a local file, or provision the exact HTTPS document URL in `sources` before starting Studio. The import screen distinguishes an unapproved URL from an unsupported document version such as Swagger 2.0.
 
+When Studio reports that the URL resolved outside its reviewed HTTPS peers, verify the destination and current IP addresses independently. Update the reviewed numeric peers for that source in the sandbox file and restart Studio. If the same host also serves Live operations, review its `business` entry separately.
+
 Protocol inspection contacts the isolated MCP and A2A adapters and displays their actual discovery responses. Run either protocol or **Both**. The results distinguish the modes and protocols, show the reviewed response projection and preserve untested operations in the verification report. Open Studio after a passing test to inspect the supported schemas, operation mapping and Playground.
 
 If the browser connection drops during **Run test**, keep the Studio process running and click **Run test** again when the connection returns. The current run stops and the next attempt clears previous results for the selected operation before invoking it again. Live mode requires a fresh confirmation. If the Studio process ended, start the launcher again and use the new tab it opens.

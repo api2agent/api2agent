@@ -92,6 +92,25 @@ class StudioCorrectiveContractTest {
     }
 
     @Test
+    void explainsImportPeerMismatchAndPreservesCurrentState() throws Exception {
+        var source = new OutboundNetwork.Route(URI.create("https://192.0.2.16/openapi.json"), Set.of(InetAddress.ofLiteral("192.0.2.17")));
+        var connections = new StudioConnections(Set.of(), Set.of(), java.util.Map.of(), Set.of(source), Set.of(), Set.of());
+        try (var studio = StudioServer.start(0, connections); var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            var state = imported(browser);
+            var denied = browser.request("POST", "/import", "{\"url\":\"https://192.0.2.16/openapi.json\"}", true);
+            assertEquals(400, denied.statusCode());
+            var error = JSON.readTree(denied.body());
+            assertEquals("IMPORT_PEERS_CHANGED", error.path("code").asText());
+            assertTrue(error.path("message").asText().contains("reviewed HTTPS peers"));
+            assertFalse(denied.body().contains("192.0.2."));
+            var current = browser.json("GET", "/state", null);
+            assertEquals(state.path("source"), current.path("source"));
+            assertEquals(state.path("operations"), current.path("operations"));
+        }
+    }
+
+    @Test
     void explainsTheUnsupportedSwaggerVersionWithoutReplacingTheSource() throws Exception {
         try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
             browser.login();
