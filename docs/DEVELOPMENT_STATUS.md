@@ -230,3 +230,11 @@ The `feature/007-import-peer-diagnostics` branch identifies an approved source t
 - The targeted `StudioCorrectiveContractTest#explainsImportPeerMismatchAndPreservesCurrentState` test initially received `REVIEW_REQUIRED`. It now receives `IMPORT_PEERS_CHANGED` without exposing peer addresses.
 - `.\mvnw.cmd -o -B -ntp verify` passed 130 JVM and 20 TypeScript tests. Dependency manifests were unchanged.
 - Chromium against Studio assets and classes from the executable JAR displayed the specific diagnostic with the previous operator configuration. The reviewed public example imported with the updated configuration and reported seven discovered operations, six supported and one requiring setup.
+
+## Local agent ZIP transfer recovery on 2 December 2026
+
+The `feature/007-local-agent-download` branch prepares the complete ZIP before returning its length and body. A browser interruption while reading the body triggers one retry. The review and verification results remain available during that Studio session.
+
+- Chromium reproduced the reported `Failed to fetch` by cutting the loopback connection after the first ZIP response bytes. The two frontend regressions initially returned that raw error. The HTTP regression initially received a partial archive with status 200 after a simulated generation error.
+- `.\mvnw.cmd -o -B -ntp verify` passed 131 JVM and 22 frontend tests. The change adds no dependencies.
+- Chromium verified the public example using MCP and A2A, interrupted the first ZIP transfer and observed automatic recovery with one click. The download kept both passing results and issued no additional verification requests.

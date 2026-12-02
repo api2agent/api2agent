@@ -5,5 +5,5 @@
     "rootDir": "src",
     "outDir": "node_modules/.studio-test"
   },
-  "include": ["src/model.ts"]
+  "include": ["src/api.ts", "src/model.ts"]
 }
