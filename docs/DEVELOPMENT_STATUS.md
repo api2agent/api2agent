@@ -238,3 +238,11 @@ The `feature/007-local-agent-download` branch prepares the complete ZIP before r
 - Chromium reproduced the reported `Failed to fetch` by cutting the loopback connection after the first ZIP response bytes. The two frontend regressions initially returned that raw error. The HTTP regression initially received a partial archive with status 200 after a simulated generation error.
 - `.\mvnw.cmd -o -B -ntp verify` passed 131 JVM and 22 frontend tests. The change adds no dependencies.
 - Chromium verified the public example using MCP and A2A, interrupted the first ZIP transfer and observed automatic recovery with one click. The download kept both passing results and issued no additional verification requests.
+
+## Native local ZIP download and credential switch on 2 December 2026
+
+Studio prepares the package with an authenticated, CSRF-protected POST and hands the complete ZIP to the browser as a one-time attachment. Same-origin checks and the Studio session protect retrieval. The anonymous Live operation confirmation in Security now uses a keyboard-accessible switch.
+
+- The frontend regression initially received a blob URL. The HTTP regression initially received a ZIP from the POST. The corrected HTTP flow rejects unprepared, cross-origin, unauthenticated and repeated retrieval and preserves the reviewed state.
+- `.\mvnw.cmd -o -B -ntp verify '-Dtest=*Test,StudioLiveFixture,StudioSandboxPostFixture' '-Dsurefire.failIfNoSpecifiedTests=false'` passed 133 JVM and 22 frontend tests. The independent Chromium wizard verified keyboard and mouse toggle behavior, including the Continue gate, and passed accessibility checks on 13 screens. Dependencies were unchanged.
+- Chromium downloaded the complete public example as a native attachment with JavaScript ZIP body reads deliberately disabled. Both Live checks remained passed, and the download issued no new verification requests.

@@ -188,6 +188,15 @@ class StudioHttpTest {
             return http.send(requestFor("POST", path, "{}", true, studio.origin().toString()), HttpResponse.BodyHandlers.ofByteArray());
         }
 
+        HttpResponse<byte[]> retrieveLocalPackage(String fetchSite) throws Exception {
+            var request = HttpRequest.newBuilder(studio.origin().resolve("/studio/api/local-package"))
+                    .header("Sec-Fetch-Site", fetchSite);
+            if (cookie != null) {
+                request.header("Cookie", cookie);
+            }
+            return http.send(request.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        }
+
         private HttpRequest requestFor(String method, String path, String body, boolean guarded, String origin) {
             var request = HttpRequest.newBuilder(studio.origin().resolve("/studio/api" + path))
                     .header("Origin", origin).method(method, body == null

@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
@@ -34,17 +35,20 @@ import static io.api2agent.studio.StudioJson.*;
 final class StudioEndpoint extends HttpServlet {
     private static final String COOKIE = "API2AGENT_STUDIO";
     private static final String CSRF = "X-Studio-CSRF";
+    private static final String LOCAL_PACKAGE = "/api/local-package";
     private static final int MAX_BODY = 400_000;
     private static final int MAX_SESSIONS = 8;
     private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
             + "img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-    private record Session(AdminBoundary.Session guard, StudioWorkspace workspace, ReentrantLock lock) implements AutoCloseable {
+    private record Session(AdminBoundary.Session guard, StudioWorkspace workspace, ReentrantLock lock,
+                           AtomicReference<Path> pendingPackage) implements AutoCloseable {
         @Override
         public void close() {
             guard.close();
             lock.lock();
             try {
+                discardArchive(pendingPackage.getAndSet(null));
                 workspace.close();
             } finally {
                 lock.unlock();
@@ -109,6 +113,11 @@ final class StudioEndpoint extends HttpServlet {
             error(response, login || boundary.active(guard) ? 403 : 401, "ACCESS_REQUIRED", "An authorized local Studio session is required.");
             return;
         }
+        if (path.equals(LOCAL_PACKAGE) && admin.method().equals("GET")
+                && !Collections.list(request.getHeaders("Sec-Fetch-Site")).equals(List.of("same-origin"))) {
+            error(response, 403, "ACCESS_REQUIRED", "Download the ZIP from the active Studio page.");
+            return;
+        }
         if (!admission.tryAcquire()) {
             error(response, 429, "STUDIO_BUSY", "Wait for the current Studio request to finish.");
             return;
@@ -161,15 +170,23 @@ final class StudioEndpoint extends HttpServlet {
                 return;
             }
             try {
-                if (path.equals("/api/local-package") && admin.method().equals("POST")) {
+                if (path.equals(LOCAL_PACKAGE) && admin.method().equals("POST")) {
                     fields(input);
                     if (local == null || !local.canArchive() || !session.workspace().canStartLocal()) {
                         throw new IllegalArgumentException();
                     }
-                    var review = session.workspace().configuration().deepCopy();
+                    prepareLocalPackage(session, admin, csrf, response);
+                    return;
+                }
+                if (path.equals(LOCAL_PACKAGE) && admin.method().equals("GET")) {
+                    var archive = session.pendingPackage().getAndSet(null);
+                    if (archive == null) {
+                        error(response, 404, "LOCAL_PACKAGE_NOT_READY", "Click Download agent to prepare a new ZIP.");
+                        return;
+                    }
                     session.lock().unlock();
                     locked = false;
-                    writeLocalPackage(review, admin, session, csrf, response);
+                    deliverLocalPackage(archive, response);
                     return;
                 }
                 if (path.equals("/api/deployment") && admin.method().equals("POST")) {
@@ -230,17 +247,16 @@ final class StudioEndpoint extends HttpServlet {
         }
     }
 
-    private void writeLocalPackage(JsonNode review, AdminBoundary.Request admin, Session session, List<String> csrf,
-                                   HttpServletResponse response) throws IOException {
+    private void prepareLocalPackage(Session session, AdminBoundary.Request admin, List<String> csrf,
+                                     HttpServletResponse response) throws Exception {
+        var review = session.workspace().configuration();
         Path archive = null;
         try {
-            long length;
             try {
                 archive = Files.createTempFile("api2agent-local-package-", ".zip");
                 try (var output = Files.newOutputStream(archive)) {
                     local.archive(review, output);
                 }
-                length = Files.size(archive);
             } catch (IOException unavailable) {
                 error(response, 503, "LOCAL_PACKAGE_UNAVAILABLE", "Studio could not prepare the local agent ZIP. Check available disk space and try again.");
                 return;
@@ -249,13 +265,31 @@ final class StudioEndpoint extends HttpServlet {
                 error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
                 return;
             }
+            discardArchive(session.pendingPackage().getAndSet(archive));
+            archive = null;
+            response.setStatus(204);
+        } finally {
+            discardArchive(archive);
+        }
+    }
+
+    private static void deliverLocalPackage(Path archive, HttpServletResponse response) throws IOException {
+        try (var input = Files.newInputStream(archive)) {
             response.setContentType("application/zip");
             response.setHeader("Content-Disposition", "attachment; filename=api2agent-local.zip");
-            response.setContentLengthLong(length);
-            Files.copy(archive, response.getOutputStream());
+            response.setContentLengthLong(Files.size(archive));
+            input.transferTo(response.getOutputStream());
         } finally {
-            if (archive != null) {
+            discardArchive(archive);
+        }
+    }
+
+    private static void discardArchive(Path archive) {
+        if (archive != null) {
+            try {
                 Files.deleteIfExists(archive);
+            } catch (IOException unavailable) {
+                archive.toFile().deleteOnExit();
             }
         }
     }
@@ -357,7 +391,7 @@ final class StudioEndpoint extends HttpServlet {
         }
         var guard = session.orElseThrow();
         var id = StudioLogin.nonce();
-        var active = new Session(guard, new StudioWorkspace(connections), new ReentrantLock());
+        var active = new Session(guard, new StudioWorkspace(connections), new ReentrantLock(), new AtomicReference<>());
         if (loadDemo) {
             try {
                 active.workspace().demo();
