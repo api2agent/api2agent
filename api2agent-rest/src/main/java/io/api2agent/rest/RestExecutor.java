@@ -310,7 +310,17 @@ public final class RestExecutor {
             return false;
         }
         return scopes.hasGrant(principal, operationId, prepared.binding().identity(),
-                (path, profile) -> GrantArguments.applicable(prepared, path, profile, limits.requestBytes(), studioPost != null));
+                (path, profile) -> GrantArguments.resolve(prepared, path, profile, limits.requestBytes(), studioPost != null) != null);
+    }
+
+    public ObjectNode reviewedReadArguments(String principal, String operationId, String path, JsonNode profile) {
+        var prepared = visibleOperation(principal, operationId);
+        if (prepared == null || !exposableRead(prepared) || !prepared.binding().identityGrantedTo().contains(principal)) {
+            return null;
+        }
+        var arguments = GrantArguments.resolve(prepared, path, profile, limits.requestBytes(), false);
+        return arguments != null && scopes.permits(principal, operationId, prepared.binding().identity(), arguments, path)
+                ? arguments : null;
     }
 
     private boolean exposable(ReviewedOperation.Prepared prepared) {

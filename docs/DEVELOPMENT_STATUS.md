@@ -246,3 +246,12 @@ Studio prepares the package with an authenticated, CSRF-protected POST and hands
 - The frontend regression initially received a blob URL. The HTTP regression initially received a ZIP from the POST. The corrected HTTP flow rejects unprepared, cross-origin, unauthenticated and repeated retrieval and preserves the reviewed state.
 - `.\mvnw.cmd -o -B -ntp verify '-Dtest=*Test,StudioLiveFixture,StudioSandboxPostFixture' '-Dsurefire.failIfNoSpecifiedTests=false'` passed 133 JVM and 22 frontend tests. The independent Chromium wizard verified keyboard and mouse toggle behavior, including the Continue gate, and passed accessibility checks on 13 screens. Dependencies were unchanged.
 - Chromium downloaded the complete public example as a native attachment with JavaScript ZIP body reads deliberately disabled. Both Live checks remained passed, and the download issued no new verification requests.
+
+## Standalone Windows agent and local test window on 2 December 2026
+
+The `feature/007-double-click-agent` branch adds a self-contained executable for Windows x64 when the runtime template is installed beside the CLI. The portable ZIP opens the same desktop window using Java 25. Both formats use the approved resource, parameter profile, destination and projection through the existing protocol runtime.
+
+- `WindowsAgentPackageTest` initially failed to compile because the package writer did not exist. The test verifies the launcher and reviewed payload boundaries. The REST regression verifies that a reviewed path and fixed profile can produce invocation arguments without calling the upstream.
+- `.\mvnw.cmd -o -B -ntp verify` passed 132 JVM and 22 frontend tests. The dependency manifests were unchanged.
+- `python scripts/build_windows_agent.py <distribution-directory>` produced the Windows x64 template with the linked runtime. Chromium downloaded the public example executable. The Windows window opened from its bundled runtime, A2A and MCP returned HTTP 200 on the reviewed health operation, and closing the window removed the private working directory.
+- Local Windows executables are unsigned. Native macOS and Linux packages require platform-specific builds and verification.

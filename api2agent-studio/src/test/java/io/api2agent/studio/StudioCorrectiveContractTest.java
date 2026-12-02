@@ -311,11 +311,12 @@ class StudioCorrectiveContractTest {
                 return true;
             }
 
-            public void archive(JsonNode review, OutputStream output) throws IOException {
+            public PackageFormat archive(JsonNode review, OutputStream output) throws IOException {
                 output.write(archive);
                 if (archives.incrementAndGet() == 1) {
                     throw new IOException("Synthetic archive failure");
                 }
+                return PackageFormat.WINDOWS_EXECUTABLE;
             }
         };
         try (var studio = StudioServer.start(0, connections, false, null, launcher);
@@ -355,7 +356,8 @@ class StudioCorrectiveContractTest {
             }
             var success = browser.retrieveLocalPackage("same-origin");
             assertEquals(200, success.statusCode());
-            assertEquals("attachment; filename=api2agent-local.zip", success.headers().firstValue("Content-Disposition").orElseThrow());
+            assertEquals("attachment; filename=api2agent-local.exe", success.headers().firstValue("Content-Disposition").orElseThrow());
+            assertEquals("application/octet-stream", success.headers().firstValue("Content-Type").orElseThrow());
             assertEquals(archive.length, success.headers().firstValueAsLong("Content-Length").orElseThrow());
             assertArrayEquals(archive, success.body());
             assertEquals(404, browser.retrieveLocalPackage("same-origin").statusCode());

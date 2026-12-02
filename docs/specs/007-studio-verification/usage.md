@@ -64,9 +64,19 @@ The review download contains the versioned operation artifact, reviewed settings
 
 For an imported API, choose Live and review the anonymous reads you want to expose. In Test, **Start local agent** opens a loopback HTTPS listener and shows its actual endpoints. Use **Run Live A2A call** or the MCP equivalent to make the first reviewed call. **Download temporary connection** gives a client the session certificate and short-lived credential. Keep this file private.
 
-**Download agent** produces a portable ZIP when Studio was started from the executable CLI. Extract it and run `.\start.ps1` with JDK 25 on Windows, or `sh start.sh` on Linux or macOS. With A2A enabled, use the displayed connection file path and reviewed operation ID from a second terminal.
+On a Windows x64 distribution with the runtime template, click **Download agent**, then double-click `api2agent-local.exe`. Select an approved operation and protocol and click **Run test**. The executable includes Java and opens the test window directly.
 
-Studio prepares the ZIP and hands it to the browser’s download manager. If the browser reports an interrupted download, keep the Studio terminal open and click **Download agent** again. The active session keeps its review and verification results.
+For the portable ZIP, extract the package and run `.\start.ps1` on Windows or `sh start.sh` on macOS and Linux with Java 25. Use `java -jar api2agent.jar local --review review.json --ui` to open the test window directly from the extracted folder.
+
+Studio hands the prepared package to the browser’s download manager. If the browser reports an interrupted download, click **Download agent** again in the active Studio session.
+
+To build the Windows x64 template during distribution preparation, run this command with Python and OpenJDK 25 on PATH. The tool uses the Windows .NET Framework compiler and puts the template beside the packaged CLI.
+
+```powershell
+python scripts/build_windows_agent.py api2agent-cli/target
+```
+
+For command-line testing, start the extracted JAR with `java -jar api2agent.jar local --review review.json`. With A2A enabled, use the printed connection file path and reviewed operation ID from a second terminal.
 
 ```powershell
 java -jar api2agent.jar local-call --connection 'C:/path/to/connection.json' --operation getHealth

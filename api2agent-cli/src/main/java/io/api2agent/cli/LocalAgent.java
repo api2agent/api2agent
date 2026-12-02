@@ -23,6 +23,7 @@ import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,11 +44,12 @@ final class LocalAgent implements StudioLocalLauncher {
             # Run the reviewed API2Agent agent
 
             With JDK 25 on PATH, run `.\\start.ps1` on Windows or `sh start.sh` on Linux or macOS.
-            The equivalent command is `java -jar api2agent.jar local --review review.json`.
-            The agent listens on loopback HTTPS and prints its endpoints and temporary connection file path.
-            Keep the terminal open. The local session closes after 15 minutes or when stopped.
+            The equivalent command is `java -jar api2agent.jar local --review review.json --ui`.
+            Select an operation and protocol in the window, then click Run test.
+            The local session closes after 15 minutes or when the window closes.
 
-            When A2A is enabled, call a reviewed operation from another terminal using the printed connection file.
+            To use the command-line agent, run `java -jar api2agent.jar local --review review.json`.
+            When A2A is enabled, call a reviewed operation using the printed connection file.
             Replace the file path and operation name with the corresponding values for this agent.
 
             ```text
@@ -62,11 +64,20 @@ final class LocalAgent implements StudioLocalLauncher {
     @Override
     public StudioLocalAgent start(JsonNode document) throws Exception {
         var review = reviewed(document);
+        return StudioLocalAgent.start(executor(review), protocols(review));
+    }
+
+    private static Set<String> protocols(DeploymentPackage.Review review) {
+        var protocols = Set.copyOf(strings(review.selections().elements().next(), "protocols", 2));
+        if (protocols.isEmpty() || !Set.of("A2A", "MCP").containsAll(protocols)) throw invalid();
+        return protocols;
+    }
+
+    private static RestExecutor executor(DeploymentPackage.Review review) throws Exception {
         var grants = new HashSet<ReviewedResourceScope.Grant>();
         var bindings = new HashMap<String, RestExecutor.Binding>();
         var routes = new HashMap<URI, OutboundNetwork.Route>();
-        var protocols = Set.copyOf(strings(review.selections().elements().next(), "protocols", 2));
-        if (protocols.isEmpty() || !Set.of("A2A", "MCP").containsAll(protocols)) throw invalid();
+        var protocols = protocols(review);
         var callers = Set.of(StudioLocalAgent.CALLER);
         for (var entry : review.selections().properties()) {
             var name = entry.getKey();
@@ -91,7 +102,7 @@ final class LocalAgent implements StudioLocalLauncher {
                 new OutboundNetwork(Set.copyOf(routes.values()), SSLContext.getDefault()),
                 new RuntimeAudit(System.getLogger("io.api2agent.local.audit")));
         if (bindings.keySet().stream().anyMatch(name -> !executor.discoverable(StudioLocalAgent.CALLER, name))) throw invalid();
-        return StudioLocalAgent.start(executor, protocols);
+        return executor;
     }
 
     private static DeploymentPackage.Review reviewed(JsonNode document) throws IOException {
@@ -110,33 +121,39 @@ final class LocalAgent implements StudioLocalLauncher {
     }
 
     @Override
-    public void archive(JsonNode review, OutputStream output) throws IOException {
+    public PackageFormat archive(JsonNode review, OutputStream output) throws IOException {
         reviewed(review);
         var reviewedBytes = bytes(review);
         if (reviewedBytes.length > MAX_DOCUMENT) throw new IOException("The local review exceeds the package size limit.");
         var executable = executable();
         if (executable == null) throw new IOException("Open Studio from the packaged CLI.");
+        var template = WindowsAgentPackage.templateBeside(executable);
+        if (template != null) {
+            WindowsAgentPackage.write(template, executable, reviewedBytes, output);
+            return PackageFormat.WINDOWS_EXECUTABLE;
+        }
         try (var zip = new ZipOutputStream(output, StandardCharsets.UTF_8)) {
             entry(zip, "api2agent.jar");
             Files.copy(executable, zip);
             zip.closeEntry();
             add(zip, "review.json", reviewedBytes);
             add(zip, "start.ps1", """
-                    & java -jar (Join-Path $PSScriptRoot 'api2agent.jar') local --review (Join-Path $PSScriptRoot 'review.json')
+                    & java -jar (Join-Path $PSScriptRoot 'api2agent.jar') local --review (Join-Path $PSScriptRoot 'review.json') --ui
                     exit $LASTEXITCODE
                     """.getBytes(StandardCharsets.UTF_8));
             add(zip, "start.sh", """
                     root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
-                    exec java -jar "$root/api2agent.jar" local --review "$root/review.json"
+                    exec java -jar "$root/api2agent.jar" local --review "$root/review.json" --ui
                     """.getBytes(StandardCharsets.UTF_8));
             add(zip, "README.md", README.getBytes(StandardCharsets.UTF_8));
         }
+        return PackageFormat.PORTABLE_ZIP;
     }
 
     private static Path executable() {
         try {
             var path = Path.of(System.getProperty("java.class.path"));
-            if (!Files.isRegularFile(path) || Files.size(path) > 134_217_728) return null;
+            if (!Files.isRegularFile(path) || Files.size(path) > WindowsAgentPackage.MAX_JAR_BYTES) return null;
             try (var jar = new JarFile(path.toFile())) {
                 if (Cli.class.getName().equals(jar.getManifest().getMainAttributes().getValue("Start-Class"))
                         && jar.getJarEntry("BOOT-INF/classes/io/api2agent/cli/Cli.class") != null) return path;
@@ -157,6 +174,24 @@ final class LocalAgent implements StudioLocalLauncher {
         var entry = new ZipEntry(name);
         entry.setTimeLocal(LocalDateTime.of(1980, 1, 1, 0, 0));
         zip.putNextEntry(entry);
+    }
+
+    void runWindow(Path file) throws Exception {
+        var review = reviewed(object(readFile(file)));
+        var executor = executor(review);
+        var protocols = protocols(review);
+        var cases = new ArrayList<LocalAgentWindow.Operation>();
+        for (var operation : review.artifact().path("operations")) {
+            var id = text(operation, "operationId");
+            var selected = review.selections().path(id);
+            var path = text(selected, "resourcePath");
+            var args = executor.reviewedReadArguments(StudioLocalAgent.CALLER, id, path, selected.path("argumentProfile"));
+            if (args == null) throw invalid();
+            cases.add(new LocalAgentWindow.Operation(id, text(operation, "method"), path, args));
+        }
+        try (var agent = StudioLocalAgent.start(executor, protocols)) {
+            LocalAgentWindow.open(cases, protocols.stream().sorted().toList(), agent, LEASE);
+        }
     }
 
     void run(Path review, PrintStream output, boolean json) throws Exception {
