@@ -165,10 +165,11 @@ function OperationSettings({ operation, draft, mode, change }: {
       </select> : <input id={path} value={draft.resourcePath} required readOnly={post}
         onChange={event => change({ resourcePath: event.target.value })} placeholder={operation.pathTemplate} spellCheck={false} />}
     </div>
-    {requiresNoAuthenticationConfirmation(operation, draft, mode) && <label className="check">
-      <input type="checkbox" checked={draft.confirmedNoAuthentication}
+    {requiresNoAuthenticationConfirmation(operation, draft, mode) && <label className="check credential-switch">
+      <input className="sr-only" type="checkbox" role="switch" checked={draft.confirmedNoAuthentication}
         onChange={event => change({ confirmedNoAuthentication: event.target.checked })} />
-      This operation does not require credentials
+      <span className="switch-track" aria-hidden="true" />
+      <span>This operation does not require credentials</span>
     </label>}
     {fixed.length > 0 && <details className="section-details" open={fixed.some(parameter => parameter.required)}>
       <summary>Fixed request inputs</summary><TypedFields parameters={fixed} values={draft.argumentProfile} fixed
