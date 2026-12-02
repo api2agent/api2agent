@@ -12,13 +12,13 @@ import java.util.HashMap;
 final class GrantArguments {
     private GrantArguments() {}
 
-    static boolean applicable(ReviewedOperation.Prepared prepared, String grantedPath, JsonNode profile, int limit,
+    static ObjectNode resolve(ReviewedOperation.Prepared prepared, String grantedPath, JsonNode profile, int limit,
                               boolean parametersOnly) {
         var operation = prepared.operation();
         var template = Arguments.absolutePath(operation, operation.pathTemplate()).split("/", -1);
         var segments = grantedPath.split("/", -1);
         if (template.length != segments.length || !(profile instanceof ObjectNode nonPath)) {
-            return false;
+            return null;
         }
         var values = new HashMap<String, String>();
         for (int index = 0; index < template.length; index++) {
@@ -26,7 +26,7 @@ final class GrantArguments {
             if (segment.startsWith("{") && segment.endsWith("}")) {
                 values.put(segment.substring(1, segment.length() - 1), segments[index]);
             } else if (!segment.equals(segments[index])) {
-                return false;
+                return null;
             }
         }
 
@@ -40,25 +40,26 @@ final class GrantArguments {
                     if (parameter.location().equals("path")) {
                         var raw = values.remove(parameter.name());
                         if (raw == null) {
-                            return false;
+                            return null;
                         }
                         path.set(parameter.name(), parse(raw, mapping.shape().document()));
                     }
                 }
             }
             if (!values.isEmpty()) {
-                return false;
+                return null;
             }
             if (!parameters.isEmpty()) {
                 envelope.set("parameters", parameters);
             }
             var snapshot = ReviewedOperation.JSON.readTree(ReviewedOperation.boundedJson(envelope, limit));
             var normalized = snapshot.path("parameters");
-            return nonPath.properties().stream().allMatch(group -> group.getValue().equals(normalized.get(group.getKey())))
+            boolean matches = nonPath.properties().stream().allMatch(group -> group.getValue().equals(normalized.get(group.getKey())))
                     && (parametersOnly ? Arguments.serializeGrant(prepared, snapshot, limit)
                             : Arguments.serialize(prepared, snapshot, limit)).path().equals(grantedPath);
+            return matches ? envelope : null;
         } catch (Failure | IOException | IllegalArgumentException invalid) {
-            return false;
+            return null;
         }
     }
 

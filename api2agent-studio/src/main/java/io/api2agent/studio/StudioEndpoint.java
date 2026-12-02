@@ -41,14 +41,24 @@ final class StudioEndpoint extends HttpServlet {
     private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
             + "img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+    private record LocalPackage(Path file, StudioLocalLauncher.PackageFormat format) implements AutoCloseable {
+        @Override
+        public void close() {
+            discardArchive(file);
+        }
+    }
+
     private record Session(AdminBoundary.Session guard, StudioWorkspace workspace, ReentrantLock lock,
-                           AtomicReference<Path> pendingPackage) implements AutoCloseable {
+                           AtomicReference<LocalPackage> pendingPackage) implements AutoCloseable {
         @Override
         public void close() {
             guard.close();
             lock.lock();
             try {
-                discardArchive(pendingPackage.getAndSet(null));
+                var pending = pendingPackage.getAndSet(null);
+                if (pending != null) {
+                    pending.close();
+                }
                 workspace.close();
             } finally {
                 lock.unlock();
@@ -181,7 +191,7 @@ final class StudioEndpoint extends HttpServlet {
                 if (path.equals(LOCAL_PACKAGE) && admin.method().equals("GET")) {
                     var archive = session.pendingPackage().getAndSet(null);
                     if (archive == null) {
-                        error(response, 404, "LOCAL_PACKAGE_NOT_READY", "Click Download agent to prepare a new ZIP.");
+                        error(response, 404, "LOCAL_PACKAGE_NOT_READY", "Click Download agent to prepare a new package.");
                         return;
                     }
                     session.lock().unlock();
@@ -252,35 +262,37 @@ final class StudioEndpoint extends HttpServlet {
         var review = session.workspace().configuration();
         Path archive = null;
         try {
+            StudioLocalLauncher.PackageFormat format;
             try {
-                archive = Files.createTempFile("api2agent-local-package-", ".zip");
+                archive = Files.createTempFile("api2agent-local-package-", ".download");
                 try (var output = Files.newOutputStream(archive)) {
-                    local.archive(review, output);
+                    format = local.archive(review, output);
                 }
             } catch (IOException unavailable) {
-                error(response, 503, "LOCAL_PACKAGE_UNAVAILABLE", "Studio could not prepare the local agent ZIP. Check available disk space and try again.");
+                error(response, 503, "LOCAL_PACKAGE_UNAVAILABLE", "Studio could not prepare the local agent. Check available disk space and try again.");
                 return;
             }
             if (!boundary.permits(admin, session.guard(), csrf)) {
                 error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
                 return;
             }
-            discardArchive(session.pendingPackage().getAndSet(archive));
+            var previous = session.pendingPackage().getAndSet(new LocalPackage(archive, format));
             archive = null;
+            if (previous != null) {
+                previous.close();
+            }
             response.setStatus(204);
         } finally {
             discardArchive(archive);
         }
     }
 
-    private static void deliverLocalPackage(Path archive, HttpServletResponse response) throws IOException {
-        try (var input = Files.newInputStream(archive)) {
-            response.setContentType("application/zip");
-            response.setHeader("Content-Disposition", "attachment; filename=api2agent-local.zip");
-            response.setContentLengthLong(Files.size(archive));
+    private static void deliverLocalPackage(LocalPackage archive, HttpServletResponse response) throws IOException {
+        try (archive; var input = Files.newInputStream(archive.file())) {
+            response.setContentType(archive.format().mediaType());
+            response.setHeader("Content-Disposition", "attachment; filename=" + archive.format().filename());
+            response.setContentLengthLong(Files.size(archive.file()));
             input.transferTo(response.getOutputStream());
-        } finally {
-            discardArchive(archive);
         }
     }
 

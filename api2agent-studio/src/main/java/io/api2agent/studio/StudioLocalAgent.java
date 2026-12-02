@@ -43,7 +43,7 @@ public final class StudioLocalAgent implements AutoCloseable {
         return runtime.connection(seconds);
     }
 
-    ObjectNode verify(String protocol, String operation, ObjectNode arguments) {
+    public ObjectNode verify(String protocol, String operation, ObjectNode arguments) {
         return runtime.verify(protocol, operation, arguments);
     }
 

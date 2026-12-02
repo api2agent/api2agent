@@ -19,7 +19,7 @@ test('prepares the local ZIP once and lets the browser download the attachment',
   assert.equal(request.method, 'POST')
   assert.equal(request.headers.get('X-Studio-CSRF'), 'csrf-token')
   assert.equal(anchor.href, '/studio/api/local-package')
-  assert.equal(anchor.download, 'api2agent-local.zip')
+  assert.equal(anchor.download, '')
   assert.equal(anchor.click.mock.callCount(), 1)
 })
 

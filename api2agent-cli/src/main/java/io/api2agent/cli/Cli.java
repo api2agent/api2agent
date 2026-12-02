@@ -19,7 +19,7 @@ public final class Cli {
             API2Agent
               studio [--json]
               demo [--check] [--json]
-              local --review FILE [--json]
+              local --review FILE [--ui | --json]
               local-call --connection FILE --operation ID [--arguments FILE]
               init --review FILE --output FILE [--json]
               export --review FILE --deployment FILE --output DIRECTORY [--json]
@@ -76,8 +76,14 @@ public final class Cli {
                 }
             }
             case "local" -> {
-                var options = options(arguments, Set.of("review"), Set.of("json"));
-                new LocalAgent().run(path(options, "review"), output, json);
+                var options = options(arguments, Set.of("review"), Set.of("ui", "json"));
+                var local = new LocalAgent();
+                if (options.containsKey("ui")) {
+                    if (json) throw usage();
+                    local.runWindow(path(options, "review"));
+                } else {
+                    local.run(path(options, "review"), output, json);
+                }
             }
             case "local-call" -> {
                 var options = options(arguments, Set.of("connection", "operation", "arguments"), Set.of());

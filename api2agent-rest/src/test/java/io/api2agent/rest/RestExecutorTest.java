@@ -55,6 +55,12 @@ class RestExecutorTest {
         try {
             var artifact = artifact(directory, "https://127.0.0.1:" + server.getAddress().getPort(), SPEC, false);
             var executor = executor(artifact, binding(true, true, true), lookups, event -> {});
+            var profile = JSON.readTree("{\"query\":{\"tag\":[\"blue sky\",\"café\"]}}");
+            var invocation = executor.reviewedReadArguments("reader", "getProduct", "/products/p%201", profile);
+            assertEquals("p 1", invocation.at("/parameters/path/id").asText());
+            assertEquals(profile.path("query"), invocation.at("/parameters/query"));
+            assertNull(executor.reviewedReadArguments("outsider", "getProduct", "/products/p%201", profile));
+            assertEquals(0, requests.get());
             var allowed = executor.execute("reader", "getProduct",
                     JSON.readTree("{\"parameters\":{\"path\":{\"id\":\"p 1\"},\"query\":{\"tag\":[\"blue sky\",\"café\"]}}}"));
             assertEquals(JSON.readTree("{\"id\":\"p-1\"}"), allowed.body());

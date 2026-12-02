@@ -51,7 +51,7 @@ export async function downloadLocalAgent(csrf: string) {
     method: 'POST', csrf, body: {},
     connectionFailure: 'Studio could not prepare the download. Keep the Studio terminal open and try again.',
   })
-  clickDownload('/studio/api/local-package', 'api2agent-local.zip')
+  clickDownload('/studio/api/local-package', '')
 }
 
 export function downloadLocalConnection(connection: unknown) {
