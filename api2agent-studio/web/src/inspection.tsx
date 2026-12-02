@@ -5,10 +5,10 @@ import { CopyJson, VerificationReport } from './result-details'
 import type { Discovery, Json, Mode, Operation, StudioState } from './model'
 
 export function StudioInspection({ state, operation, agentName, busy, selectOperation, inspect, mode, editConfiguration,
-  exportReady, exportReason, exportLabel, download, playground, localA2aResponse }: {
+  deployment, playground, localA2aResponse }: {
   state: StudioState; operation: Operation; agentName: string; busy: boolean; selectOperation: (id: string) => void;
   inspect: (mode: Mode) => Promise<Discovery | undefined>; mode: Mode; editConfiguration: () => void;
-  exportReady: boolean; exportReason: string; exportLabel: string; download: () => void; playground: ReactNode;
+  deployment: ReactNode; playground: ReactNode;
   localA2aResponse?: Json
 }) {
   const choices = new Set(Object.values(state.reviews).flatMap(review => review.protocols))
@@ -72,9 +72,7 @@ export function StudioInspection({ state, operation, agentName, busy, selectOper
       {view === 'Playground' && playground}
       {view === 'Security' && <dl className="trace"><div><dt>Policy</dt><dd>Deny by default</dd></div>
         <div><dt>Local test resource</dt><dd>{review.resourcePath}</dd></div><div><dt>Response fields</dt><dd>{review.outputPointers.join(', ') || 'None'}</dd></div></dl>}
-      {view === 'Deployments' && <><button className="button secondary" type="button" disabled={busy || !exportReady} onClick={download}>{exportLabel}</button>
-        {!exportReady && <p className="muted">{exportReason}</p>}
-        {exportReady && mode === 'MOCK' && <p className="muted">Verified with synthetic responses only.</p>}</>}
+      {view === 'Deployments' && deployment}
       {view === 'Verification' && <VerificationReport state={state} />}
     </section>
   </div>

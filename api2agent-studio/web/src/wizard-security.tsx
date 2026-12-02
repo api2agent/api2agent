@@ -4,7 +4,7 @@ import { responseFields, reviewPayload, reviewable, sandboxPostAvailable, sandbo
 import type { Mode, Operation, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { StepFooter } from './wizard-fields'
-import type { AccessSettings, WizardFormProps } from './wizard-fields'
+import type { WizardFormProps } from './wizard-fields'
 
 export interface SecurityStepProps extends WizardFormProps {
   state: StudioState
@@ -16,8 +16,6 @@ export interface SecurityStepProps extends WizardFormProps {
   setSafeReadConfirmed: (reviewed: boolean) => void
   excluded: boolean
   setExcluded: (excluded: boolean) => void
-  access: AccessSettings
-  changeAccess: (update: Partial<AccessSettings>) => void
   mode: Mode
 }
 
@@ -43,7 +41,7 @@ function validation(operation: Operation, draft: ReviewDraft | undefined, mode: 
 }
 
 export function SecurityStep({ state, selected, select, drafts, changeReview, safeReadConfirmed, setSafeReadConfirmed,
-  excluded, setExcluded, access, changeAccess, mode, busy, next, previous }: SecurityStepProps) {
+  excluded, setExcluded, mode, busy, next, previous }: SecurityStepProps) {
   const searchId = useId()
   const filterId = useId()
   const tagId = useId()
@@ -138,8 +136,7 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
       {(hasReads || !hasSandboxPost && supported.length > 0) && <label className="check"><input type="checkbox" checked={safeReadConfirmed} disabled={!hasReads}
         onChange={event => setSafeReadConfirmed(event.target.checked)} />{hasSandboxPost ? 'I confirm the selected reads are safe to test' : 'Only reviewed read operations are allowed'}</label>}
       {hasUnsupported && <label className="check"><input type="checkbox" checked={excluded} onChange={event => setExcluded(event.target.checked)} />Exclude unsupported operations</label>}
-      {hasSandboxPost ? <div className="wizard-inline-status"><StudioIcon name="lock" /><span>Sandbox POST approvals are for local testing only.</span></div>
-        : <AccessReview access={access} change={changeAccess} selected={reviewed} drafts={drafts} />}
+      {hasSandboxPost && <div className="wizard-inline-status"><StudioIcon name="lock" /><span>Sandbox POST approvals are for local testing only.</span></div>}
       <div className="wizard-inline-status"><StudioIcon name="shield" /><strong>Deny by default</strong></div>
     </fieldset>
     <StepFooter previous={previous} busy={busy} reason={reason} />
@@ -191,39 +188,4 @@ function OperationSettings({ operation, draft, mode, change }: {
       </label>
     </>}
   </section>
-}
-
-function AccessReview({ access, change, selected, drafts }: {
-  access: AccessSettings; change: (update: Partial<AccessSettings>) => void; selected: Operation[]; drafts: Record<string, ReviewDraft>
-}) {
-  const id = useId()
-  const fields = [
-    ['publicOrigin', 'Public HTTPS origin'], ['issuer', 'Trusted issuer'], ['subjects', 'Authorized caller subjects'],
-    ['serviceIdentity', 'Upstream service identity'], ['runtimeImage', 'Pinned runtime image'],
-  ] as const
-  return <details className="section-details access-settings"><summary>Who can access this service? <span>{access.kind === 'local' ? 'Local test only' : 'Protected service'}</span></summary>
-    <fieldset className="plain-fieldset wizard-fields"><legend className="sr-only">Caller access</legend>
-      <label className="check"><input type="radio" name={`${id}-access`} checked={access.kind === 'local'} onChange={() => change({ kind: 'local' })} />Local test only</label>
-      <label className="check"><input type="radio" name={`${id}-access`} checked={access.kind === 'protected'} onChange={() => change({ kind: 'protected' })} />Protected service</label>
-      {access.kind === 'protected' && <>
-        {fields.map(([field, label]) => <div className="field" key={field}><label htmlFor={`${id}-${field}`}>{label}</label>
-          <input id={`${id}-${field}`} value={access[field]} type={field === 'publicOrigin' || field === 'issuer' ? 'url' : 'text'}
-            onChange={event => change({ [field]: event.target.value })} autoComplete="off" />
-          {field === 'publicOrigin' && access.publicOrigin && <small>A2A and MCP audiences end with /a2a and /mcp.</small>}
-        </div>)}
-        <div className="field"><label htmlFor={`${id}-key`}>RSA public key</label><textarea id={`${id}-key`} rows={3} value={access.publicKeyPem}
-          onChange={event => change({ publicKeyPem: event.target.value })} spellCheck={false} /></div>
-        {selected.flatMap(operation => {
-          const alternative = Number(drafts[operation.operationId]?.securityAlternative ?? NaN)
-          return Object.keys(operation.security.alternatives[alternative] ?? {}).map(scheme => {
-            const key = `${operation.operationId}:${scheme}`
-            return <div className="field" key={key}><label htmlFor={`${id}-${key}`}>{operation.operationId} {scheme} file reference</label>
-              <input id={`${id}-${key}`} value={access.credentialRefs[key] ?? ''} placeholder="file:upstream_key"
-                onChange={event => change({ credentialRefs: { ...access.credentialRefs, [key]: event.target.value } })} autoComplete="off" />
-            </div>
-          })
-        })}
-      </>}
-    </fieldset>
-  </details>
 }

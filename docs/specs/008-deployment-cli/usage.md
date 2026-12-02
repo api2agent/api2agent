@@ -43,15 +43,16 @@ Export diagnostics identify invalid origins, issuers, RSA public keys, caller su
 
 For local development, build the image from the completed Maven reactor with `docker build --platform linux/amd64 -t api2agent:local .`. Use a trusted registry digest when distributing a package. For deployments, keep the generated `compose.yaml` next to the package files and follow the package README.
 
+For a package with upstream credentials, set `API2AGENT_SECRET_DIR` to an absolute private directory with the referenced files. A package that only exposes anonymous upstream reads needs no secret mount. Both packages require protected caller access.
+
 ```sh
 cd deployment
-export API2AGENT_SECRET_DIR=/srv/api2agent/secrets
 docker compose config --quiet
 docker compose up -d
 docker compose ps
 ```
 
-The package and secret directories must be readable by the host identity mapped to container UID 10001. Grant access with ownership or ACLs. Compose mounts both paths read-only and binds the host port to `127.0.0.1`. Terminate public HTTPS at a trusted reverse proxy. Configure independent TLS validation, trusted identity key distribution and restricted egress to the approved destinations. The container provides a loopback health check and excludes Studio routes from the production listener. The image contains the CLI and can also run `doctor`. Native `serve` defaults to `127.0.0.1:8080` and expects the same package and secrets.
+The host identity mapped to container UID 10001 needs read access to the package and any required secret directory. Grant access with ownership or ACLs. Compose mounts the required directories read-only and binds the host port to `127.0.0.1`. Terminate public HTTPS at a trusted reverse proxy. Configure independent TLS validation, trusted identity key distribution and restricted egress to the approved destinations. The container provides a loopback health check and excludes Studio routes from the production listener. The image contains the CLI and can also run `doctor`. Native `serve` defaults to `127.0.0.1:8080` and expects the same package and credentials.
 
 CLI exit codes are `0` for success, `1` for a failed check or operation and `2` for incorrect command usage. `--json` emits a stable code with an `ok` boolean and a short message. It excludes raw inputs, secrets and Java exceptions.
 

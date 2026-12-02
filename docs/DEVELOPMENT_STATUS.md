@@ -255,3 +255,12 @@ The `feature/007-double-click-agent` branch adds a self-contained executable for
 - `.\mvnw.cmd -o -B -ntp verify` passed 132 JVM and 22 frontend tests. The dependency manifests were unchanged.
 - `python scripts/build_windows_agent.py <distribution-directory>` produced the Windows x64 template with the linked runtime. Chromium downloaded the public example executable. The Windows window opened from its bundled runtime, A2A and MCP returned HTTP 200 on the reviewed health operation, and closing the window removed the private working directory.
 - Local Windows executables are unsigned. Native macOS and Linux packages require platform-specific builds and verification.
+
+## Agent delivery in Studio on 2 December 2026
+
+The `feature/007-agent-delivery-studio` branch adds a single delivery area showing the reviewed REST-to-agent mapping and the local, client and deployment actions. The dark theme applies throughout the Studio. Deployment settings can be completed in place, and the launcher accepts a pinned runtime reference for reuse across imports.
+
+- The independent client tests first failed on the missing sample generator. The Compose regression first failed because the anonymous package still required a host secret directory.
+- `.\mvnw.cmd -o -B -ntp verify` passed 132 JVM and 24 frontend tests. The browser reactor with opt-in Studio fixtures exercised Mock, Live, deployment field recovery and sandbox POST. Chromium accessibility checks passed across 14 screens. Dependency manifests were unchanged.
+- Chromium copied and downloaded the Node.js example for the public health operation. A separate Node.js process used it to invoke the local A2A agent and obtained HTTP 200 without embedding the temporary token in the script. The executable download remained available.
+- Studio and the CLI exported the anonymous review with synthetic deployment settings. `docker-compose config --format json` resolved the package with one read-only mount and no host secret path. `doctor --json` returned `PACKAGE_READY` without a secret directory. A production deployment still requires a trusted runtime image and caller configuration.

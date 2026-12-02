@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { AgentDelivery } from './agent-delivery'
 import { ErrorNotice, JsonBlock, Mapping, Method, TypedFields } from './controls'
-import { LocalAgentPanel } from './local-agent'
 import type { LocalAgentActions } from './local-agent'
 import { buildArguments, pathArguments, sandboxBodyLimit, sandboxPostAvailable, verificationPayload, verificationProtocols } from './model'
 import { ProtocolContracts, OutcomeLabel, ResultDetails, VerificationReport, resultGuidance } from './result-details'
@@ -19,17 +20,15 @@ export interface VerificationProps {
   verify: (request: VerificationInput) => Promise<ReportEntry | undefined>
   previous: () => void
   openStudio?: () => void
-  download: () => void
   downloadReview?: () => void
-  exportReady: boolean
-  exportReason: string
-  exportLabel: string
+  deployment: ReactNode
+  deploymentOrigin: string
   invalidateEvidence: (retryProtocols?: Protocol[]) => void
   local?: LocalAgentActions
 }
 
 export function Verification({ state, operation, review, busy, mode, agentName, selectOperation, inspect, verify, previous,
-  openStudio, download, downloadReview, exportReady, exportReason, exportLabel, invalidateEvidence, local }: VerificationProps) {
+  openStudio, downloadReview, deployment, deploymentOrigin, invalidateEvidence, local }: VerificationProps) {
   const opId = useId()
   const protocolId = useId()
   const bodyId = useId()
@@ -91,8 +90,6 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
     <div className="test-agent"><span className="source-symbol"><StudioIcon name="activity" /></span><div>
       <strong>{agentName}</strong><small>{initial.join(' + ')} · {reviewedOperations.length} approved {reviewedOperations.length === 1 ? 'operation' : 'operations'}</small>
     </div></div>
-    {local && <LocalAgentPanel local={local} busy={busy || working} path={review.resourcePath}
-      argumentsFor={() => buildArguments(operation, values, review.argumentProfile)} />}
     <form className="wizard-form test-form" onSubmit={event => { event.preventDefault(); void runTest() }}>
       <fieldset className="plain-fieldset wizard-fields" disabled={working || busy}>
         <div className="test-selectors">
@@ -150,12 +147,11 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
       </details>)}
       <details className="section-details"><summary>Verification details</summary><VerificationReport state={state} /></details>
     </section>}
-    <div className="completion"><div className="wizard-inline-actions">
+    <AgentDelivery operation={operation} review={review} busy={busy || working} local={local}
+      deployment={deployment} origin={deploymentOrigin} />
+    <div className="wizard-inline-actions">
       {(complete || local?.addresses) && openStudio && <button type="button" className="button secondary" onClick={openStudio}>Open Studio</button>}
-      <button type="button" className="button secondary" disabled={!exportReady || busy || working} onClick={download}>
-        <StudioIcon name="download" />{exportLabel}</button>
       {complete && downloadReview && <button type="button" className="button quiet" onClick={downloadReview}>Download review</button>}
-    </div>{!exportReady && <p className="muted">{exportReason}</p>}
-      {exportReady && mode === 'MOCK' && <p className="muted">Verified with synthetic responses only.</p>}</div>
+    </div>
   </div>
 }
