@@ -3,6 +3,8 @@ package io.api2agent.studio;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.api2agent.rest.OutboundNetwork;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -291,6 +293,62 @@ class StudioCorrectiveContractTest {
             assertTrue(live.path("reviews").isEmpty());
             assertTrue(live.path("report").isEmpty());
             assertEquals(400, browser.download("/deployment").statusCode());
+        }
+    }
+
+    @Test
+    void localDownloadKeepsArchiveGenerationErrorsOutOfTheResponseBody() throws Exception {
+        var route = new OutboundNetwork.Route(URI.create("https://inventory.example"), Set.of(InetAddress.ofLiteral("192.0.2.10")));
+        var connections = new StudioConnections(Set.of(route), Set.of(), java.util.Map.of());
+        var archives = new AtomicInteger();
+        var archive = new byte[32_768];
+        var launcher = new StudioLocalLauncher() {
+            public StudioLocalAgent start(JsonNode review) {
+                return fail("Downloading a package must not start the agent.");
+            }
+
+            public boolean canArchive() {
+                return true;
+            }
+
+            public void archive(JsonNode review, OutputStream output) throws IOException {
+                output.write(archive);
+                if (archives.incrementAndGet() == 1) {
+                    throw new IOException("Synthetic archive failure");
+                }
+            }
+        };
+        try (var studio = StudioServer.start(0, connections, false, null, launcher);
+             var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            var source = JSON.createObjectNode().put("filename", "inventory.yaml").put("source", SOURCE + """
+                      /status:
+                        get:
+                          operationId: readStatus
+                          security: []
+                          responses: {'204': {description: No content}}
+                    """);
+            browser.json("POST", "/import", source.toString());
+            browser.json("POST", "/wizard", """
+                    {"mode":"LIVE","serverUrl":"https://inventory.example","destinationConfirmed":true}
+                    """);
+            var reviewed = browser.json("POST", "/review", """
+                    {"operation":"readStatus","serverUrl":"https://inventory.example","confirmedNoAuthentication":true,
+                     "protocols":["A2A","MCP"],"resourcePath":"/status","argumentProfile":{},"outputPointers":[],
+                     "peers":["192.0.2.10"],"liveAllowed":true,"excludedUnsupported":true}
+                    """);
+            assertTrue(reviewed.path("localPackageAvailable").asBoolean());
+            var failure = browser.download("/local-package");
+            assertEquals(503, failure.statusCode());
+            assertTrue(failure.headers().firstValue("Content-Disposition").isEmpty());
+            assertEquals("LOCAL_PACKAGE_UNAVAILABLE", JSON.readTree(failure.body()).path("code").asText());
+            var success = browser.download("/local-package");
+            assertEquals(200, success.statusCode());
+            assertEquals(archive.length, success.headers().firstValueAsLong("Content-Length").orElseThrow());
+            assertArrayEquals(archive, success.body());
+            var current = browser.json("GET", "/state", null);
+            assertEquals(reviewed.path("reviews"), current.path("reviews"));
+            assertEquals(reviewed.path("report"), current.path("report"));
         }
     }
 

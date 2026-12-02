@@ -47,8 +47,16 @@ export async function downloadDeployment(settings: unknown, csrf: string) {
 }
 
 export async function downloadLocalAgent(csrf: string) {
-  const response = await studioResponse('/local-package', { method: 'POST', csrf, body: {} }, 'application/zip')
-  download(await response.blob(), 'api2agent-local.zip')
+  const interrupted = 'Local agent download was interrupted. Keep the Studio terminal open and click Download agent again.'
+  const request = () => studioResponse('/local-package', {
+    method: 'POST', csrf, body: {}, connectionFailure: interrupted,
+  }, 'application/zip')
+  const response = await request()
+  const archive = await response.blob().catch(async () => {
+    const retry = await request()
+    return retry.blob().catch(() => { throw new Error(interrupted) })
+  })
+  download(archive, 'api2agent-local.zip')
 }
 
 export function downloadLocalConnection(connection: unknown) {

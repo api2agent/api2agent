@@ -14,6 +14,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -167,9 +169,7 @@ final class StudioEndpoint extends HttpServlet {
                     var review = session.workspace().configuration().deepCopy();
                     session.lock().unlock();
                     locked = false;
-                    response.setContentType("application/zip");
-                    response.setHeader("Content-Disposition", "attachment; filename=api2agent-local.zip");
-                    local.archive(review, response.getOutputStream());
+                    writeLocalPackage(review, admin, session, csrf, response);
                     return;
                 }
                 if (path.equals("/api/deployment") && admin.method().equals("POST")) {
@@ -213,6 +213,9 @@ final class StudioEndpoint extends HttpServlet {
                 error(response, 400, "IMPORT_PEERS_CHANGED",
                         "This OpenAPI URL resolved outside its reviewed HTTPS peers. Verify the destination and update its peers in the Studio sandbox configuration.");
             } catch (IllegalArgumentException | IOException invalid) {
+                if (response.isCommitted()) {
+                    throw invalid;
+                }
                 if (path.equals("/api/import") && invalid instanceof InvalidOpenApiException document
                         && document.kind() == InvalidOpenApiException.Kind.UNSUPPORTED_VERSION) {
                     error(response, 400, "IMPORT_UNSUPPORTED_VERSION", "This document version is unsupported. Use OpenAPI 3.0 or 3.1.");
@@ -224,6 +227,36 @@ final class StudioEndpoint extends HttpServlet {
             }
         } finally {
             if (locked) session.lock().unlock();
+        }
+    }
+
+    private void writeLocalPackage(JsonNode review, AdminBoundary.Request admin, Session session, List<String> csrf,
+                                   HttpServletResponse response) throws IOException {
+        Path archive = null;
+        try {
+            long length;
+            try {
+                archive = Files.createTempFile("api2agent-local-package-", ".zip");
+                try (var output = Files.newOutputStream(archive)) {
+                    local.archive(review, output);
+                }
+                length = Files.size(archive);
+            } catch (IOException unavailable) {
+                error(response, 503, "LOCAL_PACKAGE_UNAVAILABLE", "Studio could not prepare the local agent ZIP. Check available disk space and try again.");
+                return;
+            }
+            if (!boundary.permits(admin, session.guard(), csrf)) {
+                error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
+                return;
+            }
+            response.setContentType("application/zip");
+            response.setHeader("Content-Disposition", "attachment; filename=api2agent-local.zip");
+            response.setContentLengthLong(length);
+            Files.copy(archive, response.getOutputStream());
+        } finally {
+            if (archive != null) {
+                Files.deleteIfExists(archive);
+            }
         }
     }
 

@@ -66,6 +66,8 @@ For an imported API, choose Live and review the anonymous reads you want to expo
 
 **Download agent** produces a portable ZIP when Studio was started from the executable CLI. Extract it and run `.\start.ps1` with JDK 25 on Windows, or `sh start.sh` on Linux or macOS. With A2A enabled, use the displayed connection file path and reviewed operation ID from a second terminal.
 
+Studio retries an interrupted ZIP transfer once. If it still fails, keep the Studio terminal open and click **Download agent** again. The active session keeps its review and verification results.
+
 ```powershell
 java -jar api2agent.jar local-call --connection 'C:/path/to/connection.json' --operation getHealth
 ```
