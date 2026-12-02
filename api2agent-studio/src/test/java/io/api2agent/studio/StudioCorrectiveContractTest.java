@@ -297,7 +297,7 @@ class StudioCorrectiveContractTest {
     }
 
     @Test
-    void localDownloadKeepsArchiveGenerationErrorsOutOfTheResponseBody() throws Exception {
+    void localDownloadPreparesAnArchiveForOneNativeSameOriginDownload() throws Exception {
         var route = new OutboundNetwork.Route(URI.create("https://inventory.example"), Set.of(InetAddress.ofLiteral("192.0.2.10")));
         var connections = new StudioConnections(Set.of(route), Set.of(), java.util.Map.of());
         var archives = new AtomicInteger();
@@ -338,14 +338,28 @@ class StudioCorrectiveContractTest {
                      "peers":["192.0.2.10"],"liveAllowed":true,"excludedUnsupported":true}
                     """);
             assertTrue(reviewed.path("localPackageAvailable").asBoolean());
+            assertEquals(404, browser.retrieveLocalPackage("same-origin").statusCode());
+            assertEquals(403, browser.request("POST", "/local-package", "{}", false).statusCode());
             var failure = browser.download("/local-package");
             assertEquals(503, failure.statusCode());
             assertTrue(failure.headers().firstValue("Content-Disposition").isEmpty());
             assertEquals("LOCAL_PACKAGE_UNAVAILABLE", JSON.readTree(failure.body()).path("code").asText());
-            var success = browser.download("/local-package");
+            var prepared = browser.download("/local-package");
+            assertEquals(204, prepared.statusCode());
+            assertEquals(0, prepared.body().length);
+            assertEquals(403, browser.retrieveLocalPackage("same-site").statusCode());
+            try (var other = new StudioHttpTest.Browser(studio)) {
+                assertEquals(401, other.retrieveLocalPackage("same-origin").statusCode());
+                other.cookie = "API2AGENT_STUDIO=" + StudioLogin.nonce();
+                assertEquals(401, other.retrieveLocalPackage("same-origin").statusCode());
+            }
+            var success = browser.retrieveLocalPackage("same-origin");
             assertEquals(200, success.statusCode());
+            assertEquals("attachment; filename=api2agent-local.zip", success.headers().firstValue("Content-Disposition").orElseThrow());
             assertEquals(archive.length, success.headers().firstValueAsLong("Content-Length").orElseThrow());
             assertArrayEquals(archive, success.body());
+            assertEquals(404, browser.retrieveLocalPackage("same-origin").statusCode());
+            assertEquals(2, archives.get());
             var current = browser.json("GET", "/state", null);
             assertEquals(reviewed.path("reviews"), current.path("reviews"));
             assertEquals(reviewed.path("report"), current.path("report"));

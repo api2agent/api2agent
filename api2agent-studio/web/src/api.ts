@@ -47,16 +47,11 @@ export async function downloadDeployment(settings: unknown, csrf: string) {
 }
 
 export async function downloadLocalAgent(csrf: string) {
-  const interrupted = 'Local agent download was interrupted. Keep the Studio terminal open and click Download agent again.'
-  const request = () => studioResponse('/local-package', {
-    method: 'POST', csrf, body: {}, connectionFailure: interrupted,
-  }, 'application/zip')
-  const response = await request()
-  const archive = await response.blob().catch(async () => {
-    const retry = await request()
-    return retry.blob().catch(() => { throw new Error(interrupted) })
+  await studioRequest<void>('/local-package', {
+    method: 'POST', csrf, body: {},
+    connectionFailure: 'Studio could not prepare the download. Keep the Studio terminal open and try again.',
   })
-  download(archive, 'api2agent-local.zip')
+  clickDownload('/studio/api/local-package', 'api2agent-local.zip')
 }
 
 export function downloadLocalConnection(connection: unknown) {
@@ -76,9 +71,13 @@ export function downloadConfiguration(configuration: unknown) {
 
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
+  clickDownload(url, filename)
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function clickDownload(url: string, filename: string) {
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = filename
   anchor.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
