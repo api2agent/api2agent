@@ -24,6 +24,7 @@ Single-command demo and reproducible export; Docker only in initial release.
 | SPEC-008/AC2 | SPEC-008/R2 | Given reviewed config, when exported, then package contains documented files, hashes and no real or temporary secrets. |
 | SPEC-008/AC3 | SPEC-008/R3 | Given exported package and mounted credentials, when deployed on clean host, then independent clients invoke approved operations without compiling Java. |
 | SPEC-008/AC4 | SPEC-008/R4 | Given tampered package or missing required secret, when starting runtime, then startup fails with safe diagnostics. |
+| SPEC-008/AC5 | SPEC-008/R2, R4 | An export with only anonymous upstream reads requires no secret mount. An export with scoped credential references still requires a private read-only mount. |
 
 ## Contracts and constraints
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.

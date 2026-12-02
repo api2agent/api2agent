@@ -64,7 +64,10 @@ public final class Cli {
         switch (arguments[0]) {
             case "studio" -> {
                 options(arguments, Set.of(), Set.of("json"));
-                StudioServer.openStudio(DeploymentPackage::archiveForStudio, new LocalAgent());
+                var configuredImage = System.getProperty("api2agent.studio.runtimeImage");
+                var runtimeImage = configuredImage == null ? null : PackageJson.image(
+                        PackageJson.JSON.createObjectNode().put("runtimeImage", configuredImage));
+                StudioServer.openStudio(DeploymentPackage::archiveForStudio, new LocalAgent(), runtimeImage);
             }
             case "demo" -> {
                 var options = options(arguments, Set.of(), Set.of("check", "json"));

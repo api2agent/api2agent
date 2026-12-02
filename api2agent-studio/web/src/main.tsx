@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { DeploymentControls } from './agent-delivery'
+import { productionA2a } from './a2a-client'
 import { downloadConfiguration, downloadDeployment, downloadLocalAgent, downloadLocalConnection, StudioError, studioRequest, takeBootstrap } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
@@ -23,8 +25,9 @@ const steps = [
 type Runner = <T>(task: () => Promise<T>, done?: (value: T) => void) => Promise<T | undefined>
 type Credential = { value: string } | { reference: string }
 
-const initialAccess: AccessSettings = {
-  kind: 'local', publicOrigin: '', issuer: '', publicKeyPem: '', runtimeImage: '', subjects: '', serviceIdentity: '', credentialRefs: {},
+function deploymentSettings(state: StudioState): AccessSettings {
+  return { publicOrigin: '', issuer: '', publicKeyPem: '', runtimeImage: state.runtimeImage ?? '',
+    subjects: '', serviceIdentity: 'api2agent-upstream', credentialRefs: {} }
 }
 
 function Header({ connected, busy, mode, signOut }: { connected: boolean; busy: boolean; mode?: Mode; signOut: () => void }) {
@@ -120,7 +123,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   const [agent, setAgent] = useState<AgentSettings>(() => agentSettings(state))
   const [connection, setConnection] = useState<ConnectionSettings>(() => connectionSettings(state))
   const [connectionOperationId, setConnectionOperationId] = useState('')
-  const [access, setAccess] = useState(initialAccess)
+  const [access, setAccess] = useState(() => deploymentSettings(state))
   const [testOperation, setTestOperation] = useState('')
   const [inspection, setInspection] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<{ ok: boolean; message: string }>()
@@ -246,7 +249,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     setAgent(agentSettings(next))
     setConnection(connectionSettings(next))
     setConnectionOperationId('')
-    setAccess(initialAccess)
+    setAccess(deploymentSettings(next))
     setConnectionStatus(undefined)
     setFurthest(0)
     setStage(0)
@@ -343,8 +346,8 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     : !approved.length ? 'Review an operation before exporting.'
     : remaining ? `${remaining} ${modeName} ${remaining === 1 ? 'check still needs to pass' : 'checks still need to pass'}.`
     : template ? ''
-    : access.kind !== 'protected' || ![access.publicOrigin, access.issuer, access.publicKeyPem, access.runtimeImage, access.subjects, access.serviceIdentity].every(value => value.trim())
-      ? 'Complete Protected service in Security.'
+    : !productionA2a(access.publicOrigin) || ![access.issuer, access.publicKeyPem, access.runtimeImage, access.subjects, access.serviceIdentity].every(value => value.trim())
+      ? 'Complete Deployment settings.'
       : approved.some(item => state.reviews[item.operationId].credentials.some(scheme => !access.credentialRefs[`${item.operationId}:${scheme}`]?.startsWith('file:')))
         ? 'Add a mounted file reference for each credential.' : '')
   const inspect = (mode: Mode) => run(async () => {
@@ -355,6 +358,10 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     await flushInvalidations()
     await downloadDeployment(template ? {} : packageSettings(state, access), state.csrf)
   }) }
+  const deployment = <DeploymentControls state={state} settings={access} reason={exportReason} label={exportLabel}
+    configure={connection.mode === 'LIVE' && !!state.deploymentEnabled && !state.demo && !sandboxExportReason}
+    change={update => { setAccess(value => ({ ...value, ...update })); setError('') }}
+    download={exportPackage} busy={busy} />
   const check = operation && <Verification key={`${operation.operationId}:${connection.mode}`} state={state} operation={operation}
     review={state.reviews[operation.operationId]} busy={busy} mode={connection.mode} agentName={agent.name} selectOperation={setTestOperation}
     inspect={inspect} verify={request => run(async () => {
@@ -365,7 +372,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
       setState(await studioRequest<StudioState>('/state', { connectionFailure }))
       return result
     })} previous={() => navigate(3)} openStudio={inspection ? undefined : () => setInspection(true)}
-    download={exportPackage} exportReady={!exportReason} exportReason={exportReason} exportLabel={exportLabel}
+    deployment={deployment} deploymentOrigin={access.publicOrigin}
     invalidateEvidence={retryProtocols => changed(operation.operationId, retryProtocols)}
     local={state.localAgentAvailable ? {
       addresses: state.localAgent, canDownload: !!state.localPackageAvailable,
@@ -390,7 +397,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
       selectOperation={setTestOperation} inspect={inspect} mode={connection.mode} editConfiguration={() => navigate(3)}
       localA2aResponse={localA2aResult?.endpoint === state.localAgent?.a2a && localA2aResult?.operation === operation.operationId
         ? localA2aResult.body : undefined}
-      exportReady={!exportReason} exportReason={exportReason} exportLabel={exportLabel} download={exportPackage} playground={check} />
+      deployment={deployment} playground={check} />
   </main>
 
   return <main className="workspace" id="main-content">
@@ -427,8 +434,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
           const item = state.operations.find(candidate => candidate.operationId === id)
           if (item) changeDraft(item, update)
         }} safeReadConfirmed={safeReadConfirmed} setSafeReadConfirmed={value => { setSafeReadConfirmed(value); changed() }}
-        excluded={excluded} setExcluded={value => { setExcluded(value); changed() }} access={access}
-        changeAccess={update => { setAccess(value => ({ ...value, ...update })); setError('') }} mode={connection.mode}
+        excluded={excluded} setExcluded={value => { setExcluded(value); changed() }} mode={connection.mode}
         busy={busy} next={approve} previous={() => navigate(2)} />}
       {stage === 4 && check}
     </section>
@@ -463,7 +469,7 @@ function packageSettings(state: StudioState, access: AccessSettings) {
     return [id, { subjects: access.subjects.split(/\s*[,\n]\s*/).map(value => value.trim()).filter(Boolean),
       serviceIdentity: access.serviceIdentity.trim(), peers: review.peers, credentials }]
   }))
-  return { version: 1, publicOrigin: access.publicOrigin.trim(), issuer: access.issuer.trim(), publicKeyPem: access.publicKeyPem.trim(),
+  return { version: 1, publicOrigin: access.publicOrigin.trim().replace(/\/$/, ''), issuer: access.issuer.trim(), publicKeyPem: access.publicKeyPem.trim(),
     runtimeImage: access.runtimeImage.trim(), requiredMcpScopes: [], oauthClients,
     tokenRoutes: [...tokenRoutes].map(([address, peers]) => ({ address, peers })), operations }
 }

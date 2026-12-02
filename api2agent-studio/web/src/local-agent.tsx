@@ -39,8 +39,7 @@ export function LocalAgentPanel({ local, busy, path, argumentsFor }: {
     }
   }
 
-  return <section className="test-results" aria-label="Local agent">
-    <h2>Run your agent locally</h2>
+  return <section className="local-endpoints" aria-label="Local agent">
     <div className="wizard-inline-actions">
       {addresses ? <button className="button secondary" type="button" disabled={busy} onClick={() => {
         setResult(undefined)
@@ -48,8 +47,6 @@ export function LocalAgentPanel({ local, busy, path, argumentsFor }: {
         local.stop()
       }}>Stop local agent</button>
         : <button className="button primary" type="button" disabled={busy} onClick={local.start}><StudioIcon name="play" />Start local agent</button>}
-      {local.canDownload && <button className="button secondary" type="button" disabled={busy} onClick={local.download}>
-        <StudioIcon name="download" />Download agent</button>}
     </div>
     {addresses && <>
       <dl className="trace">

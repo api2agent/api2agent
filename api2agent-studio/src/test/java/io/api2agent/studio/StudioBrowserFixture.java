@@ -107,7 +107,7 @@ class StudioBrowserFixture {
                     zip.finish();
                 }
                 return bytes.toByteArray();
-            })) {
+            }, null, "example.test/api2agent@sha256:" + "a".repeat(64))) {
                 var details = details(studio);
                 details.putObject("sandbox").put("source", file.toASCIIString()).put("oauthSource", oauthFile.toASCIIString()).put("credential", marker);
                 waitForBrowser(directory, details);

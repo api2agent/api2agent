@@ -223,32 +223,38 @@ try {
 
     const exportDeployment = page.getByRole('button', { name: 'Export deployment', exact: true })
     assert.equal(await exportDeployment.isDisabled(), true)
-    await page.getByText('Complete Protected service in Security.', { exact: true }).waitFor()
-    await page.getByRole('button', { name: 'Back', exact: true }).click()
-    await page.getByText(/Who can access this service/).click()
-    await page.getByRole('radio', { name: 'Protected service', exact: true }).check()
+    await page.getByText('Complete Deployment settings.', { exact: true }).waitFor()
+    await page.getByRole('heading', { name: 'Your agent', exact: true }).waitFor()
+    await page.getByText('Deployment settings', { exact: true }).click()
+    await page.getByText('Runtime and identity', { exact: true }).click()
+    const pinnedImage = page.getByLabel('Pinned runtime image', { exact: true })
+    assert.equal(await pinnedImage.inputValue(), 'example.test/api2agent@sha256:' + 'a'.repeat(64))
+    assert.equal(await page.getByLabel('Upstream service identity', { exact: true }).inputValue(), 'api2agent-upstream')
     for (const [label, value] of Object.entries({
       'Public HTTPS origin': 'https://agent.example.test',
       'Trusted issuer': 'https://login.example.test',
       'Authorized caller subjects': 'reviewer',
-      'Upstream service identity': 'read-only',
       'Pinned runtime image': 'example.test/api2agent:invalid-fixture-image',
       'RSA public key': 'Fixture public key',
       'getProduct productKey file reference': 'file:product_key',
     })) {
       await page.getByLabel(label, { exact: true }).fill(value)
     }
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByText('After deployment', { exact: true }).click()
+    await page.getByText('https://agent.example.test/.well-known/agent-card.json', { exact: true }).waitFor()
+    const client = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download script', exact: true }).click()
+    const clientScript = await readFile(await (await client).path(), 'utf8')
+    assert.match(clientScript, /https:\/\/agent\.example\.test\/a2a/)
+    assert.ok(clientScript.includes('getProduct') && clientScript.includes('p-1') && !clientScript.includes(sandbox.credential))
+    await screen('05-delivery', 'Test your agent', false)
     await page.getByText('Test passed', { exact: true }).waitFor()
     assert.equal(await exportDeployment.isEnabled(), true)
     await exportDeployment.click()
     const deploymentError = page.getByRole('alert').filter({ hasText: /Pinned runtime image.*SHA-256/ })
     await deploymentError.waitFor()
     assert.doesNotMatch(await deploymentError.innerText(), /invalid-fixture-image/)
-    await page.getByRole('button', { name: 'Back', exact: true }).click()
-    await page.getByText(/Who can access this service/).click()
-    await page.getByLabel('Pinned runtime image', { exact: true }).fill('example.test/api2agent@sha256:' + 'a'.repeat(64))
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await pinnedImage.fill('example.test/api2agent@sha256:' + 'a'.repeat(64))
     await page.getByText('Test passed', { exact: true }).waitFor()
     const exported = page.waitForEvent('download')
     await exportDeployment.click()

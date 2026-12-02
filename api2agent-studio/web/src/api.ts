@@ -57,6 +57,9 @@ export async function downloadLocalAgent(csrf: string) {
 export function downloadLocalConnection(connection: unknown) {
   download(new Blob([JSON.stringify(connection, null, 2) + '\n'], { type: 'application/json' }), 'api2agent-local-connection.json')
 }
+export function downloadA2aClient(source: string) {
+  download(new Blob([source], { type: 'text/javascript;charset=UTF-8' }), 'call-a2a.mjs')
+}
 export function takeBootstrap(): string | null {
   const fragment = new URLSearchParams(window.location.hash.slice(1))
   if (!fragment.has('bootstrap')) return null

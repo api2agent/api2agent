@@ -102,6 +102,7 @@ export interface StudioState {
   approvedSources?: string[]
   credentialStatus?: Record<string, Record<string, 'TEMPORARY' | 'REFERENCE'>>
   deploymentEnabled?: boolean
+  runtimeImage?: string
   localAgentAvailable?: boolean
   localPackageAvailable?: boolean
   localAgent?: { agentCard?: string; a2a?: string; mcp?: string }

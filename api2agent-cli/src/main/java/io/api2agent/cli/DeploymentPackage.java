@@ -108,8 +108,9 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
         files.put(POLICY, bytes(policy));
         files.put(OPERATIONS, bytes(review.artifact()));
         files.put(SNAPSHOT, bytes(snapshot(review.artifact(), review.artifactHash())));
-        files.put(COMPOSE, compose(image).getBytes(StandardCharsets.UTF_8));
-        files.put(README, readme().getBytes(StandardCharsets.UTF_8));
+        boolean usesSecrets = operations.valueStream().anyMatch(operation -> !operation.path("credentials").isEmpty());
+        files.put(COMPOSE, compose(image, usesSecrets).getBytes(StandardCharsets.UTF_8));
+        files.put(README, readme(usesSecrets).getBytes(StandardCharsets.UTF_8));
         var lock = JSON.createObjectNode().put("version", 1).put("sourceReviewSha256", review.sha256())
                 .put("runtimeImage", image);
         var hashes = lock.putObject("sha256");
@@ -310,8 +311,8 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
         return new CliProblem("PACKAGE_INTEGRITY_FAILED", "Check the package file digests against the trusted lock or export a fresh package.");
     }
 
-    private static String compose(String image) {
-        return """
+    private static String compose(String image, boolean usesSecrets) {
+        var compose = """
                 services:
                   runtime:
                     image: %s
@@ -339,27 +340,34 @@ record DeploymentPackage(ObjectNode config, ObjectNode policy, CatalogArtifact a
                         read_only: true
                         bind:
                           create_host_path: false
+                """.formatted(image);
+        return usesSecrets ? compose + """
                       - type: bind
                         source: ${API2AGENT_SECRET_DIR:?Set API2AGENT_SECRET_DIR to a private absolute directory}
                         target: /run/secrets
                         read_only: true
                         bind:
                           create_host_path: false
-                """.formatted(image);
+                """ : compose;
     }
 
-    private static String readme() {
+    private static String readme(boolean usesSecrets) {
+        var secrets = usesSecrets
+                ? "Set `API2AGENT_SECRET_DIR` to a private absolute directory outside this package. Put credentials there using the filenames in `policy.json`. Give the host UID or GID mapped to container UID 10001 read access to that mount. Restart to rotate credentials. Keep secret values outside the package."
+                : "This package has anonymous upstream reads and starts without a secret mount.";
         return """
                 # Deploy the reviewed API2Agent package
 
                 Verify the package and image against their trusted release records before starting. `lock.json` identifies the pinned image and the package file digests. The lock detects file changes and requires independent authentication for package integrity against an active attacker.
 
-                Set `API2AGENT_SECRET_DIR` to a private absolute directory outside this package. Put the required credentials there using the filenames referenced by `policy.json`. Give the host UID or GID mapped to container UID 10001 access to the package and secret mounts using ownership or ACLs, and keep both mounts read-only. An empty directory is sufficient for explicitly anonymous upstreams. Restart to rotate a credential or key. Never share the directory or put secret values in the package.
+                %s
+
+                Give the host UID or GID mapped to container UID 10001 read access to the package.
 
                 Run `docker compose config --quiet` and `docker compose up -d` from this directory. The published HTTP port is bound to loopback. Configure a trusted TLS reverse proxy at `publicOrigin` with restricted ingress and enforce an independent egress policy to the reviewed peers. Ensure the application trust store validates HTTPS for approved upstreams and token endpoints. The identity provider must mint RS256 access tokens with the configured issuer and audience ending in `/mcp` or `/a2a`. The production listener serves no Studio routes.
 
                 Use `docker compose ps` to review health. Configure clients using `/mcp`, `/.well-known/agent-card.json` and `/a2a` on the TLS public origin. `openapi-snapshot.json` is a sanitized inventory of reviewed operations. `operations.json` is the normalized model and `policy.json` contains the exact grants. Use synthetic values when sharing a package for review.
-                """;
+                """.formatted(secrets);
     }
 
     record Review(ObjectNode artifact, ObjectNode selections, String artifactHash, String sha256) {}

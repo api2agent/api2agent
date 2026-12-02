@@ -24,7 +24,6 @@ export interface AgentSettings {
 }
 
 export interface AccessSettings {
-  kind: 'local' | 'protected'
   publicOrigin: string
   issuer: string
   publicKeyPem: string

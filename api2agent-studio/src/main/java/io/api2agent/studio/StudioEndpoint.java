@@ -72,6 +72,7 @@ final class StudioEndpoint extends HttpServlet {
     private final boolean loadDemo;
     private final StudioDeployment deployment;
     private final StudioLocalLauncher local;
+    private final String runtimeImage;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final Semaphore admission = new Semaphore(4);
     private final ScheduledThreadPoolExecutor cleanup = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().factory());
@@ -92,12 +93,18 @@ final class StudioEndpoint extends HttpServlet {
 
     StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections,
                    boolean loadDemo, StudioDeployment deployment, StudioLocalLauncher local) {
+        this(boundary, bootstrap, connections, loadDemo, deployment, local, null);
+    }
+
+    StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections,
+                   boolean loadDemo, StudioDeployment deployment, StudioLocalLauncher local, String runtimeImage) {
         this.boundary = boundary;
         this.bootstrap = bootstrap;
         this.connections = connections;
         this.loadDemo = loadDemo;
         this.deployment = deployment;
         this.local = local;
+        this.runtimeImage = runtimeImage;
         cleanup.setRemoveOnCancelPolicy(true);
     }
 
@@ -422,9 +429,13 @@ final class StudioEndpoint extends HttpServlet {
     }
 
     private ObjectNode state(Session session) {
-        return session.workspace().state(session.guard().csrfToken()).put("deploymentEnabled", deployment != null)
+        var state = session.workspace().state(session.guard().csrfToken()).put("deploymentEnabled", deployment != null)
                 .put("localAgentAvailable", local != null && session.workspace().canStartLocal())
                 .put("localPackageAvailable", local != null && session.workspace().canStartLocal() && local.canArchive());
+        if (deployment != null && runtimeImage != null) {
+            state.put("runtimeImage", runtimeImage);
+        }
+        return state;
     }
 
     private void expire(String id, Session session) {

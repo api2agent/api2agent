@@ -49,7 +49,10 @@ class DeploymentPackageTest {
             assertFalse(Files.readString(one.resolve(name)).contains("omitted metadata"));
             assertFalse(Files.readString(one.resolve(name)).contains("Excluded upstream prose"));
         }
-        assertTrue(Files.readString(one.resolve("compose.yaml")).contains(IMAGE));
+        var compose = Files.readString(one.resolve("compose.yaml"));
+        assertTrue(compose.contains(IMAGE));
+        assertFalse(compose.contains("API2AGENT_SECRET_DIR"));
+        assertFalse(compose.contains("target: /run/secrets"));
         var secrets = Files.createDirectory(temporary.resolve("secrets"));
         var doctor = run("doctor", "--package", one.toString(), "--secrets", secrets.toString(), "--json");
         assertEquals(0, doctor.code(), doctor::output);

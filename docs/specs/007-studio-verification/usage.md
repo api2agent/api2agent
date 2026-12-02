@@ -54,15 +54,18 @@ java '-Dapi2agent.studio.sandbox=C:/path/to/studio-sandbox.json' -jar api2agent-
 
 The verification report shows the selected mode. Run each approved operation through every enabled protocol until the checks pass. Both modes use the same operation and protocol coverage rule.
 
-- **Live:** Complete **Protected service** in Security and provide a mounted file reference for each required credential. Use **Export deployment** after the Live checks pass. The ZIP uses the SPEC-008 package validator and excludes temporary credentials. You can fill in Protected service after testing when the operation reviews remain unchanged.
-- If Live export rejects a Protected service field, follow the field guidance, return to Security and retry. The error gives the expected format without echoing the submitted values.
+- **Live:** In Test, open **Your agent → Deploy → Deployment settings**. Enter the public HTTPS origin, issuer, authorized caller subjects and RSA public key. Provide a mounted file reference only for operations that require an upstream credential. After the Live checks pass, choose **Export deployment**. The ZIP uses the SPEC-008 package validator and excludes temporary credentials.
+- An operator can pass `-Dapi2agent.studio.runtimeImage=REGISTRY/IMAGE@sha256:DIGEST` before `-jar` to prefill a trusted release image. Use the actual registry reference and manifest digest. Studio validates the reference at startup and again at export. Without a provisioned image, Deployment settings asks for a pinned image. The **Runtime and identity** section lets the operator override provisioned defaults.
+- If Live export rejects a field, correct it in the same panel and retry. The verification results remain available.
 - **Mock:** Use **Export deployment template** after all selected Mock checks pass. The ZIP contains the reviewed configuration and instructions for completing deployment settings via the CLI. Its README identifies the verification as synthetic.
 
 The review download contains the versioned operation artifact, reviewed settings and canonical digests. Production runtime disables Studio.
 
 ## Run a reviewed agent locally
 
-For an imported API, choose Live and review the anonymous reads you want to expose. In Test, **Start local agent** opens a loopback HTTPS listener and shows its actual endpoints. Use **Run Live A2A call** or the MCP equivalent to make the first reviewed call. **Download temporary connection** gives a client the session certificate and short-lived credential. Keep this file private.
+For an imported API, choose Live and review the anonymous reads you want to expose. In Test, **Connect a client → Start local agent** opens a loopback HTTPS listener and shows its actual endpoints. Use **Run Live A2A call** or the MCP equivalent to make the first reviewed call. **Download temporary connection** gives a client the session certificate and short-lived credential. Keep this file private.
+
+For A2A, **Copy A2A call** or **Download script** provides a Node.js example for the selected operation, including the reviewed parameters and required extension activation. For a local agent, place the temporary connection file beside the script or pass its path as the first argument. Run `node call-a2a.mjs`. For a deployed agent, open **After deployment** and provide its token through `A2A_TOKEN`. The script contains no credentials.
 
 On a Windows x64 distribution with the runtime template, click **Download agent**, then double-click `api2agent-local.exe`. Select an approved operation and protocol and click **Run test**. The executable includes Java and opens the test window directly.
 
