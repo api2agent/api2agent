@@ -222,3 +222,11 @@ The Agent Card view highlights the advertised interface, capabilities, caller au
 
 - Chromium reproduced the closed response field grid in the baseline. Frontend regression tests covered safe path defaults, exact response pointers and Mock samples scoped to Mock. The integrated browser regression first failed on the missing latest-result section.
 - `.\mvnw.cmd -o -B -ntp verify '-Dtest=*Test,StudioBrowserFixture,StudioLiveFixture,StudioSandboxPostFixture' '-Dstudio.browser.live=true' '-Dsurefire.failIfNoSpecifiedTests=false'` with fresh `studio.browser.directory` and `studio.post.browser.directory` paths passed 132 JVM and 20 TypeScript tests. Chromium verified the integrated wizard and sandbox POST workflow. Accessibility checks passed across 13 screens. Dependency manifests were unchanged.
+
+## OpenAPI source peer diagnostics on 2 December 2026
+
+The `feature/007-import-peer-diagnostics` branch identifies an approved source that resolves outside its reviewed peers and preserves the existing workspace. The outbound policy continues to reject the DNS answer before opening a connection.
+
+- The targeted `StudioCorrectiveContractTest#explainsImportPeerMismatchAndPreservesCurrentState` test initially received `REVIEW_REQUIRED`. It now receives `IMPORT_PEERS_CHANGED` without exposing peer addresses.
+- `.\mvnw.cmd -o -B -ntp verify` passed 130 JVM and 20 TypeScript tests. Dependency manifests were unchanged.
+- Chromium against Studio assets and classes from the executable JAR displayed the specific diagnostic with the previous operator configuration. The reviewed public example imported with the updated configuration and reported seven discovered operations, six supported and one requiring setup.

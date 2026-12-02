@@ -55,6 +55,12 @@ public final class OutboundNetwork {
         InetAddress[] resolve(String host) throws UnknownHostException;
     }
 
+    static final class UnreviewedPeers extends Failure {
+        UnreviewedPeers() {
+            super(RestExecutor.Code.ACCESS_DENIED);
+        }
+    }
+
     public OutboundNetwork(Set<Route> routes, SSLContext tls) {
         this(routes, tls, InetAddress::getAllByName);
     }
@@ -165,8 +171,11 @@ public final class OutboundNetwork {
         }
         var answers = resolver.resolve(host);
         if (answers.length == 0 || answers.length > 32 || Arrays.stream(answers).anyMatch(address ->
-                fixture ? !address.isLoopbackAddress() : blocked(address) || !route.peers().contains(address))) {
+                fixture ? !address.isLoopbackAddress() : blocked(address))) {
             throw new Failure(RestExecutor.Code.ACCESS_DENIED);
+        }
+        if (!fixture && Arrays.stream(answers).anyMatch(address -> !route.peers().contains(address))) {
+            throw new UnreviewedPeers();
         }
         var selected = answers[0];
         int port = base.getPort() == -1 ? 443 : base.getPort();

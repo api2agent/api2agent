@@ -1,6 +1,6 @@
 package io.api2agent.rest;
 
-final class Failure extends Exception {
+sealed class Failure extends Exception permits OutboundNetwork.UnreviewedPeers {
     private final RestExecutor.Code code;
 
     Failure(RestExecutor.Code code) {

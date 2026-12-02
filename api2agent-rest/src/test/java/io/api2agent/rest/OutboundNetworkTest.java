@@ -32,7 +32,7 @@ class OutboundNetworkTest {
                         () -> policy.connect(APPROVED, URI.create(uri), false, deadline, 1000)).code());
             }
             assertEquals(0, resolutions.get());
-            assertEquals(RestExecutor.Code.ACCESS_DENIED, assertThrows(Failure.class,
+            assertEquals(RestExecutor.Code.ACCESS_DENIED, assertThrows(OutboundNetwork.UnreviewedPeers.class,
                     () -> policy.connect(APPROVED, URI.create(APPROVED + "/products"), false, deadline, 1000)).code());
             assertEquals(1, resolutions.get());
         }
