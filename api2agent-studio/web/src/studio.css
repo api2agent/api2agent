@@ -103,6 +103,16 @@ pre { max-height: 26rem; overflow: auto; margin-block: .5rem; padding: 1rem; bor
 .wizard-choice > svg { color: var(--accent); width: 26px; height: 26px; }
 .wizard-choice:focus-within { outline: 2px solid #008491; outline-offset: 2px; }
 .check { display: flex; align-items: center; gap: 9px; min-height: 36px; width: fit-content; font-size: .92rem; cursor: pointer; }
+.credential-switch { min-height: 44px; }
+.switch-track { display: flex; align-items: center; flex: none; width: 40px; height: 24px; padding: 3px; border: 1px solid #71878c; border-radius: 20px; background: var(--paper); }
+.switch-track::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); }
+.credential-switch input:checked + .switch-track { justify-content: flex-end; background: var(--accent); border-color: var(--accent); }
+.credential-switch input:checked + .switch-track::before { background: var(--paper); }
+.credential-switch input:focus-visible + .switch-track { outline: 3px solid #008491; outline-offset: 3px; }
+@media (forced-colors: active) {
+  .switch-track { border-color: ButtonText; }
+  .switch-track::before, .credential-switch input:checked + .switch-track::before { background: ButtonText; }
+}
 .notice { align-items: flex-start; padding: 12px 14px; border: 1px solid transparent; border-radius: 9px; line-height: 1.4; overflow-wrap: anywhere; }
 .notice-error { color: #852b34; background: #fff0f1; border-color: #e5aeb3; }
 .notice-warning { color: #734004; background: #fff4e0; border-color: #e5c486; }
