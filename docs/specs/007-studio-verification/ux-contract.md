@@ -169,7 +169,8 @@ Heading: `Choose what to expose`. Helper: `Only selected operations can be used.
 - Prefill the approved resource path from the effective server and the operation path. Use concrete safe OpenAPI defaults or fixed schema values for path parameters. Require the operator to provide a concrete path for Live when a parameter cannot be inferred. Mock can offer schema-valid synthetic values. Preserve edits when returning to the same destination.
 - Response policy: open Response fields for each selected read with selectable fields. Preselect declared projectable fields and keep the grid open while the operator edits the selection. Opaque values, write-only fields and recognizable credential fields are excluded. Explicit operation approval is still required. Show real schema paths, including nested objects and arrays. No raw payload displayed before filtering to unauthorized caller; no secrets/PII in default logs. When projection required or unresolved, fail closed. Reflect projected output schema in generated interfaces. The response selection cannot expand upstream access. Use existing runtime policy, never UI-only enforcement.
 - Show a compact security summary (deny by default, reviewed reads, secure credential storage, local/authorized access), no duplicate toggles to weaken enforced rules. `Continue` requires required reviews and viable selected read. Backend validates all selections. Test and export use the exact same policy snapshot.
-- Use a labeled switch for confirming an anonymous Live operation in Security. The same saved confirmation controls eligibility in both switch positions.
+- Place `Select read candidates` directly above and aligned with the first operation checkbox. Use consistent method badges and method-tinted rows for REST endpoints in Security and Operations, following the Swagger UI method palette.
+- Default the labeled switch to on for a Live read whose selected OpenAPI security alternative allows anonymous access. An operator can turn it off, which blocks approval of the selected operation. The explicit read review still applies. An operation that requires credentials cannot use the anonymous switch.
 
 ## 7. Step 5 — Test
 
@@ -202,6 +203,8 @@ Result tabs: `Response` (formatted sanitized actual protocol result, copy, upstr
 Completion: `Test passed` describes the selected operation and protocol results. The verification report lists only the configured mode, including any remaining untested or failed combinations. Export requires a pass for every approved operation and enabled protocol in that mode. Live export uses the existing SPEC-008 validation and package format, including protected access, durable secret references and reviewed destinations. Mock export of an imported API provides a deployment template with the sanitized review and operator instructions, labeled as synthetic and not Live verified. The bundled demo and sandbox POST selections remain ineligible. Display the current blocker with the export action.
 
 Show the selected REST operation, protocol mapping and downstream client on the same screen. Group the local download, A2A connection and deployment actions by use. Copy or download a runnable A2A example with the approved request and the required extension. Credentials are supplied by the caller when running the example.
+
+After a transport interruption, Studio may retry protocol discovery, which makes no upstream call. It may read the authenticated session to recover a local listener address or the test result for the exact read attempt. Resolving the status makes no second upstream request. Sandbox POST remains subject to its separate confirmation and unknown-outcome rules.
 
 ## 8. After the wizard — Studio inspection
 

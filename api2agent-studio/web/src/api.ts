@@ -4,6 +4,12 @@ export class StudioError extends Error {
   }
 }
 
+export class StudioConnectionError extends Error {
+  constructor(message = 'The connection to Studio was interrupted. Keep the Studio terminal open and try again.') {
+    super(message)
+  }
+}
+
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'DELETE'
   body?: unknown
@@ -23,7 +29,7 @@ async function studioResponse(endpoint: string, options: RequestOptions, accept:
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     })
   } catch {
-    throw new Error(options.connectionFailure ?? 'The connection to Studio was interrupted. Keep the Studio terminal open and try again.')
+    throw new StudioConnectionError(options.connectionFailure)
   }
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { code?: string; message?: string }
@@ -35,9 +41,32 @@ async function studioResponse(endpoint: string, options: RequestOptions, accept:
 export async function studioRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const response = await studioResponse(endpoint, options, 'application/json')
   if (response.status === 204) return undefined as T
-  return response.json().catch(failure => {
-    throw options.connectionFailure ? new Error(options.connectionFailure) : failure
+  return response.json().catch(() => {
+    throw new StudioConnectionError(options.connectionFailure)
   }) as Promise<T>
+}
+
+export async function recoverStudioResult<T>(request: () => Promise<T>, recover: () => Promise<T | undefined>): Promise<T> {
+  try {
+    return await request()
+  } catch (failure) {
+    if (!(failure instanceof StudioConnectionError)) throw failure
+    const result = await recover()
+    if (result === undefined) throw failure
+    return result
+  }
+}
+
+export async function readStudioStateAfterInterruption<T>(): Promise<T | undefined> {
+  for (const delay of [0, 250, 750, 1500, 3000]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+    try {
+      return await studioRequest<T>('/state')
+    } catch (failure) {
+      if (failure instanceof StudioError && failure.status === 401) throw failure
+      if (!(failure instanceof StudioConnectionError || failure instanceof StudioError && failure.code === 'SESSION_BUSY')) break
+    }
+  }
 }
 
 export async function downloadDeployment(settings: unknown, csrf: string) {

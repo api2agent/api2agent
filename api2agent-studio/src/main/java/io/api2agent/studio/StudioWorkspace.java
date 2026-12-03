@@ -696,13 +696,17 @@ final class StudioWorkspace implements AutoCloseable {
     }
 
     ObjectNode verify(ObjectNode request) throws Exception {
-        fields(request, "operation", "mode", "protocol", "confirmedLive", "confirmedPost", "confirmationId", "arguments", "bodyJson");
+        fields(request, "operation", "mode", "protocol", "confirmedLive", "confirmedPost", "confirmationId", "attemptId", "arguments", "bodyJson");
         String operation = text(request, "operation");
         var selected = approved(operation);
         var mode = mode(request, selected);
         var protocol = text(request, "protocol");
         if (!selected.protocols().contains(protocol) || mode.equals("LIVE") && !flag(request, "confirmedLive")) {
             throw new IllegalArgumentException("Select a reviewed protocol and explicitly confirm each Live request.");
+        }
+        var attemptId = request.has("attemptId") ? text(request, "attemptId") : null;
+        if (attemptId != null && (selected.sandboxPost() || !UUID.fromString(attemptId).toString().equals(attemptId))) {
+            throw new IllegalArgumentException("Use a valid read verification attempt ID.");
         }
         var key = new Verification(operation, protocol, mode);
         var arguments = object(request, "arguments").deepCopy();
@@ -765,6 +769,7 @@ final class StudioWorkspace implements AutoCloseable {
                 result.remove("correlationId");
             }
         }
+        if (attemptId != null) result.put("attemptId", attemptId);
         reports.put(key, result);
         return result;
     }

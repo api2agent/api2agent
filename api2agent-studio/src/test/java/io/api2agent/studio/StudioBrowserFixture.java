@@ -1,13 +1,18 @@
 package io.api2agent.studio;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
+import io.api2agent.openapi.CatalogArtifact;
 import io.api2agent.rest.OutboundNetwork;
+import io.api2agent.rest.RestExecutor;
+import io.api2agent.security.ReviewedResourceScope;
 import io.api2agent.security.ScopedCredentials;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
@@ -57,6 +62,7 @@ class StudioBrowserFixture {
         var imports = new AtomicInteger();
         var exports = new AtomicInteger();
         var refusedExports = new AtomicInteger();
+        var localStarts = new AtomicInteger();
         var authorization = "Basic " + Base64.getEncoder().encodeToString(("studio:" + marker).getBytes(StandardCharsets.UTF_8));
         var oauth = (ObjectNode) StudioJson.JSON.readTree(StudioLiveFixture.spec(destination));
         ((ObjectNode) oauth.at("/paths/~1products~1{id}/get/parameters/0/schema")).put("default", "p-1");
@@ -107,7 +113,7 @@ class StudioBrowserFixture {
                     zip.finish();
                 }
                 return bytes.toByteArray();
-            }, null, "example.test/api2agent@sha256:" + "a".repeat(64))) {
+            }, localLauncher(localStarts), "example.test/api2agent@sha256:" + "a".repeat(64))) {
                 var details = details(studio);
                 details.putObject("sandbox").put("source", file.toASCIIString()).put("oauthSource", oauthFile.toASCIIString()).put("credential", marker);
                 waitForBrowser(directory, details);
@@ -115,10 +121,36 @@ class StudioBrowserFixture {
             assertTrue(imports.get() == 2 && business.get() == 4 && tokens.get() == 1, "Expected two imports, four Live reads and one token check");
             assertEquals(1, exports.get());
             assertEquals(1, refusedExports.get());
+            assertEquals(1, localStarts.get());
         } finally {
             SSLContext.setDefault(previous);
             upstream.stop(0);
         }
+    }
+
+    private static StudioLocalLauncher localLauncher(AtomicInteger starts) {
+        return new StudioLocalLauncher() {
+            @Override
+            public StudioLocalAgent start(JsonNode review) throws Exception {
+                starts.incrementAndGet();
+                var digest = review.path("artifactSha256").asText();
+                var artifact = new CatalogArtifact(StudioJson.JSON.writeValueAsString(review.path("artifact")), digest);
+                var executor = new RestExecutor(artifact, digest, Map.of(), RestExecutor.Limits.defaults(),
+                        new ReviewedResourceScope(Set.of()), credential -> { throw new IOException("Unexpected credential request."); },
+                        SSLContext.getDefault(), event -> {});
+                return StudioLocalAgent.start(executor, Set.of("A2A"));
+            }
+
+            @Override
+            public boolean canArchive() {
+                return false;
+            }
+
+            @Override
+            public PackageFormat archive(JsonNode review, OutputStream output) {
+                throw new UnsupportedOperationException();
+            }
+        };
     }
 
     private static void source(HttpExchange exchange, String specification, AtomicInteger imports) throws IOException {

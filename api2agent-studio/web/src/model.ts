@@ -78,6 +78,7 @@ export interface ReportEntry {
   protocol: Protocol
   mode: Mode
   status: string
+  attemptId?: string
   code?: string
   body?: Json
   httpStatus?: number
