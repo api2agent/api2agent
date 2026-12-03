@@ -92,6 +92,18 @@ try {
   await page.getByText('Other modes', { exact: true }).click()
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await screen('04-security', 'Choose what to expose')
+  const operationRows = page.getByRole('list', { name: 'Imported operations' })
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 950 })
+    const selectReads = await page.getByRole('button', { name: 'Select read candidates' }).boundingBox()
+    const firstOperation = await operationRows.getByRole('checkbox').first().boundingBox()
+    assert.ok(Math.abs(selectReads.x - firstOperation.x) <= 1 && selectReads.y + selectReads.height < firstOperation.y)
+  }
+  await page.setViewportSize({ width: 1440, height: 950 })
+  for (const [method, color] of [['GET', 'rgb(97, 175, 254)'], ['POST', 'rgb(73, 204, 144)'], ['DELETE', 'rgb(249, 62, 62)']]) {
+    const badge = operationRows.getByText(method, { exact: true }).first()
+    assert.equal(await badge.evaluate(element => getComputedStyle(element).backgroundColor), color)
+  }
   assert.equal(await page.getByRole('checkbox', { name: /createOrder/ }).isDisabled(), true)
   assert.equal(await page.getByRole('checkbox', { name: /cancelOrder/ }).isDisabled(), true)
   await page.getByRole('checkbox', { name: /getProduct|GET.*\/products\/\{id\}/i }).first().check()
@@ -121,8 +133,23 @@ try {
   assert.equal(verificationRequests, 1, 'An interrupted verification stops before the next protocol')
   await page.getByRole('alert').getByText(/could not reach|connection to studio/i).waitFor()
   await page.unroute(verifyRoute)
+  const inspectRoute = '**/studio/api/inspect'
+  let inspections = 0
+  await page.route(inspectRoute, route => ++inspections === 1 ? route.abort('connectionreset') : route.fallback())
+  const completedAttempts = []
+  await page.route(verifyRoute, async route => {
+    completedAttempts.push(route.request().postDataJSON().protocol)
+    if (completedAttempts.length !== 1) return route.fallback()
+    assert.equal((await route.fetch()).status(), 200)
+    await route.abort('connectionreset')
+  })
   await runTest.click()
   await page.getByText('Test passed', { exact: true }).waitFor()
+  assert.equal(inspections, 2, 'Read-only discovery can be retried after an interruption')
+  assert.deepEqual(completedAttempts, ['A2A', 'MCP'], 'Recover the recorded result without replaying the verification')
+  assert.equal(await page.getByRole('alert').count(), 0)
+  await page.unroute(inspectRoute)
+  await page.unroute(verifyRoute)
   assert.deepEqual(await page.locator('.test-outcome strong').allTextContents(), ['A2A', 'MCP'])
   assert.equal(await page.locator('.test-outcome').getByText('PASS', { exact: true }).count(), 2)
 
@@ -197,6 +224,7 @@ try {
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await page.getByRole('checkbox', { name: /getProduct/i }).check()
     assert.equal(await page.getByLabel('Approved resource path').inputValue(), '/products/p-1')
+    assert.equal(await page.getByRole('switch', { name: 'This operation does not require credentials', exact: true }).count(), 0)
     assert.equal(await page.getByRole('checkbox', { name: 'id', exact: true }).isChecked(), true)
     assert.equal(await page.getByRole('checkbox', { name: 'echo', exact: true }).isChecked(), true)
     await page.getByRole('checkbox', { name: 'echo', exact: true }).uncheck()
@@ -204,8 +232,17 @@ try {
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     assert.equal(await page.getByRole('button', { name: 'Run test', exact: true }).isDisabled(), true)
     await page.getByRole('checkbox', { name: /Run GET.*p-1/ }).check()
+    const liveAttempts = []
+    await page.route(verifyRoute, async route => {
+      liveAttempts.push(route.request().postDataJSON().protocol)
+      if (liveAttempts.length !== 1) return route.fallback()
+      assert.equal((await route.fetch()).status(), 200)
+      await route.abort('connectionreset')
+    })
     await page.getByRole('button', { name: 'Run test', exact: true }).click()
     await page.getByText('Test passed', { exact: true }).waitFor()
+    assert.deepEqual(liveAttempts, ['A2A', 'MCP'], 'Recover the recorded Live result without replaying the verification')
+    await page.unroute(verifyRoute)
     assert.equal(await page.locator('.test-outcome').getByText('PASS', { exact: true }).count(), 2)
     await page.getByText('Verification details', { exact: true }).click()
     assert.equal(await page.getByRole('cell', { name: 'Live', exact: true }).count(), 2)
@@ -310,31 +347,45 @@ paths:
     await page.getByRole('button', { name: 'Select read candidates' }).click()
     assert.equal(await page.getByRole('region', { name: 'getBaseline', exact: true }).getByLabel('Approved resource path').inputValue(), '/baseline')
     const confirmSafeReads = page.getByRole('checkbox', { name: /Only reviewed read/ })
-    await confirmSafeReads.check()
-    assert.match((await page.getByRole('status').allTextContents()).join(' '), /Confirm .*getHealth/)
     assert.equal(await advance.isDisabled(), true)
     const confirmationFor = operation => page.getByRole('region', { name: operation, exact: true })
       .getByRole('switch', { name: 'This operation does not require credentials', exact: true })
-    assert.equal(await confirmationFor('getBaseline').count(), 1, 'Security should expose the operation-specific confirmation')
-    assert.equal(await confirmationFor('getBaseline').isChecked(), true)
-    for (const operation of ['getHealth', 'getStatus']) {
-      const confirmation = confirmationFor(operation)
-      assert.equal(await confirmation.isChecked(), false)
-      await confirmation.press('Space')
-      assert.equal(await confirmation.isChecked(), true)
-      await confirmSafeReads.check()
-      assert.equal(await advance.isDisabled(), operation === 'getHealth')
-    }
     await confirmationFor('getStatus').press('Space')
     assert.equal(await confirmationFor('getStatus').isChecked(), false)
+    await confirmSafeReads.check()
+    assert.match((await page.getByRole('status').allTextContents()).join(' '), /Confirm .*getStatus/)
     assert.equal(await advance.isDisabled(), true)
     await page.getByRole('region', { name: 'getStatus', exact: true })
       .getByText('This operation does not require credentials', { exact: true }).click()
     await confirmSafeReads.check()
+    for (const operation of ['getBaseline', 'getHealth', 'getStatus']) assert.equal(await confirmationFor(operation).isChecked(), true)
     assert.equal(await advance.isDisabled(), false)
     await screen('04-live-public-reads', 'Choose what to expose', false)
     await advance.click()
     await page.getByRole('heading', { name: 'Test your agent', exact: true }).waitFor()
+    const localStartRoute = '**/studio/api/local-start'
+    const stateRoute = '**/studio/api/state'
+    let startRequests = 0
+    let stateReads = 0
+    await page.route(localStartRoute, async route => {
+      startRequests++
+      const started = await route.fetch()
+      assert.equal(started.status(), 200)
+      assert.match((await started.json()).localAgent.a2a, /^https:\/\/127\.0\.0\.1:/)
+      await route.abort('connectionreset')
+    })
+    await page.route(stateRoute, route => ++stateReads === 1
+      ? route.fulfill({ status: 409, json: { code: 'SESSION_BUSY' } }) : route.fallback())
+    await page.getByRole('button', { name: 'Start local agent', exact: true }).click()
+    const stopAgent = page.getByRole('button', { name: 'Stop local agent', exact: true })
+    await stopAgent.waitFor()
+    assert.equal(startRequests, 1)
+    assert.equal(stateReads, 2)
+    assert.equal(await page.getByRole('alert').count(), 0)
+    await page.unroute(localStartRoute)
+    await page.unroute(stateRoute)
+    await stopAgent.click()
+    await stopAgent.waitFor({ state: 'hidden' })
     await progress.getByRole('button', { name: 'Connection', exact: true }).click()
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await page.getByRole('button', { name: 'Replace source' }).click()

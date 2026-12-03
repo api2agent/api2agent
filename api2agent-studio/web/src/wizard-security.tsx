@@ -95,19 +95,20 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
           <option value="all">All tags</option>{tags.map(item => <option key={item}>{item}</option>)}
         </select></div>}
       </div>
-      <div className="wizard-inline-actions operation-selection"><span role="status">{selected.length} selected</span>
+      <div className="wizard-inline-actions operation-selection">
         <button className="button secondary" type="button" disabled={!supported.length} onClick={() => {
           const posts = reviewed.filter(sandboxPostCandidate).map(operation => operation.operationId)
           select([...posts, ...supported.slice(0, 24 - posts.length).map(operation => operation.operationId)])
           setSafeReadConfirmed(false)
         }}>Select read candidates</button>
+        <span role="status">{selected.length} selected</span>
       </div>
       <ul className="operation-list" aria-label="Imported operations">
         {filtered.slice(currentPage * perPage, (currentPage + 1) * perPage).map(operation => {
           const allowed = canReview(operation)
           const post = sandboxPostCandidate(operation)
           const marked = selected.includes(operation.operationId)
-          return <li className={`operation-row${marked ? ' is-selected' : ''}`} key={operation.operationId}>
+          return <li className="operation-row" data-method={operation.method} key={operation.operationId}>
             <label className="operation-choice">
               <input type="checkbox" checked={marked} disabled={!allowed || !marked && selected.length >= 24} onChange={() => toggle(operation.operationId)} />
               <span className="operation-line"><span className="endpoint"><Method method={operation.method} /><code>{operation.pathTemplate}</code></span>

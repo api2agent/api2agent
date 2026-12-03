@@ -44,7 +44,7 @@ export function StudioInspection({ state, operation, agentName, busy, selectOper
         <div><dt>Protocols</dt><dd>{[...choices].join(' + ')}</dd></div></dl>}
       {view === 'Operations' && <>
         <div className="field"><label htmlFor={searchId}>Search operations</label><input id={searchId} type="search" value={search} onChange={event => setSearch(event.target.value)} /></div>
-        <ul className="operation-list">{operations.slice(0, 24).map(item => <li key={item.operationId} className="operation-row">
+        <ul className="operation-list">{operations.slice(0, 24).map(item => <li key={item.operationId} className="operation-row" data-method={item.method}>
           <button className="operation-inspect" type="button" aria-expanded={details === item.operationId} onClick={() => setDetails(item.operationId)}>
             <span className="endpoint"><Method method={item.method} /><code>{item.pathTemplate}</code></span>
             <Status tone={state.reviews[item.operationId] ? 'success' : 'neutral'}>{state.reviews[item.operationId]?.sandboxPost

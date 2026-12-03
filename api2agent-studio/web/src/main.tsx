@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import { createRoot } from 'react-dom/client'
 import { DeploymentControls } from './agent-delivery'
 import { productionA2a } from './a2a-client'
-import { downloadConfiguration, downloadDeployment, downloadLocalAgent, downloadLocalConnection, StudioError, studioRequest, takeBootstrap } from './api'
+import { downloadConfiguration, downloadDeployment, downloadLocalAgent, downloadLocalConnection, readStudioStateAfterInterruption,
+  recoverStudioResult, StudioError, studioRequest, takeBootstrap } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
 import { draftResourcePath, fieldKey, knownPeers, newDraft, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
-  sandboxPostCandidate, sandboxPostExportReason, sandboxPostPaths } from './model'
+  sandboxPostCandidate, sandboxPostExportReason, sandboxPostPaths, usesNoAuthentication } from './model'
 import type { Discovery, Json, Mode, Operation, Protocol, ReportEntry, ReviewDraft, StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { Verification } from './verification'
@@ -24,6 +26,12 @@ const steps = [
 
 type Runner = <T>(task: () => Promise<T>, done?: (value: T) => void) => Promise<T | undefined>
 type Credential = { value: string } | { reference: string }
+
+type VerificationKey = Pick<ReportEntry, 'operation' | 'protocol' | 'mode'>
+
+function matchesVerification(entry: VerificationKey, request: VerificationKey): boolean {
+  return entry.operation === request.operation && entry.protocol === request.protocol && entry.mode === request.mode
+}
 
 function deploymentSettings(state: StudioState): AccessSettings {
   return { publicOrigin: '', issuer: '', publicKeyPem: '', runtimeImage: state.runtimeImage ?? '',
@@ -110,12 +118,13 @@ function App() {
 }
 
 function Wizard({ state, setState, busy, error, run, setError, showMode }: {
-  state: StudioState; setState: (value: StudioState) => void; busy: boolean; error: string; run: Runner;
+  state: StudioState; setState: Dispatch<SetStateAction<StudioState | undefined>>; busy: boolean; error: string; run: Runner;
   setError: (value: string) => void; showMode: (mode?: Mode) => void;
 }) {
   const [stage, setStage] = useState(0)
   const [furthest, setFurthest] = useState(Object.keys(state.reviews).length ? 4 : 0)
   const [drafts, setDrafts] = useState<Record<string, ReviewDraft>>({})
+  const [anonymousOverrides, setAnonymousOverrides] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState(Object.keys(state.reviews))
   const [safeReadConfirmed, setSafeReadConfirmed] = useState(() => state.operations.some(
     item => reviewable(item) && Object.hasOwn(state.reviews, item.operationId)))
@@ -180,6 +189,8 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     if (connection.mode === 'LIVE') {
       const serverUrl = value.serverUrl || state.wizard?.serverUrl || ''
       return { ...value, serverUrl, peers: knownPeers(item, serverUrl).join('\n'), liveAllowed: true, protocols: agent.protocols,
+        confirmedNoAuthentication: reviewing && usesNoAuthentication(item, value.securityAlternative)
+          ? anonymousOverrides[item.operationId] ?? true : value.confirmedNoAuthentication,
         ...draftResourcePath(item, serverUrl, false, value) }
     }
     const serverUrl = value.serverUrl || item.serverOptions[0] || 'https://mock.invalid'
@@ -243,6 +254,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   function replace(next: StudioState) {
     setState(next)
     setDrafts({})
+    setAnonymousOverrides({})
     setSelected([])
     setSafeReadConfirmed(false)
     setExcluded(false)
@@ -268,6 +280,10 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     const modeChanged = update.liveAllowed !== undefined && update.liveAllowed !== draft.liveAllowed
     const resource = sandboxPostCandidate(item) ? {} : update.resourcePath !== undefined ? { resourcePathSource: 'edited' as const }
       : draftResourcePath(item, serverUrl, !(update.liveAllowed ?? draft.liveAllowed), draft)
+    if (stage === 3 && update.confirmedNoAuthentication !== undefined) {
+      const confirmed = update.confirmedNoAuthentication
+      setAnonymousOverrides(previous => ({ ...previous, [item.operationId]: confirmed }))
+    }
     setDrafts(previous => ({ ...previous, [item.operationId]: { ...draft, ...resource, ...update, ...(resetPost ? { sandboxPost: false } : {}) } }))
     if (modeChanged || serverChanged || stage === 3 && reviewable(item)) setSafeReadConfirmed(false)
     changed()
@@ -352,7 +368,8 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
         ? 'Add a mounted file reference for each credential.' : '')
   const inspect = (mode: Mode) => run(async () => {
     await flushInvalidations()
-    return post<Discovery>('/inspect', { operation: operation?.operationId, mode })
+    const discover = () => post<Discovery>('/inspect', { operation: operation?.operationId, mode })
+    return recoverStudioResult(discover, discover)
   })
   const exportPackage = () => { if (!exportReason) void run(async () => {
     await flushInvalidations()
@@ -368,15 +385,24 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
       await flushInvalidations()
       const connectionFailure = request.confirmedPost
         ? 'Studio lost the connection. Check the sandbox for the outcome before sending another POST.' : undefined
-      const result = await post<ReportEntry>('/verify', request, connectionFailure)
-      setState(await studioRequest<StudioState>('/state', { connectionFailure }))
+      const attemptId = request.confirmedPost ? undefined : crypto.randomUUID()
+      const submit = () => post<ReportEntry>('/verify', { ...request, attemptId }, connectionFailure)
+      const result = attemptId ? await recoverStudioResult(submit, async () => {
+        const latest = await readStudioStateAfterInterruption<StudioState>()
+        return latest?.report.find(entry => entry.attemptId === attemptId && matchesVerification(entry, request))
+      }) : await submit()
+      setState(current => current && { ...current, report: current.report.map(entry =>
+        matchesVerification(entry, result) ? result : entry) })
       return result
     })} previous={() => navigate(3)} openStudio={inspection ? undefined : () => setInspection(true)}
     deployment={deployment} deploymentOrigin={access.publicOrigin}
     invalidateEvidence={retryProtocols => changed(operation.operationId, retryProtocols)}
     local={state.localAgentAvailable ? {
       addresses: state.localAgent, canDownload: !!state.localPackageAvailable,
-      start: () => { void run(() => post<StudioState>('/local-start', {}), next => { setLocalA2aResult(undefined); setState(next) }) },
+      start: () => { void run(() => recoverStudioResult(() => post<StudioState>('/local-start', {}), async () => {
+        const latest = await readStudioStateAfterInterruption<StudioState>()
+        return latest?.localAgent ? latest : undefined
+      }), next => { setLocalA2aResult(undefined); setState(next) }) },
       stop: () => { void run(() => post<StudioState>('/local-stop', {}), next => { setLocalA2aResult(undefined); setState(next) }) },
       download: () => { void run(() => downloadLocalAgent(state.csrf)) },
       connection: () => { void run(() => post('/local-connection', {}), downloadLocalConnection) },
