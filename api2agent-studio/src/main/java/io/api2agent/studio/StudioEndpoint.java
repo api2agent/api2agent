@@ -467,7 +467,7 @@ final class StudioEndpoint extends HttpServlet {
             return;
         }
         boolean html = path.equals("/") || path.equals("/home.html");
-        if (!html && !path.matches("/assets/[A-Za-z0-9_-]+\\.(js|css)")) {
+        if (!html && !path.matches("/assets/[A-Za-z0-9_-]+\\.(js|css|png)")) {
             response.setStatus(404);
             return;
         }
@@ -478,7 +478,8 @@ final class StudioEndpoint extends HttpServlet {
                 return;
             }
             response.setContentType(html ? "text/html;charset=UTF-8"
-                    : path.endsWith(".js") ? "text/javascript;charset=UTF-8" : "text/css;charset=UTF-8");
+                    : path.endsWith(".js") ? "text/javascript;charset=UTF-8"
+                    : path.endsWith(".png") ? "image/png" : "text/css;charset=UTF-8");
             if (admin.method().equals("GET")) {
                 content.transferTo(response.getOutputStream());
             }

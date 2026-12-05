@@ -1,14 +1,15 @@
 # SPEC-010 — Quick converter home
 
-The local CLI opens a two-panel converter with pasted OpenAPI JSON or a dropped JSON/YAML file. Python, Java and Node.js show runnable launcher code for one protocol at a time. The Studio Pro entry opens the existing authenticated Studio for review, testing and deployment. Commercial access is a separate decision.
+The local CLI opens a two-panel converter with pasted OpenAPI JSON or a dropped JSON/YAML file. Python, Java and Node.js show runnable launcher code for one protocol at a time. Go, C#/.NET and Rust are available from the secondary language selector for A2A. The Studio Pro entry opens the existing authenticated Studio for review, testing and deployment. Commercial access is a separate decision.
 
 | ID | Acceptance |
 | --- | --- |
-| SPEC-010/AC1 | The root opens with a synthetic example. Editing or uploading a spec updates the current result. The protocol is a single choice. The three language tabs, copy and download deliver the selected source. The layout supports keyboard interaction and narrow screens. |
+| SPEC-010/AC1 | The root opens with a synthetic example. Editing or uploading a spec updates the current result. The protocol is a single choice. Three prominent languages and the secondary A2A language selector deliver the selected source through copy and download. The layout supports keyboard interaction and narrow screens. |
 | SPEC-010/AC2 | Conversion uses the shared OpenAPI parser and review machinery over a same-origin loopback request. It makes no source API calls, accepts uploads up to 64 KiB and reports ineligible operations without emitting unchecked grants. |
 | SPEC-010/AC3 | Quick conversion selects up to 24 anonymous GET or HEAD operations with a fixed resource path, one explicit HTTPS base, and no required inputs. A declared anonymous alternative may be used. The result excludes authenticated operations, writes, ambiguous destinations and unreviewable response contracts. Quick response projection selects only declared non-credential scalar fields. |
-| SPEC-010/AC4 | A downloaded Python, Java or Node.js source contains the reviewed mapping and runs with the packaged API2Agent JAR and approved peer IPs. The local runtime checks the review and pins the supplied peers, exposes one authenticated loopback protocol and provides its private connection file. Generation leaves Live disabled. |
+| SPEC-010/AC4 | A downloaded Python, Java, Node.js, Go, C# or Rust source contains the reviewed mapping and runs with the packaged API2Agent JAR and approved peer IPs. The local runtime checks the review and pins the supplied peers, exposes one authenticated loopback protocol and provides its private connection file. Generation leaves Live disabled. |
 | SPEC-010/AC5 | Studio Pro transfers a pending bootstrap fragment directly to the existing Studio. The normal Studio route, session guard and demo launcher continue to work. |
+| SPEC-010/AC6 | The hero displays OpenAPI and Swagger on the input side and A2A and MCP on the output side. Python, Java and Node.js stay prominent. Go, C#/.NET and Rust appear under More languages for A2A, based on the [official A2A SDK list](https://a2a-protocol.org/latest/sdk/). Switching to MCP while an additional language is selected resets the source to Python. |
 
 ## Implementation and verification
 
@@ -24,6 +25,14 @@ Download a script and put a copy of the packaged CLI beside it as `api2agent.jar
 python agent.py APPROVED_PEER_IPS
 java Agent.java APPROVED_PEER_IPS
 node agent.mjs APPROVED_PEER_IPS
+go run agent.go APPROVED_PEER_IPS
+dotnet run --file Agent.cs -- APPROVED_PEER_IPS
+rustc agent.rs
+./agent APPROVED_PEER_IPS
 ```
 
+The C# source uses .NET SDK 10 or later. Run the compiled Rust launcher as `.\agent.exe` on Windows.
+
 Replace `APPROVED_PEER_IPS` with the reviewed IP addresses of the HTTPS destination displayed in the converter. Separate multiple addresses with commas. The runtime validates these peers and checks them again when it connects. The local agent prints the endpoint and path to a private connection file with temporary credentials. It closes after 15 minutes or when stopped.
+
+The Swagger tile uses the [Swagger UI favicon](https://github.com/swagger-api/swagger-ui/blob/v5.31.0/dist/favicon-32x32.png). Its upstream license and notice are included in the Studio package.

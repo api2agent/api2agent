@@ -51,7 +51,13 @@ try {
   await page.goto(new URL('/' + new URL(launch).hash, origin).href)
   const generated = page.getByLabel('Generated source code', { exact: true })
   await generated.waitFor()
-  await screen('00-converter', 'Turn an API into an agent.', false)
+  await screen('00-converter', 'Turn an API into an agent', false)
+  assert.equal(await page.getByText('Paste your OpenAPI, pick a protocol and get code you can run.', { exact: true }).count(), 0)
+  await page.getByText('Copyright © 2026 Api2Agent. All rights reserved.', { exact: true }).waitFor()
+  for (const tile of ['OpenAPI', 'Swagger', 'A2A', 'MCP']) {
+    assert.equal(await page.locator('.bridge-port').getByText(tile, { exact: true }).isVisible(), true)
+  }
+  await page.waitForFunction(() => document.querySelector('.bridge-port img')?.naturalWidth === 32)
   assert.match(await generated.innerText(), /import subprocess/)
   assert.match(await generated.innerText(), /getHealth/)
   assert.equal(new URL(page.url()).hash, '')
@@ -68,6 +74,21 @@ try {
     assert.match(await readFile(join(directory, filename), 'utf8'), expected)
   }
   await downloadQuickScript('agent.py', /subprocess\.run/)
+  const moreLanguages = page.getByRole('combobox', { name: 'More languages' })
+  for (const [language, filename, syntax] of [
+    ['go', 'agent.go', /exec\.Command/],
+    ['dotnet', 'Agent.cs', /new ProcessStartInfo/],
+    ['rust', 'agent.rs', /Command::new/],
+  ]) {
+    await moreLanguages.selectOption(language)
+    assert.match(await generated.innerText(), /A2A/)
+    await downloadQuickScript(filename, syntax)
+  }
+  await page.getByRole('radio', { name: 'MCP', exact: true }).check()
+  assert.equal(await moreLanguages.count(), 0)
+  assert.equal(await page.getByRole('radio', { name: 'Python', exact: true }).isChecked(), true)
+  await page.getByRole('radio', { name: 'A2A', exact: true }).check()
+  await moreLanguages.waitFor()
   await page.getByRole('radio', { name: 'Java', exact: true }).check()
   assert.match(await generated.innerText(), /public class Agent/)
   await downloadQuickScript('Agent.java', /new ProcessBuilder/)
