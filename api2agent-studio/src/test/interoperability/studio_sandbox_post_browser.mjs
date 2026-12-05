@@ -58,12 +58,25 @@ try {
     await input.fill(body)
     assert.equal(await run.isDisabled(), true)
     await confirmation.check()
-    const response = page.waitForResponse(result => new URL(result.url()).pathname === '/studio/api/verify')
-    await run.click()
-    const report = await (await response).json()
-    assert.equal(report.status, 'PASSED', JSON.stringify(report))
-    assert.deepEqual(report.body.body, { ok: true })
-    await page.getByText('Test passed', { exact: true }).waitFor()
+    if (chosen === 'A2A') {
+      await page.route('**/studio/api/verify', async route => {
+        const response = await route.fetch()
+        assert.equal(response.status(), 200)
+        assert.equal((await response.json()).status, 'PASSED')
+        await route.abort('connectionreset')
+      })
+      await run.click()
+      await page.getByRole('alert').getByText(/Check the sandbox for the outcome before sending another POST/).waitFor()
+      assert.equal(await run.isDisabled(), true)
+      assert.equal(await page.getByText('Test passed', { exact: true }).count(), 0)
+    } else {
+      const response = page.waitForResponse(result => new URL(result.url()).pathname === '/studio/api/verify')
+      await run.click()
+      const report = await (await response).json()
+      assert.equal(report.status, 'PASSED', JSON.stringify(report))
+      assert.deepEqual(report.body.body, { ok: true })
+      await page.getByText('Test passed', { exact: true }).waitFor()
+    }
     assert.equal(await confirmation.isChecked(), false)
   }
   assert.deepEqual(attempts.map(({ protocol }) => protocol), ['MCP', 'A2A'])

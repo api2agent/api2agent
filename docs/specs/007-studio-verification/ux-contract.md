@@ -204,7 +204,7 @@ Completion: `Test passed` describes the selected operation and protocol results.
 
 Show the selected REST operation, protocol mapping and downstream client on the same screen. Group the local download, A2A connection and deployment actions by use. Copy or download a runnable A2A example with the approved request and the required extension. Credentials are supplied by the caller when running the example.
 
-After a transport interruption, Studio may retry protocol discovery, which makes no upstream call. It may read the authenticated session to recover a local listener address or the test result for the exact read attempt. Resolving the status makes no second upstream request. Sandbox POST remains subject to its separate confirmation and unknown-outcome rules.
+After a transport interruption, Studio may repeat evidence invalidation and protocol discovery. It may read the authenticated session to recover a local listener address or the result for the exact read attempt. When the result is absent, only the same read attempt ID may be resubmitted, and the server permits at most one invocation for it. If the session is unavailable after bounded recovery, the error names the interrupted step. Sandbox POST retains its separate confirmation and unknown-outcome rules.
 
 ## 8. After the wizard — Studio inspection
 

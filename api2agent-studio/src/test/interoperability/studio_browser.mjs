@@ -125,13 +125,18 @@ try {
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await screen('05-test', 'Test your agent')
   const runTest = page.getByRole('button', { name: 'Run test', exact: true })
-  let verificationRequests = 0
+  const verificationRequests = []
   const verifyRoute = '**/studio/api/verify'
-  await page.route(verifyRoute, route => ++verificationRequests === 1 ? route.abort('connectionreset') : route.fallback())
+  await page.route(verifyRoute, route => {
+    verificationRequests.push(route.request().postDataJSON())
+    return verificationRequests.length === 1 ? route.abort('connectionreset') : route.fallback()
+  })
   await runTest.click()
-  await page.getByRole('button', { name: 'Running…', exact: true }).waitFor({ state: 'hidden' })
-  assert.equal(verificationRequests, 1, 'An interrupted verification stops before the next protocol')
-  await page.getByRole('alert').getByText(/could not reach|connection to studio/i).waitFor()
+  await page.getByText('Test passed', { exact: true }).waitFor()
+  assert.deepEqual(verificationRequests.map(request => request.protocol), ['A2A', 'A2A', 'MCP'])
+  assert.equal(verificationRequests[0].attemptId, verificationRequests[1].attemptId)
+  assert.notEqual(verificationRequests[1].attemptId, verificationRequests[2].attemptId)
+  assert.equal(await page.getByRole('alert').count(), 0)
   await page.unroute(verifyRoute)
   const inspectRoute = '**/studio/api/inspect'
   let inspections = 0
@@ -157,12 +162,18 @@ try {
   let invalidations = 0
   await page.route(invalidationRoute, route => ++invalidations === 1 ? route.abort('connectionreset') : route.fallback())
   await runTest.click()
-  await page.getByRole('alert').getByText(/could not reach|connection to studio/i).waitFor()
+  await page.getByText('Test passed', { exact: true }).waitFor()
+  assert.equal(invalidations, 2, 'The same click finishes preparation after a transient interruption')
+  assert.equal(await page.getByRole('alert').count(), 0)
+  await page.unroute(invalidationRoute)
+
+  await page.route(invalidationRoute, route => route.abort('connectionreset'))
+  await runTest.click()
+  await page.getByRole('alert').getByText(/clearing previous test results/i).waitFor()
   assert.equal(await page.getByText('Test passed', { exact: true }).count(), 0)
+  await page.unroute(invalidationRoute)
   await runTest.click()
   await page.getByText('Test passed', { exact: true }).waitFor()
-  assert.equal(invalidations, 2, 'An explicit retry invalidates stale results before running the test')
-  await page.unroute(invalidationRoute)
 
   await page.getByText('MCP result', { exact: true }).click()
   const result = page.getByRole('region', { name: 'Test passed' })
@@ -236,7 +247,11 @@ try {
     await page.route(verifyRoute, async route => {
       liveAttempts.push(route.request().postDataJSON().protocol)
       if (liveAttempts.length !== 1) return route.fallback()
-      assert.equal((await route.fetch()).status(), 200)
+      const completed = await route.fetch()
+      assert.equal(completed.status(), 200)
+      const repeated = await route.fetch()
+      assert.equal(repeated.status(), 200)
+      assert.deepEqual(await repeated.json(), await completed.json(), 'A repeated Live attempt returns the original evidence')
       await route.abort('connectionreset')
     })
     await page.getByRole('button', { name: 'Run test', exact: true }).click()
