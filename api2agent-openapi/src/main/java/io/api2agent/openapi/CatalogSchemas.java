@@ -14,10 +14,12 @@ final class CatalogSchemas {
     private static final Set<String> SCALARS = Set.of("string", "integer", "number", "boolean");
     private final boolean openApi30;
     private final String dialect;
+    private final boolean nativeJava;
 
-    CatalogSchemas(String revision) {
+    CatalogSchemas(String revision, boolean nativeJava) {
         openApi30 = revision.startsWith("3.0.");
         dialect = openApi30 ? "openapi-3.0" : "https://spec.openapis.org/oas/3.1/dialect/base";
+        this.nativeJava = nativeJava;
     }
 
     Schema read(JsonNode schema) throws InvalidOpenApiException {
@@ -58,7 +60,8 @@ final class CatalogSchemas {
         require(TYPES.contains(type) && (!openApi30 || !type.equals("null")), "Unsupported schema type.");
         if (schema.has("format")) {
             var format = string(schema, "format");
-            require(type.equals("string") && Schema.STRING_FORMATS.contains(format),
+            require(type.equals("string") && Schema.STRING_FORMATS.contains(format)
+                    || nativeJava && type.equals("integer") && Set.of("int32", "int64").contains(format),
                     "Only uri, date, and date-time formats on strings are supported.");
             result.put("format", format);
         }

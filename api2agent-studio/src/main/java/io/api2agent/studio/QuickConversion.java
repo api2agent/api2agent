@@ -29,9 +29,15 @@ final class QuickConversion {
     private QuickConversion() {}
 
     static ObjectNode preview(ObjectNode input) throws Exception {
-        fields(input, "filename", "source", "protocol");
+        fields(input, "filename", "source", "protocol", "format");
         var protocol = text(input, "protocol");
         if (!PROTOCOLS.contains(protocol)) throw new IllegalArgumentException("Select one supported protocol.");
+        if (input.has("format")) {
+            if (!protocol.equals("A2A") || !text(input, "format").equals("JAVA_A2A")) {
+                throw new IllegalArgumentException("Unsupported code format.");
+            }
+            return NativeJavaConversion.preview(text(input, "filename"), text(input, "source"));
+        }
         var upload = input.deepCopy();
         upload.remove("protocol");
         try (var workspace = new StudioWorkspace(new StudioConnections(Set.of(), Set.of(), Map.of()))) {
@@ -95,6 +101,7 @@ final class QuickConversion {
 
     private static int anonymousAlternative(Operation operation) {
         var security = operation.security();
+        if (security == null) return CREDENTIALS_REQUIRED;
         if (security.alternatives().isEmpty()) {
             return security.schemes().isEmpty() ? NO_SECURITY_ALTERNATIVE : CREDENTIALS_REQUIRED;
         }
@@ -104,11 +111,20 @@ final class QuickConversion {
         return CREDENTIALS_REQUIRED;
     }
 
+    static boolean allowsAnonymous(Operation operation) {
+        return anonymousAlternative(operation) != CREDENTIALS_REQUIRED;
+    }
+
     private static java.util.List<String> projectedFields(Operation operation) throws IOException {
+        return projectedFields(operation.responses());
+    }
+
+    static java.util.List<String> projectedFields(java.util.List<io.api2agent.core.OperationCatalog.Response> responses)
+            throws IOException {
         var scalars = new TreeSet<String>();
         var objects = new TreeSet<String>();
         var excluded = new TreeSet<String>();
-        for (var response : operation.responses()) {
+        for (var response : responses) {
             if (response.schema() != null) {
                 collectFields(JSON.readTree(response.schema().json()), "", scalars, objects, excluded);
             }
