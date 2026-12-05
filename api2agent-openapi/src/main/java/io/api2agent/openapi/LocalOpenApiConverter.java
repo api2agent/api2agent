@@ -58,20 +58,24 @@ public final class LocalOpenApiConverter {
     }
 
     public CatalogReview inspect(Path file) throws IOException {
-        return inspectDocument(read(file));
+        return inspectDocument(read(file), false);
     }
 
     public CatalogReview inspectUpload(String filename, byte[] bytes) throws IOException {
-        return inspectDocument(readDocument(filename, bytes));
+        return inspectDocument(readDocument(filename, bytes), false);
     }
 
-    private static CatalogReview inspectDocument(JsonNode document) throws IOException {
+    public CatalogReview inspectNativeJavaUpload(String filename, byte[] bytes) throws IOException {
+        return inspectDocument(readDocument(filename, bytes), true);
+    }
+
+    private static CatalogReview inspectDocument(JsonNode document, boolean nativeJava) throws IOException {
         OpenApiFields.object(document);
         if ("2.0".equals(document.path("swagger").textValue())) {
             throw InvalidOpenApiException.unsupportedVersion();
         }
         var resolved = new LocalReferences(document).resolve();
-        var catalog = new CatalogNormalizer().normalize(resolved);
+        var catalog = new CatalogNormalizer(nativeJava).normalize(resolved);
         var tags = new java.util.HashMap<String, java.util.List<String>>();
         catalog.operations().forEach(operation -> tags.put(operation.operationId(), resolved.at(operation.sourcePointer()).path("tags")
                 .valueStream().filter(JsonNode::isTextual).map(JsonNode::textValue)

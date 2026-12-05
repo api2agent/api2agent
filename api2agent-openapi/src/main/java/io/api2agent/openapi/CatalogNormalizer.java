@@ -9,6 +9,7 @@ import io.api2agent.core.OperationCatalog.RequestBody;
 import io.api2agent.core.OperationCatalog.Response;
 import io.api2agent.core.OperationCatalog.Status;
 import io.api2agent.core.ReservedHeaders;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -24,6 +25,11 @@ final class CatalogNormalizer {
     private static final String TEMPLATE = "/(?:(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\\{[A-Za-z_][A-Za-z0-9_.-]*\\})"
             + "(?:/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\\{[A-Za-z_][A-Za-z0-9_.-]*\\}))*/?)?";
     private static final java.util.regex.Pattern PLACEHOLDER = java.util.regex.Pattern.compile("\\{([^{}]+)\\}");
+    private final boolean nativeJava;
+
+    CatalogNormalizer(boolean nativeJava) {
+        this.nativeJava = nativeJava;
+    }
 
     OperationCatalog normalize(JsonNode doc) throws InvalidOpenApiException {
         fields(doc, "openapi", "info", "paths", "servers", "security", "components", "tags", "externalDocs",
@@ -50,7 +56,7 @@ final class CatalogNormalizer {
         var ids = new HashSet<String>();
         var shapes = new HashSet<String>();
         var operations = new ArrayList<Operation>();
-        var schemas = new CatalogSchemas(revision);
+        var schemas = new CatalogSchemas(revision, nativeJava);
         var security = new CatalogSecurity(doc.path("components").path("securitySchemes"));
         for (var path : paths.properties()) {
             String template = path.getKey();
@@ -201,7 +207,7 @@ final class CatalogNormalizer {
         return new RequestBody(flag(body, "required", false), "application/json", media(body.path("content"), schemas));
     }
 
-    private static List<Response> responses(JsonNode values, String method, CatalogSchemas schemas)
+    private List<Response> responses(JsonNode values, String method, CatalogSchemas schemas)
             throws InvalidOpenApiException {
         object(values);
         var responses = new ArrayList<Response>();
@@ -218,7 +224,8 @@ final class CatalogNormalizer {
                         "A bodyless HTTP response cannot declare content.");
                 responses.add(new Response(status, null, description, null));
             } else {
-                responses.add(new Response(status, "application/json", description, media(content, schemas)));
+                var schema = nativeJava && content.isMissingNode() ? null : media(content, schemas);
+                responses.add(new Response(status, "application/json", description, schema));
             }
         }
         require(responses.stream().anyMatch(response -> response.status() < 300), "Expected a success response.");
@@ -233,7 +240,7 @@ final class CatalogNormalizer {
         return schemas.read(json.path("schema"));
     }
 
-    private static List<String> servers(JsonNode values) throws InvalidOpenApiException {
+    private List<String> servers(JsonNode values) throws InvalidOpenApiException {
         if (values.isMissingNode()) {
             return List.of();
         }
@@ -243,10 +250,17 @@ final class CatalogNormalizer {
             fields(value, "url", "description");
             String url = string(value, "url");
             if (!url.equals("/")) {
-                urls.add(CatalogExporter.httpsUrl(url));
+                urls.add(nativeJava && url.startsWith("http://") ? loopbackUrl(url) : CatalogExporter.httpsUrl(url));
             }
         }
         return List.copyOf(urls);
+    }
+
+    private static String loopbackUrl(String value) throws InvalidOpenApiException {
+        var uri = URI.create(CatalogExporter.httpsUrl("https://" + value.substring("http://".length())));
+        require("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()),
+                "HTTP upstream must be localhost or 127.0.0.1.");
+        return value;
     }
 
     private static JsonNode effective(JsonNode root, JsonNode path, JsonNode operation, String key) {

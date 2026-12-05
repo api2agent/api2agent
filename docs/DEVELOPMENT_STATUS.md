@@ -304,3 +304,11 @@ The hero groups OpenAPI and Swagger on the left and A2A and MCP on the right. Th
 
 - Chromium verified the revised hero and footer, the secondary selector, all three downloads and the fallback to Python when switching to MCP. The full verification ran 139 JVM tests, 24 frontend tests and Chromium accessibility checks on 15 screens.
 - Go 1.25.1, .NET SDK 10.0.404 and Rust 1.91.1 compiled and ran the browser-downloaded launchers. An independent HTTPS client discovered the expected operation from each packaged A2A agent. The existing packaged runtime supplies the protocol behavior for each launcher.
+
+## Standalone Java A2A conversion on 5 December 2026
+
+The quick converter defaults to A2A with Java. Its preview and Maven ZIP contain a Spring controller with official A2A SDK types for the Agent Card and HTTP+JSON message exchange. Generated skills and REST calls identify the converted OpenAPI operations. The project listens on loopback and covers anonymous GET and HEAD with optional integer path templates. The other language and protocol choices are labeled as launchers.
+
+- `mvn -o verify` passed 139 JVM tests, including the packaged Studio integration test, and 24 frontend tests. The native conversion tests first failed before the new output format was implemented. The final tests cover the Customer specification, the Java source and ZIP contract, rejected inputs and destinations, and response projection.
+- Chromium verified the Java default, source preview and clipboard, ZIP download, launcher selection and Studio Pro navigation. The downloaded Customer project built with `mvn -o package` independently of the converter. A local REST fixture verified the Agent Card, both JSON media types, `GET /customers/1`, the status-only default and opt-in JSON output. Tests rejected an invalid argument, a fractional value that rounds to an integer, an unsupported version and a redirect. A second downloaded project verified scalar response types and field selection.
+- Apache HttpClient, Spring Boot, Tomcat and the A2A SDK versions were exercised by the standalone build. An OSV batch query across the 57 runtime Maven coordinates and `npm audit --omit=dev --audit-level=moderate` reported zero findings. Gitleaks and the staged whitespace check passed.

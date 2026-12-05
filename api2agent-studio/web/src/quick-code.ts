@@ -9,6 +9,8 @@ export interface QuickConversion {
   mappings: { operation: string; method: string; path: string }[]
   excluded: { operation: string; reason: string }[]
   plan?: string
+  javaSource?: string
+  project?: string
 }
 
 export const primaryLanguages = {

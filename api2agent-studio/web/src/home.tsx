@@ -54,7 +54,7 @@ const example = {
 
 const maxBytes = 65_536
 type Source = typeof example
-type Result = { input: Source; protocol: QuickProtocol; data?: QuickConversion; error?: string }
+type Result = { input: Source; protocol: QuickProtocol; nativeJava: boolean; data?: QuickConversion; error?: string }
 const languageKeys = Object.keys(primaryLanguages) as (keyof typeof primaryLanguages)[]
 const codeTokens = /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:import|from|const|function|class|static|private|public|void|var|if|else|throw|new|return|throws|try|def|raise|as)\b)/g
 
@@ -77,7 +77,7 @@ function HeroArt({ protocol }: { protocol: QuickProtocol }) {
 function Home() {
   const [input, setInput] = useState(example)
   const [protocol, setProtocol] = useState<QuickProtocol>('A2A')
-  const [language, setLanguage] = useState<Language>('python')
+  const [language, setLanguage] = useState<Language>('java')
   const [response, setResponse] = useState<Result>()
   const [uploadError, setUploadError] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -85,9 +85,10 @@ function Home() {
   const fileInput = useRef<HTMLInputElement>(null)
   const bootstrap = useRef<string | null>(null)
   const uploadVersion = useRef(0)
-  const result = response?.input === input && response.protocol === protocol ? response : undefined
+  const nativeJava = protocol === 'A2A' && language === 'java'
+  const result = response?.input === input && response.protocol === protocol && response.nativeJava === nativeJava ? response : undefined
   const conversion = result?.data
-  const code = conversion ? quickCode(conversion, language) : ''
+  const code = conversion ? nativeJava ? conversion.javaSource ?? '' : quickCode(conversion, language) : ''
   const active = languages[language]
   const empty = !input.source.trim()
 
@@ -99,14 +100,15 @@ function Home() {
     const timer = window.setTimeout(async () => {
       try {
         if (new TextEncoder().encode(input.source).length > maxBytes) throw new Error('Use an OpenAPI document up to 64 KiB.')
-        const data = await studioRequest<QuickConversion>('/quick-convert', { method: 'POST', body: { ...input, protocol } })
-        if (active) setResponse({ input, protocol, data })
+        const body = nativeJava ? { ...input, protocol, format: 'JAVA_A2A' } : { ...input, protocol }
+        const data = await studioRequest<QuickConversion>('/quick-convert', { method: 'POST', body })
+        if (active) setResponse({ input, protocol, nativeJava, data })
       } catch (failure) {
-        if (active) setResponse({ input, protocol, error: (failure as Error).message })
+        if (active) setResponse({ input, protocol, nativeJava, error: (failure as Error).message })
       }
     }, 240)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [input, protocol])
+  }, [input, protocol, nativeJava])
 
   async function upload(file?: File) {
     if (!file) return
@@ -154,10 +156,13 @@ function Home() {
   }
 
   function download() {
-    const url = URL.createObjectURL(new Blob([code], { type: 'text/plain;charset=utf-8' }))
+    const project = nativeJava && conversion?.project
+    const file = project ? new Blob([Uint8Array.from(atob(project), character => character.charCodeAt(0))],
+      { type: 'application/zip' }) : new Blob([code], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(file)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = active.file
+    anchor.download = project ? 'a2a-java-agent.zip' : active.file
     anchor.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -215,7 +220,7 @@ function Home() {
         </section>
         <section className="bench-pane output-pane" aria-labelledby="output-title" aria-busy={!empty && !result}>
           <div className="pane-heading">
-            <h2 id="output-title">Agent code</h2>
+            <h2 id="output-title">{nativeJava ? 'Agent code' : 'Agent launcher'}</h2>
             <div className="language-controls">
               <fieldset className="languages">
                 <legend className="sr-only">Programming language</legend>
@@ -238,7 +243,9 @@ function Home() {
             <div className="editor-bar"><span className="code-file-symbol" aria-hidden="true">{'</>'}</span><span>{active.file}</span>
               <div className="editor-actions">
                 <button type="button" className="editor-button" disabled={!code} onClick={() => void copy()}>Copy code</button>
-                <button type="button" className="editor-button" disabled={!code} onClick={download}><StudioIcon name="download" /> Download</button>
+                <button type="button" className="editor-button" disabled={!code || (nativeJava && !conversion?.project)} onClick={download}>
+                  <StudioIcon name="download" /> {nativeJava ? 'Download project' : 'Download'}
+                </button>
               </div>
             </div>
             {code ? <Code text={code} /> : <div className="code-empty">
@@ -257,7 +264,13 @@ function Home() {
           <summary>{conversion.excluded.length} {conversion.excluded.length === 1 ? 'operation needs' : 'operations need'} review</summary>
           <ul>{conversion.excluded.map(item => <li key={item.operation}><code>{item.operation}</code><span>{item.reason}</span></li>)}</ul>
         </details>}
-        {code && <details>
+        {code && nativeJava && <details>
+          <summary>Run this project</summary>
+          <p>Unzip the project and run it using Java 25 and Maven. Follow the README for the upstream setup and test request.</p>
+          <code className="run-command">mvn spring-boot:run</code>
+          <p>Agent Card <code>http://127.0.0.1:8080/.well-known/agent-card.json</code></p>
+        </details>}
+        {code && !nativeJava && <details>
           <summary>Run this script</summary>
           <p>Keep the API2Agent JAR beside the script as <code>api2agent.jar</code> and use Java 25. Set <code>API2AGENT_JAR</code> to use a different file.</p>
           {'build' in active && <code className="run-command">{active.build}</code>}
