@@ -107,6 +107,7 @@ public final class StudioServer implements AutoCloseable {
             var login = new StudioLogin(origin);
             var endpoint = new StudioEndpoint(login.boundary(), login::consume, connections, demo, deployment, local, runtimeImage);
             var context = tomcat.addContext("", base.toString());
+            context.setParentClassLoader(StudioServer.class.getClassLoader());
             var servlet = Tomcat.addServlet(context, "api2agentStudio", endpoint);
             servlet.setAsyncSupported(true);
             context.addServletMappingDecoded("/studio/*", "api2agentStudio", false);
