@@ -194,6 +194,10 @@ final class StudioWorkspace implements AutoCloseable {
         replace(converter.inspectUpload(name, bytes), name, bytes, "FILE");
     }
 
+    CatalogReview importedCatalog() {
+        return review;
+    }
+
     void demo() throws IOException {
         var bytes = StudioMock.DEMO_SOURCE.getBytes(StandardCharsets.UTF_8);
         replace(converter.inspectUpload("ecommerce.yaml", bytes), "Ecommerce demo", bytes, "DEMO");

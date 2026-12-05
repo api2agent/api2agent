@@ -16,7 +16,7 @@ Build with JDK 25, Node.js 24.15.0 and npm. Run `.\mvnw.cmd -B -ntp clean verify
 java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar demo
 ```
 
-The command opens Studio with a synthetic REST fixture. Continue through Import, Connection, Agent and Security. Approve a read, then select **Run test** to check MCP and A2A. Append `--check --json` for a headless verification. Use the `studio` command in place of `demo` to start with your own API. Follow the [Studio guide](docs/specs/007-studio-verification/usage.md) or the [CLI and Docker guide](docs/specs/008-deployment-cli/usage.md). See the [OpenAPI compatibility matrix](docs/OPENAPI_COMPATIBILITY.md) for supported inputs.
+The `demo` command opens Studio with a synthetic REST fixture. Append `--check --json` for headless verification. Use `studio` instead to open the quick converter, paste or upload an OpenAPI document, and get Python, Java or Node.js launch code for one protocol. Select **Studio Pro** to review permissions, run Mock or Live tests, and configure deployment. Follow the [quick converter](docs/specs/010-quick-converter-home/spec.md), [Studio](docs/specs/007-studio-verification/usage.md) or [CLI and Docker](docs/specs/008-deployment-cli/usage.md) guide. See the [OpenAPI compatibility matrix](docs/OPENAPI_COMPATIBILITY.md) for supported inputs.
 
 ## Intended workflow
 

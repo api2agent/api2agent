@@ -36,6 +36,7 @@ final class StudioEndpoint extends HttpServlet {
     private static final String COOKIE = "API2AGENT_STUDIO";
     private static final String CSRF = "X-Studio-CSRF";
     private static final String LOCAL_PACKAGE = "/api/local-package";
+    private static final String QUICK_CONVERSION = "/api/quick-convert";
     private static final int MAX_BODY = 400_000;
     private static final int MAX_SESSIONS = 8;
     private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -111,7 +112,8 @@ final class StudioEndpoint extends HttpServlet {
     @Override
     protected void service(HttpServletRequest request, HttpServletResponse response) throws IOException {
         headers(response);
-        String path = request.getPathInfo() == null ? "/" : request.getPathInfo();
+        String path = "/".equals(request.getRequestURI()) ? "/home.html"
+                : request.getPathInfo() == null ? "/" : request.getPathInfo();
         var admin = admin(request);
         if (!boundary.local(admin)) {
             response.setStatus(404);
@@ -122,12 +124,14 @@ final class StudioEndpoint extends HttpServlet {
             return;
         }
         boolean login = path.equals("/api/session") && request.getMethod().equals("POST");
+        boolean quick = path.equals(QUICK_CONVERSION);
         var sessionId = cookie(request);
         var session = sessionId == null ? null : sessions.get(sessionId);
         var guard = session == null ? null : session.guard();
         var csrf = Collections.list(request.getHeaders(CSRF));
-        if (login ? !boundary.permitsLogin(admin) : !boundary.permits(admin, guard, csrf)) {
-            error(response, login || boundary.active(guard) ? 403 : 401, "ACCESS_REQUIRED", "An authorized local Studio session is required.");
+        if (login || quick ? !boundary.permitsLogin(admin) : !boundary.permits(admin, guard, csrf)) {
+            error(response, login || quick || boundary.active(guard) ? 403 : 401, "ACCESS_REQUIRED",
+                    quick ? "Use the converter from its local Studio page." : "An authorized local Studio session is required.");
             return;
         }
         if (path.equals(LOCAL_PACKAGE) && admin.method().equals("GET")
@@ -174,6 +178,19 @@ final class StudioEndpoint extends HttpServlet {
         }
         if (path.equals("/api/session") && admin.method().equals("POST")) {
             login(admin, response, authorization, input);
+            return;
+        }
+        if (path.equals(QUICK_CONVERSION)) {
+            try {
+                json(response, 200, QuickConversion.preview(input));
+            } catch (InvalidOpenApiException invalid) {
+                error(response, 400, invalid.kind() == InvalidOpenApiException.Kind.UNSUPPORTED_VERSION
+                        ? "IMPORT_UNSUPPORTED_VERSION" : "INVALID_OPENAPI", "Use a valid OpenAPI 3.0 or 3.1 file up to 64 KiB.");
+            } catch (IllegalArgumentException invalid) {
+                error(response, 400, "INVALID_QUICK_CONVERSION", "Check the document size and choose one protocol.");
+            } catch (Exception unavailable) {
+                error(response, 500, "STUDIO_UNAVAILABLE", "Studio could not process the conversion.");
+            }
             return;
         }
         if (!session.lock().tryLock()) {
@@ -449,7 +466,8 @@ final class StudioEndpoint extends HttpServlet {
             response.setStatus(404);
             return;
         }
-        if (!path.equals("/") && !path.matches("/assets/[A-Za-z0-9_-]+\\.(js|css)")) {
+        boolean html = path.equals("/") || path.equals("/home.html");
+        if (!html && !path.matches("/assets/[A-Za-z0-9_-]+\\.(js|css)")) {
             response.setStatus(404);
             return;
         }
@@ -459,7 +477,7 @@ final class StudioEndpoint extends HttpServlet {
                 response.setStatus(404);
                 return;
             }
-            response.setContentType(path.equals("/") ? "text/html;charset=UTF-8"
+            response.setContentType(html ? "text/html;charset=UTF-8"
                     : path.endsWith(".js") ? "text/javascript;charset=UTF-8" : "text/css;charset=UTF-8");
             if (admin.method().equals("GET")) {
                 content.transferTo(response.getOutputStream());

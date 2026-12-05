@@ -83,6 +83,62 @@ class StudioHttpTest {
     }
 
     @Test
+    void quickConverterBuildsAnInactiveReviewForOneProtocolAndSafeReads() throws Exception {
+        try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new Browser(studio)) {
+            var landing = HttpRequest.newBuilder(studio.origin()).GET().build();
+            var page = browser.http.send(landing, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, page.statusCode());
+            assertTrue(page.body().contains("API2Agent Converter"));
+            var payload = JSON.createObjectNode().put("filename", "health.yaml").put("protocol", "A2A").put("source", """
+                    openapi: 3.1.0
+                    info: {title: Health API, version: '1'}
+                    servers: [{url: 'https://api.example.test/v1'}]
+                    paths:
+                      /health:
+                        get:
+                          operationId: getHealth
+                          responses:
+                            '200':
+                              description: Health
+                              content:
+                                application/json:
+                                  schema:
+                                    type: object
+                                    properties:
+                                      status: {type: string}
+                                      accessToken: {type: string}
+                          security: []
+                      /write:
+                        post:
+                          operationId: writeHealth
+                          responses: {'204': {description: Written}}
+                      /protected:
+                        get:
+                          operationId: getProtected
+                          security: [{bearer: []}]
+                          responses: {'204': {description: Protected}}
+                    components:
+                      securitySchemes:
+                        bearer: {type: http, scheme: bearer}
+                    """).toString();
+            assertEquals(403, browser.request("POST", "/quick-convert", payload, false, "http://example.test").statusCode());
+            var prepared = browser.request("POST", "/quick-convert", payload, false);
+            assertEquals(200, prepared.statusCode(), prepared::body);
+            var conversion = JSON.readTree(prepared.body());
+            assertEquals(1, conversion.path("mappings").size());
+            assertEquals(2, conversion.path("excluded").size());
+            assertEquals("/v1/health", conversion.at("/mappings/0/path").asText());
+            var review = JSON.readTree(java.util.Base64.getDecoder().decode(conversion.path("plan").asText()));
+            assertFalse(review.at("/reviews/getHealth/liveAllowed").asBoolean(true));
+            assertEquals(0, review.at("/reviews/getHealth/peers").size());
+            assertEquals("A2A", review.at("/reviews/getHealth/protocols/0").asText());
+            assertEquals(List.of("/status"), review.at("/reviews/getHealth/outputPointers").valueStream().map(JsonNode::asText).toList());
+            assertFalse(review.has("source"));
+            assertEquals(401, browser.request("GET", "/state", null, false).statusCode());
+        }
+    }
+
+    @Test
     void readAttemptReturnsTheSameResultAndCannotReplayAfterInvalidation() throws Exception {
         try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new Browser(studio)) {
             browser.login();

@@ -7,7 +7,7 @@ Build from the repository root with Java 25, Node.js 24.15.0 and npm. Maven inst
 java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
 ```
 
-The launcher binds to an ephemeral port on 127.0.0.1 and opens the local browser. The launch link exchanges a single-use bootstrap value for an administrator session. Studio removes the value from the address bar and uses a same-origin API. The session lasts up to ten minutes. Sign out or restart to clear the workspace and temporary credentials. Use `-Dapi2agent.studio.port=8765` before `-jar` to reserve a fixed loopback port.
+The launcher binds to an ephemeral port on 127.0.0.1 and opens the quick converter. Select **Studio Pro** to exchange the single-use bootstrap value for an administrator session. The converter and Studio remove that value from the address bar and use same-origin APIs. The session lasts up to ten minutes. Sign out or restart to clear the workspace and temporary credentials. Use `-Dapi2agent.studio.port=8765` before `-jar` to reserve a fixed loopback port.
 
 Use the five steps to import up to 64 KiB of supported OpenAPI 3.0 or 3.1 JSON or YAML, choose Mock or Live, name the agent and select protocols, approve exact read permissions, and run a test. **Try demo** loads the Ecommerce Agent with three read candidates and two blocked writes. `GET /products/123` returns a synthetic product through an actual isolated HTTP fixture. Mock is available for reviewed imports with supported response schemas and uses a loopback fixture without upstream credentials.
 

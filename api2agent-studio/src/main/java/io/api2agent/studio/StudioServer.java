@@ -61,7 +61,8 @@ public final class StudioServer implements AutoCloseable {
             throw new IllegalStateException("A local desktop browser is required to open Studio.");
         }
         try (var studio = start(Integer.getInteger("api2agent.studio.port", 0), connections, demo, deployment, local, runtimeImage)) {
-            Desktop.getDesktop().browse(studio.launchUri());
+            var launch = studio.launchUri();
+            Desktop.getDesktop().browse(demo ? launch : studio.origin().resolve("/#" + launch.getRawFragment()));
             studio.tomcat.getServer().await();
         }
     }
@@ -111,6 +112,7 @@ public final class StudioServer implements AutoCloseable {
             var servlet = Tomcat.addServlet(context, "api2agentStudio", endpoint);
             servlet.setAsyncSupported(true);
             context.addServletMappingDecoded("/studio/*", "api2agentStudio", false);
+            context.addServletMappingDecoded("", "api2agentStudio", false);
             tomcat.start();
             return new StudioServer(tomcat, base, origin, login);
         } catch (Exception failure) {

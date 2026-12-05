@@ -159,6 +159,34 @@ class DeploymentPackageTest {
     }
 
     @Test
+    void quickPreviewRequiresPeerApprovalAndStartsOnlyItsSelectedProtocol() throws Exception {
+        var plan = review();
+        var selection = (ObjectNode) plan.at("/reviews/getDemo");
+        plan.remove("digest");
+        selection.putArray("protocols").add("A2A");
+        plan.put("digest", sha256(bytes(plan)));
+        assertThrows(CliProblem.class, () -> QuickAgent.activate(plan, "127.0.0.1"));
+        assertThrows(CliProblem.class, () -> QuickAgent.activate(plan, "192.0.2.10,192.0.2.10"));
+        assertThrows(CliProblem.class, () -> QuickAgent.activate(plan.deepCopy().put("digest", "0".repeat(64)), "192.0.2.10"));
+        var active = QuickAgent.activate(plan, "192.0.2.10");
+        assertFalse(selection.path("liveAllowed").asBoolean());
+        assertTrue(active.at("/reviews/getDemo/liveAllowed").asBoolean());
+        assertEquals("192.0.2.10", active.at("/reviews/getDemo/peers/0").asText());
+        assertThrows(CliProblem.class, () -> QuickAgent.activate(active, "192.0.2.10"));
+        try (var agent = new LocalAgent().start(active)) {
+            assertTrue(agent.addresses().path("a2a").asText().matches("https://127\\.0\\.0\\.1:\\d+/a2a"));
+            assertFalse(agent.addresses().has("mcp"));
+        }
+        selection.putArray("protocols").add("MCP");
+        plan.remove("digest");
+        plan.put("digest", sha256(bytes(plan)));
+        try (var agent = new LocalAgent().start(QuickAgent.activate(plan, "192.0.2.10"))) {
+            assertTrue(agent.addresses().path("mcp").asText().matches("https://127\\.0\\.0\\.1:\\d+/mcp"));
+            assertFalse(agent.addresses().has("a2a"));
+        }
+    }
+
+    @Test
     void studioDownloadContainsTheSameDeploymentAsTheCliExport() throws Exception {
         var document = review();
         var review = write("review.json", document);

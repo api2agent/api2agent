@@ -289,3 +289,11 @@ The `f19949c` executable CLI archive completed Studio login, review and evidence
 
 - `./mvnw verify` runs `PackagedStudioIT` after the executable archive is built. The test failed on the original connection interruption and passed with the loader correction. It uses the packaged application over loopback HTTP for login, a synthetic review, MCP tool and A2A catalog discovery, and separate successful invocations.
 - `.\mvnw.cmd -o -B -ntp verify` with the opt-in Studio fixtures passed 136 regular JVM tests, the packaged Studio integration test, and 24 frontend tests on Windows. The Chromium Mock, Live and Sandbox POST suites passed, including accessibility checks on 14 screens. The runtime dependencies were unchanged.
+
+## Quick converter home on 5 December 2026
+
+The Studio launcher opens the local quick converter with a synthetic OpenAPI example. Text or file input produces a downloadable Python, Java or Node.js launcher for one protocol. The output scopes eligible anonymous reads to one HTTPS destination and leaves Live inactive until the operator supplies approved peers. Studio Pro opens the authenticated Studio workflow. Commercial access remains outside this implementation.
+
+- The new Studio HTTP test first returned 404 for the homepage. Its regression verifies same-origin conversion, a fixed reviewed path under a server prefix, exclusion of writes and protected reads, a safe response projection and no administrator session side effect. CLI tests reject altered reviews, duplicate peers and loopback upstreams and start only the selected protocol.
+- `.\mvnw.cmd -o -B -ntp verify` with the Studio browser fixtures passed 139 JVM tests including packaged verification, and 24 frontend tests. Chromium verified JSON editing, YAML upload, the selected protocol, copy, downloads in all three languages and the Studio Pro handoff. Accessibility checks passed on 15 screens.
+- An independent HTTPS client discovered the expected A2A operation after running the browser-downloaded Python and Java launchers, and the expected MCP tool after running the Node.js launcher. The launchers used the packaged CLI and a synthetic destination. `npm audit --omit=dev --audit-level=moderate` reported zero findings and runtime dependency manifests were unchanged.
