@@ -29,6 +29,20 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration><mainClass>io.api2agent.cli.Cli</mainClass><classifier>exec</classifier></configuration>
             </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <api2agent.packaged.jar>${project.build.directory}/${project.build.finalName}-exec.jar</api2agent.packaged.jar>
+                    </systemPropertyVariables>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>
