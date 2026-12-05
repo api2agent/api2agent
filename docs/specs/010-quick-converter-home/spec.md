@@ -1,0 +1,29 @@
+# SPEC-010 — Quick converter home
+
+The local CLI opens a two-panel converter with pasted OpenAPI JSON or a dropped JSON/YAML file. Python, Java and Node.js show runnable launcher code for one protocol at a time. The Studio Pro entry opens the existing authenticated Studio for review, testing and deployment. Commercial access is a separate decision.
+
+| ID | Acceptance |
+| --- | --- |
+| SPEC-010/AC1 | The root opens with a synthetic example. Editing or uploading a spec updates the current result. The protocol is a single choice. The three language tabs, copy and download deliver the selected source. The layout supports keyboard interaction and narrow screens. |
+| SPEC-010/AC2 | Conversion uses the shared OpenAPI parser and review machinery over a same-origin loopback request. It makes no source API calls, accepts uploads up to 64 KiB and reports ineligible operations without emitting unchecked grants. |
+| SPEC-010/AC3 | Quick conversion selects up to 24 anonymous GET or HEAD operations with a fixed resource path, one explicit HTTPS base, and no required inputs. A declared anonymous alternative may be used. The result excludes authenticated operations, writes, ambiguous destinations and unreviewable response contracts. Quick response projection selects only declared non-credential scalar fields. |
+| SPEC-010/AC4 | A downloaded Python, Java or Node.js source contains the reviewed mapping and runs with the packaged API2Agent JAR and approved peer IPs. The local runtime checks the review and pins the supplied peers, exposes one authenticated loopback protocol and provides its private connection file. Generation leaves Live disabled. |
+| SPEC-010/AC5 | Studio Pro transfers a pending bootstrap fragment directly to the existing Studio. The normal Studio route, session guard and demo launcher continue to work. |
+
+## Implementation and verification
+
+1. Extend the loopback shell and add a same-origin conversion route that builds a limited preview using the existing Studio review. Test the route, preview integrity, projection and exclusions.
+2. Add the CLI entry for the generated source. It reads a bounded preview from standard input, validates the review, applies explicit peer approval and starts the shared local runtime. Exercise the resulting HTTPS listener with independent A2A and MCP clients.
+3. Implement separate frontend entry and script templates. Verify input, output, downloads, the Studio handoff and keyboard/mobile layout on the packaged launcher.
+
+## Run a generated agent
+
+Download a script and put a copy of the packaged CLI beside it as `api2agent.jar`, or set `API2AGENT_JAR` to the path of that archive. Use Java 25. Python and Node.js launchers also require their respective interpreter.
+
+```text
+python agent.py APPROVED_PEER_IPS
+java Agent.java APPROVED_PEER_IPS
+node agent.mjs APPROVED_PEER_IPS
+```
+
+Replace `APPROVED_PEER_IPS` with the reviewed IP addresses of the HTTPS destination displayed in the converter. Separate multiple addresses with commas. The runtime validates these peers and checks them again when it connects. The local agent prints the endpoint and path to a private connection file with temporary credentials. It closes after 15 minutes or when stopped.

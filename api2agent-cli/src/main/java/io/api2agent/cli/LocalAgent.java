@@ -195,7 +195,11 @@ final class LocalAgent implements StudioLocalLauncher {
     }
 
     void run(Path review, PrintStream output, boolean json) throws Exception {
-        try (var agent = start(object(readFile(review)))) {
+        run(object(readFile(review)), output, json);
+    }
+
+    void run(JsonNode review, PrintStream output, boolean json) throws Exception {
+        try (var agent = start(review)) {
             var home = Path.of(System.getProperty("user.home"));
             var directory = Files.createTempDirectory(home, ".api2agent-local-");
             var connection = directory.resolve("connection.json");

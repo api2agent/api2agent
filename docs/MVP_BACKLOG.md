@@ -13,6 +13,7 @@ SPEC-001 is approved and under verification. SPEC-002 through SPEC-007 are verif
 | [SPEC-007](specs/007-studio-verification/spec.md) | `feature/007-studio-verification` | SPEC-002 through SPEC-006 | Studio wizard and verification |
 | [SPEC-008](specs/008-deployment-cli/spec.md) | `feature/008-deployment-cli` | SPEC-002 through SPEC-007 | CLI, Doctor and portable deployment |
 | [SPEC-009](specs/009-release-hardening/spec.md) | `feature/009-release-hardening` | SPEC-001 through SPEC-008 | Public release gates |
+| [SPEC-010](specs/010-quick-converter-home/spec.md) | `feature/010-quick-converter-home` | SPEC-002 through SPEC-008 | Local converter and one-protocol launch code |
 
 ## Implementation order
 Foundation -> supported conversion -> narrow safe execution -> security -> MCP -> A2A -> Studio -> CLI/deployment -> hardening. Start with one local fixture GET and actual protocol round trip; do not make real upstream accessible before SPEC-004 controls pass. Parallelize only independent work after contracts are approved.

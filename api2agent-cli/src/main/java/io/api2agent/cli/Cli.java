@@ -20,6 +20,7 @@ public final class Cli {
               studio [--json]
               demo [--check] [--json]
               local --review FILE [--ui | --json]
+              quick --peers IP[,IP...] [--json]
               local-call --connection FILE --operation ID [--arguments FILE]
               init --review FILE --output FILE [--json]
               export --review FILE --deployment FILE --output DIRECTORY [--json]
@@ -87,6 +88,11 @@ public final class Cli {
                 } else {
                     local.run(path(options, "review"), output, json);
                 }
+            }
+            case "quick" -> {
+                var options = options(arguments, Set.of("peers"), Set.of("json"));
+                if (!options.containsKey("peers")) throw usage();
+                QuickAgent.run(System.in, options.get("peers"), output, json);
             }
             case "local-call" -> {
                 var options = options(arguments, Set.of("connection", "operation", "arguments"), Set.of());

@@ -48,7 +48,59 @@ try {
   await visitor.goto(origin + '/studio/')
   await visitor.getByRole('heading', { name: 'Open your local Studio' }).waitFor()
   await visitor.close()
-  await page.goto(launch)
+  await page.goto(new URL('/' + new URL(launch).hash, origin).href)
+  const generated = page.getByLabel('Generated source code', { exact: true })
+  await generated.waitFor()
+  await screen('00-converter', 'Turn an API into an agent.', false)
+  assert.match(await generated.innerText(), /import subprocess/)
+  assert.match(await generated.innerText(), /getHealth/)
+  assert.equal(new URL(page.url()).hash, '')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+  await page.getByRole('button', { name: 'Copy code', exact: true }).click()
+  await page.getByText('Copied to clipboard.', { exact: true }).waitFor()
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /import subprocess/)
+  async function downloadQuickScript(filename, expected) {
+    const pending = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download', exact: true }).click()
+    const file = await pending
+    assert.equal(file.suggestedFilename(), filename)
+    await file.saveAs(join(directory, filename))
+    assert.match(await readFile(join(directory, filename), 'utf8'), expected)
+  }
+  await downloadQuickScript('agent.py', /subprocess\.run/)
+  await page.getByRole('radio', { name: 'Java', exact: true }).check()
+  assert.match(await generated.innerText(), /public class Agent/)
+  await downloadQuickScript('Agent.java', /new ProcessBuilder/)
+  await page.getByRole('radio', { name: 'Node.js', exact: true }).check()
+  assert.match(await generated.innerText(), /node:child_process/)
+  await page.getByRole('radio', { name: 'MCP', exact: true }).check()
+  await generated.getByText('"MCP"', { exact: true }).waitFor()
+  await downloadQuickScript('agent.mjs', /const protocol = "MCP"/)
+  const source = page.getByRole('textbox', { name: 'OpenAPI document' })
+  await source.fill('{')
+  await page.getByRole('alert').getByText(/valid OpenAPI/).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Download', exact: true }).isDisabled(), true)
+  await page.getByLabel('OpenAPI file', { exact: true }).setInputFiles({
+    name: 'warehouse.yaml',
+    mimeType: 'application/yaml',
+    buffer: Buffer.from(`openapi: 3.1.0
+info: {title: Warehouse, version: '1'}
+servers: [{url: 'https://warehouse.example.test/v1'}]
+paths:
+  /count:
+    get:
+      operationId: countStock
+      responses: {'204': {description: Ready}}
+  /update:
+    post:
+      operationId: updateStock
+      responses: {'204': {description: Changed}}
+`),
+  })
+  await generated.getByText(/GET \/v1\/count/).waitFor()
+  await page.getByText('1 operation needs review', { exact: true }).click()
+  await page.getByText('Write operation', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Studio Pro', exact: true }).click()
   await screen('01-import', 'Import your OpenAPI', false)
   assert.equal(new URL(page.url()).hash, '')
   const cookies = await context.cookies()
