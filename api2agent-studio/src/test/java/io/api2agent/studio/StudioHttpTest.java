@@ -83,6 +83,28 @@ class StudioHttpTest {
     }
 
     @Test
+    void readAttemptReturnsTheSameResultAndCannotReplayAfterInvalidation() throws Exception {
+        try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new Browser(studio)) {
+            browser.login();
+            var demo = browser.json("POST", "/demo", "{}");
+            var product = demo.path("operations").valueStream().filter(item -> "getProduct".equals(item.path("operationId").textValue()))
+                    .findFirst().orElseThrow();
+            browser.json("POST", "/review", review(product.at("/serverOptions/0").asText()).replace("p-1", "123"));
+            var attempt = ((ObjectNode) JSON.readTree(verify("A2A", "MOCK", false).replace("\"p-1\"", "123")))
+                    .put("attemptId", "bbaa1499-350f-4dcf-ae83-0a57b3264265");
+            var first = browser.json("POST", "/verify", attempt.toString());
+            assertEquals("PASSED", first.path("status").asText());
+            assertEquals(first, browser.json("POST", "/verify", attempt.toString()));
+            assertEquals(400, browser.request("POST", "/verify", attempt.deepCopy().put("protocol", "MCP").toString(), true).statusCode());
+            assertEquals(400, browser.request("POST", "/verify", attempt.toString().replace("123", "124"), true).statusCode());
+            browser.json("POST", "/invalidate-results", "{\"operation\":\"getProduct\"}");
+            assertEquals(400, browser.request("POST", "/verify", attempt.toString(), true).statusCode());
+            var state = browser.json("GET", "/state", null);
+            assertTrue(state.path("report").valueStream().allMatch(item -> item.path("status").asText().equals("UNTESTED")));
+        }
+    }
+
+    @Test
     void demoLauncherLoadsTheFixtureOnlyAfterAuthentication() throws Exception {
         var connections = new StudioConnections(Set.of(), Set.of(), Map.of());
         try (var studio = StudioServer.start(0, connections, true); var browser = new Browser(studio)) {

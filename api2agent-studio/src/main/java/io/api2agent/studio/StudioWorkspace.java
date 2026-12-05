@@ -42,6 +42,7 @@ final class StudioWorkspace implements AutoCloseable {
     private static final String POST_IDENTITY = "studio-sandbox-post";
     private static final List<String> POST_OUTPUT = List.of("/ok");
     private static final int MAX_POST_CONFIRMATIONS = 256;
+    private static final int MAX_READ_ATTEMPTS = 4096;
     private static final RestExecutor.Limits LIMITS = new RestExecutor.Limits(Duration.ofSeconds(3),
             Duration.ofSeconds(8), 65_536, 131_072, 2, 30);
 
@@ -61,6 +62,7 @@ final class StudioWorkspace implements AutoCloseable {
     private final Map<Verification, ObjectNode> reports = new HashMap<>();
     private final Map<CredentialSlot, String> configured = new HashMap<>();
     private final Map<String, String> testedArguments = new HashMap<>();
+    private final Set<UUID> readAttempts = new HashSet<>();
     private final Set<UUID> postConfirmations = new HashSet<>();
     private MemorySecrets secrets = new MemorySecrets();
     private CatalogReview review;
@@ -704,10 +706,7 @@ final class StudioWorkspace implements AutoCloseable {
         if (!selected.protocols().contains(protocol) || mode.equals("LIVE") && !flag(request, "confirmedLive")) {
             throw new IllegalArgumentException("Select a reviewed protocol and explicitly confirm each Live request.");
         }
-        var attemptId = request.has("attemptId") ? text(request, "attemptId") : null;
-        if (attemptId != null && (selected.sandboxPost() || !UUID.fromString(attemptId).toString().equals(attemptId))) {
-            throw new IllegalArgumentException("Use a valid read verification attempt ID.");
-        }
+        var attemptId = readAttemptId(request, selected);
         var key = new Verification(operation, protocol, mode);
         var arguments = object(request, "arguments").deepCopy();
         if (request.has("bodyJson")) {
@@ -722,6 +721,20 @@ final class StudioWorkspace implements AutoCloseable {
             throw new IllegalArgumentException("POST confirmation applies only to a sandbox POST review.");
         }
         var argumentDigest = digest(JSON.writeValueAsBytes(canonical(arguments)));
+        if (attemptId != null) {
+            if (readAttempts.contains(attemptId)) {
+                var previous = reports.get(key);
+                if (previous != null && attemptId.toString().equals(previous.path("attemptId").textValue())
+                        && argumentDigest.equals(testedArguments.get(operation))) {
+                    return previous;
+                }
+                throw new IllegalArgumentException("The read verification attempt is no longer current.");
+            }
+            if (readAttempts.size() >= MAX_READ_ATTEMPTS) {
+                throw new IllegalArgumentException("Start a new Studio session to continue testing reads.");
+            }
+            readAttempts.add(attemptId);
+        }
         var previousArguments = testedArguments.put(operation, argumentDigest);
         if (previousArguments != null && !argumentDigest.equals(previousArguments)) {
             reports.keySet().removeIf(item -> item.operation().equals(operation));
@@ -769,9 +782,19 @@ final class StudioWorkspace implements AutoCloseable {
                 result.remove("correlationId");
             }
         }
-        if (attemptId != null) result.put("attemptId", attemptId);
+        if (attemptId != null) result.put("attemptId", attemptId.toString());
         reports.put(key, result);
         return result;
+    }
+
+    private static UUID readAttemptId(ObjectNode request, Selection selected) {
+        if (!request.has("attemptId")) return null;
+        var raw = text(request, "attemptId");
+        var id = UUID.fromString(raw);
+        if (selected.sandboxPost() || !id.toString().equals(raw)) {
+            throw new IllegalArgumentException("Use a valid read verification attempt ID.");
+        }
+        return id;
     }
 
     private void confirmSandboxPost(ObjectNode request, String operation, Selection selected, String mode) throws Exception {

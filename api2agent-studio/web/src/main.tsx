@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { DeploymentControls } from './agent-delivery'
 import { productionA2a } from './a2a-client'
 import { downloadConfiguration, downloadDeployment, downloadLocalAgent, downloadLocalConnection, readStudioStateAfterInterruption,
-  recoverStudioResult, StudioError, studioRequest, takeBootstrap } from './api'
+  recoverStudioResult, repeatStudioRequest, StudioError, studioRequest, takeBootstrap } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
 import { draftResourcePath, fieldKey, knownPeers, newDraft, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
@@ -223,7 +223,8 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     const request = (async () => {
       while (queue.size) {
         const [operation, protocols] = queue.entries().next().value!
-        await post('/invalidate-results', { operation, protocols })
+        await repeatStudioRequest(() => post('/invalidate-results', { operation, protocols }),
+          'Studio did not respond while clearing previous test results. Try again when the local session is reachable.')
         if (queue.get(operation) === protocols) queue.delete(operation)
       }
     })().finally(() => {
@@ -368,8 +369,8 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
         ? 'Add a mounted file reference for each credential.' : '')
   const inspect = (mode: Mode) => run(async () => {
     await flushInvalidations()
-    const discover = () => post<Discovery>('/inspect', { operation: operation?.operationId, mode })
-    return recoverStudioResult(discover, discover)
+    return repeatStudioRequest(() => post<Discovery>('/inspect', { operation: operation?.operationId, mode }),
+      'Studio did not respond during protocol discovery. Try again when the local session is reachable.')
   })
   const exportPackage = () => { if (!exportReason) void run(async () => {
     await flushInvalidations()
@@ -387,9 +388,11 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
         ? 'Studio lost the connection. Check the sandbox for the outcome before sending another POST.' : undefined
       const attemptId = request.confirmedPost ? undefined : crypto.randomUUID()
       const submit = () => post<ReportEntry>('/verify', { ...request, attemptId }, connectionFailure)
-      const result = attemptId ? await recoverStudioResult(submit, async () => {
-        const latest = await readStudioStateAfterInterruption<StudioState>()
-        return latest?.report.find(entry => entry.attemptId === attemptId && matchesVerification(entry, request))
+      const result = attemptId ? await repeatStudioRequest(submit,
+        `Studio did not return the ${request.protocol} test result. Try again when the local session is reachable.`, async () => {
+        const latest = await studioRequest<StudioState>('/state')
+        if (latest.csrf !== state.csrf) throw new StudioError(401, 'SESSION_CHANGED', 'Open a new Studio session to continue.')
+        return latest.report.find(entry => entry.attemptId === attemptId && matchesVerification(entry, request))
       }) : await submit()
       setState(current => current && { ...current, report: current.report.map(entry =>
         matchesVerification(entry, result) ? result : entry) })

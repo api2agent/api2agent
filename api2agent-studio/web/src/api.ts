@@ -57,6 +57,34 @@ export async function recoverStudioResult<T>(request: () => Promise<T>, recover:
   }
 }
 
+function temporaryStudioFailure(failure: unknown): boolean {
+  return failure instanceof StudioConnectionError || failure instanceof StudioError
+    && (failure.status === 408 || failure.code === 'SESSION_BUSY' || failure.code === 'STUDIO_BUSY')
+}
+
+export async function repeatStudioRequest<T>(request: () => Promise<T>, failureMessage: string,
+  recover?: () => Promise<T | undefined>): Promise<T> {
+  const delays = [0, 150, 500, 1250, 2500]
+  if (recover) delays.push(5000)
+  for (const delay of delays) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+    try {
+      return await request()
+    } catch (failure) {
+      if (!temporaryStudioFailure(failure)) throw failure
+      if (recover) {
+        try {
+          const result = await recover()
+          if (result !== undefined) return result
+        } catch (stateFailure) {
+          if (!temporaryStudioFailure(stateFailure)) throw stateFailure
+        }
+      }
+    }
+  }
+  throw new StudioConnectionError(failureMessage)
+}
+
 export async function readStudioStateAfterInterruption<T>(): Promise<T | undefined> {
   for (const delay of [0, 250, 750, 1500, 3000]) {
     if (delay) await new Promise(resolve => setTimeout(resolve, delay))
