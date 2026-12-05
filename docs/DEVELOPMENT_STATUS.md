@@ -297,3 +297,10 @@ The Studio launcher opens the local quick converter with a synthetic OpenAPI exa
 - The new Studio HTTP test first returned 404 for the homepage. Its regression verifies same-origin conversion, a fixed reviewed path under a server prefix, exclusion of writes and protected reads, a safe response projection and no administrator session side effect. CLI tests reject altered reviews, duplicate peers and loopback upstreams and start only the selected protocol.
 - `.\mvnw.cmd -o -B -ntp verify` with the Studio browser fixtures passed 139 JVM tests including packaged verification, and 24 frontend tests. Chromium verified JSON editing, YAML upload, the selected protocol, copy, downloads in all three languages and the Studio Pro handoff. Accessibility checks passed on 15 screens.
 - An independent HTTPS client discovered the expected A2A operation after running the browser-downloaded Python and Java launchers, and the expected MCP tool after running the Node.js launcher. The launchers used the packaged CLI and a synthetic destination. `npm audit --omit=dev --audit-level=moderate` reported zero findings and runtime dependency manifests were unchanged.
+
+## Converter visuals and additional A2A languages on 5 December 2026
+
+The hero groups OpenAPI and Swagger on the left and A2A and MCP on the right. The secondary language selector offers Go, C#/.NET and Rust only while A2A is selected. The main Python, Java and Node.js choices still cover both protocols.
+
+- Chromium verified the revised hero and footer, the secondary selector, all three downloads and the fallback to Python when switching to MCP. The full verification ran 139 JVM tests, 24 frontend tests and Chromium accessibility checks on 15 screens.
+- Go 1.25.1, .NET SDK 10.0.404 and Rust 1.91.1 compiled and ran the browser-downloaded launchers. An independent HTTPS client discovered the expected operation from each packaged A2A agent. The existing packaged runtime supplies the protocol behavior for each launcher.

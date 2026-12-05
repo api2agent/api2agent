@@ -1,5 +1,6 @@
+import { a2aLanguages, a2aLauncher, isA2aLanguage } from './quick-code-a2a'
+
 export type QuickProtocol = 'A2A' | 'MCP'
-export type Language = 'python' | 'java' | 'node'
 
 export interface QuickConversion {
   title: string
@@ -10,11 +11,14 @@ export interface QuickConversion {
   plan?: string
 }
 
-export const languages = {
+export const primaryLanguages = {
   python: { label: 'Python', file: 'agent.py', run: 'python agent.py' },
   java: { label: 'Java', file: 'Agent.java', run: 'java Agent.java' },
   node: { label: 'Node.js', file: 'agent.mjs', run: 'node agent.mjs' },
 } as const
+
+export const languages = { ...primaryLanguages, ...a2aLanguages }
+export type Language = keyof typeof languages
 
 export function quickCode(conversion: QuickConversion, language: Language): string {
   if (!conversion.plan || !conversion.server || !conversion.mappings.length) return ''
@@ -23,6 +27,10 @@ export function quickCode(conversion: QuickConversion, language: Language): stri
   const lines = conversion.mappings.map(({ method, path, operation }) => JSON.stringify(`${method} ${path} → ${operation}`))
   const target = JSON.stringify(conversion.server)
   const protocol = JSON.stringify(conversion.protocol)
+
+  if (isA2aLanguage(language)) {
+    return conversion.protocol === 'A2A' ? a2aLauncher(language, { target, lines, chunks, plan: conversion.plan }) : ''
+  }
 
   if (language === 'python') return `import base64
 import os

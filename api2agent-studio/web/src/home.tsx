@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { studioRequest, takeBootstrap } from './api'
-import { languages, quickCode } from './quick-code'
+import { languages, primaryLanguages, quickCode } from './quick-code'
+import { a2aLanguages, isA2aLanguage } from './quick-code-a2a'
 import type { Language, QuickConversion, QuickProtocol } from './quick-code'
 import { StudioIcon } from './studio-icons'
+import swaggerIcon from './swagger.png?no-inline'
 import './home.css'
 
 const example = {
@@ -53,7 +55,7 @@ const example = {
 const maxBytes = 65_536
 type Source = typeof example
 type Result = { input: Source; protocol: QuickProtocol; data?: QuickConversion; error?: string }
-const languageKeys = Object.keys(languages) as Language[]
+const languageKeys = Object.keys(primaryLanguages) as (keyof typeof primaryLanguages)[]
 const codeTokens = /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:import|from|const|function|class|static|private|public|void|var|if|else|throw|new|return|throws|try|def|raise|as)\b)/g
 
 function Code({ text }: { text: string }) {
@@ -64,9 +66,11 @@ function Code({ text }: { text: string }) {
 function HeroArt({ protocol }: { protocol: QuickProtocol }) {
   return <div className="bridge-art" aria-hidden="true">
     <span className="bridge-track bridge-track-top" /><span className="bridge-track bridge-track-bottom" />
-    <span className="bridge-port bridge-source"><b>{'{ }'}</b><small>OpenAPI</small></span>
+    <span className="bridge-port bridge-source bridge-upper"><b>{'{ }'}</b><small>OpenAPI</small></span>
+    <span className="bridge-port bridge-source bridge-lower"><img src={swaggerIcon} alt="" /><small>Swagger</small></span>
     <span className="bridge-core"><StudioIcon name={protocol === 'A2A' ? 'a2a' : 'mcp'} /></span>
-    <span className="bridge-port bridge-result"><b>{'</>'}</b><small>{protocol}</small></span>
+    <span className={`bridge-port bridge-result bridge-upper${protocol === 'A2A' ? ' bridge-active' : ''}`}><b>{'</>'}</b><small>A2A</small></span>
+    <span className={`bridge-port bridge-result bridge-lower${protocol === 'MCP' ? ' bridge-active' : ''}`}><StudioIcon name="mcp" /><small>MCP</small></span>
   </div>
 }
 
@@ -134,6 +138,12 @@ function Home() {
     window.location.assign(token ? '/studio/#bootstrap=' + encodeURIComponent(token) : '/studio/')
   }
 
+  function changeProtocol(next: QuickProtocol) {
+    setProtocol(next)
+    if (next === 'MCP' && isA2aLanguage(language)) setLanguage('python')
+    setNotice('')
+  }
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(code)
@@ -158,10 +168,7 @@ function Home() {
       <button className="pro-button" type="button" onClick={openStudio}>Studio Pro <StudioIcon name="chevron" /></button>
     </header>
     <section className="home-hero" aria-labelledby="home-title">
-      <div>
-        <h1 id="home-title">Turn an API into an agent.</h1>
-        <p>Paste your OpenAPI, pick a protocol and get code you can run.</p>
-      </div>
+      <h1 id="home-title">Turn an API into an agent</h1>
       <HeroArt protocol={protocol} />
     </section>
     <section className="workbench" aria-label="Quick converter">
@@ -169,7 +176,7 @@ function Home() {
         <fieldset className="protocol-choice">
           <legend className="sr-only">Target protocol</legend>
           {(['A2A', 'MCP'] as const).map(item => <label key={item}>
-            <input type="radio" name="target" checked={item === protocol} onChange={() => { setProtocol(item); setNotice('') }} />
+            <input type="radio" name="target" checked={item === protocol} onChange={() => changeProtocol(item)} />
             <span><StudioIcon name={item === 'A2A' ? 'a2a' : 'mcp'} />{item}</span>
           </label>)}
         </fieldset>
@@ -209,13 +216,23 @@ function Home() {
         <section className="bench-pane output-pane" aria-labelledby="output-title" aria-busy={!empty && !result}>
           <div className="pane-heading">
             <h2 id="output-title">Agent code</h2>
-            <fieldset className="languages">
-              <legend className="sr-only">Programming language</legend>
-              {languageKeys.map(key => <label key={key}>
-                <input type="radio" name="language" checked={key === language} onChange={() => { setLanguage(key); setNotice('') }} />
-                <span>{languages[key].label}</span>
-              </label>)}
-            </fieldset>
+            <div className="language-controls">
+              <fieldset className="languages">
+                <legend className="sr-only">Programming language</legend>
+                {languageKeys.map(key => <label key={key}>
+                  <input type="radio" name="language" checked={key === language} onChange={() => { setLanguage(key); setNotice('') }} />
+                  <span>{primaryLanguages[key].label}</span>
+                </label>)}
+              </fieldset>
+              {protocol === 'A2A' && <select className="more-languages" aria-label="More languages"
+                value={isA2aLanguage(language) ? language : ''} onChange={event => {
+                  const key = event.target.value
+                  if (isA2aLanguage(key)) { setLanguage(key); setNotice('') }
+                }}>
+                <option value="" disabled>More languages</option>
+                {Object.entries(a2aLanguages).map(([key, value]) => <option value={key} key={key}>{value.label}</option>)}
+              </select>}
+            </div>
           </div>
           <div className="editor">
             <div className="editor-bar"><span className="code-file-symbol" aria-hidden="true">{'</>'}</span><span>{active.file}</span>
@@ -243,12 +260,14 @@ function Home() {
         {code && <details>
           <summary>Run this script</summary>
           <p>Keep the API2Agent JAR beside the script as <code>api2agent.jar</code> and use Java 25. Set <code>API2AGENT_JAR</code> to use a different file.</p>
+          {'build' in active && <code className="run-command">{active.build}</code>}
           <code className="run-command">{active.run} APPROVED_PEER_IPS</code>
+          {'requirement' in active && <p>{active.requirement}</p>}
           <p>Use comma-separated IPs for the displayed HTTPS destination. The agent prints the local endpoint and connection file.</p>
         </details>}
       </div>
     </section>
-    <footer className="home-footer"><span>Conversion runs locally.</span><span>Review, test and deploy in Studio Pro.</span></footer>
+    <footer className="home-footer">Copyright © 2026 Api2Agent. All rights reserved.</footer>
   </main>
 }
 
