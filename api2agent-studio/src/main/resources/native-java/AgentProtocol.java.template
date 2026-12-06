@@ -1,0 +1,146 @@
+package example.agent;
+
+import com.google.protobuf.Struct;
+import com.google.protobuf.Value;
+import com.google.protobuf.util.JsonFormat;
+import com.google.gson.JsonParser;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.a2aproject.sdk.grpc.AgentSkill;
+import org.a2aproject.sdk.grpc.Message;
+import org.a2aproject.sdk.grpc.Part;
+import org.a2aproject.sdk.grpc.Role;
+import org.a2aproject.sdk.grpc.SendMessageRequest;
+import org.a2aproject.sdk.grpc.SendMessageResponse;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.client.RestClientException;
+
+abstract class AgentProtocol {
+    private static final String DEFAULT_OPERATION = @@DEFAULT_OPERATION@@;
+    static final String A2A_MEDIA = "application/a2a+json";
+    private static final MediaType A2A_JSON = MediaType.parseMediaType(A2A_MEDIA);
+    static final String VERSION = "1.0";
+    static final JsonFormat.Printer WIRE = JsonFormat.printer().omittingInsignificantWhitespace();
+    abstract Value invoke(String operation, Map<String, String> arguments) throws IOException;
+
+    ResponseEntity<String> handle(HttpServletRequest request) throws IOException {
+        if (!local(request)) return error(403, "PERMISSION_DENIED", "Use the local agent address.");
+        MediaType responseType = responseType(request);
+        if (responseType == null) return error(406, "INVALID_ARGUMENT", "Accept a JSON response.");
+        var versions = java.util.Collections.list(request.getHeaders("A2A-Version"));
+        String version = versions.isEmpty() ? request.getParameter("A2A-Version") : versions.getFirst();
+        if (versions.size() > 1 || !VERSION.equals(version)) {
+            return a2aError(400, "INVALID_ARGUMENT", "Use A2A-Version 1.0.", "VERSION_NOT_SUPPORTED");
+        }
+
+        SendMessageRequest.Builder input = SendMessageRequest.newBuilder();
+        Invocation invocation;
+        try {
+            String json = RestAccess.readUtf8(request.getInputStream());
+            JsonFormat.parser().merge(json, input);
+            if (!input.getMessage().getTaskId().isEmpty()) {
+                return a2aError(404, "NOT_FOUND", "This agent has no tasks.", "TASK_NOT_FOUND");
+            }
+            invocation = invocation(input.getMessage(), json);
+        } catch (IllegalArgumentException | IOException invalid) {
+            return error(400, "INVALID_ARGUMENT", "Send one user data part with a valid operation and arguments.");
+        }
+        if (input.getConfiguration().hasTaskPushNotificationConfig()) {
+            return a2aError(400, "INVALID_ARGUMENT", "Push notifications are unavailable.", "PUSH_NOTIFICATION_NOT_SUPPORTED");
+        }
+        var outputModes = input.getConfiguration().getAcceptedOutputModesList();
+        if (!outputModes.isEmpty() && !outputModes.contains(MediaType.APPLICATION_JSON_VALUE)) {
+            return a2aError(400, "INVALID_ARGUMENT", "Use application/json for structured data.", "CONTENT_TYPE_NOT_SUPPORTED");
+        }
+
+        Value result;
+        try {
+            result = invoke(invocation.operation(), invocation.arguments());
+        } catch (IOException | RestClientException unavailable) {
+            return error(502, "UNAVAILABLE", "The upstream API did not return an approved response.");
+        }
+        var context = input.getMessage().getContextId();
+        var reply = Message.newBuilder()
+                .setMessageId(UUID.randomUUID().toString())
+                .setContextId(context.isBlank() ? UUID.randomUUID().toString() : context)
+                .setRole(Role.ROLE_AGENT)
+                .addParts(Part.newBuilder().setData(result))
+                .build();
+        return ResponseEntity.ok().contentType(responseType)
+                .body(WIRE.print(SendMessageResponse.newBuilder().setMessage(reply).build()));
+    }
+
+    private static Invocation invocation(Message message, String json) {
+        if (message.getRole() != Role.ROLE_USER || message.getMessageId().isBlank()
+                || message.getPartsCount() != 1 || !message.getParts(0).getData().hasStructValue()) {
+            throw new IllegalArgumentException();
+        }
+        var data = message.getParts(0).getData().getStructValue().getFieldsMap();
+        if (!Set.of("operation", "arguments").containsAll(data.keySet())) throw new IllegalArgumentException();
+        var selected = data.get("operation");
+        String operation = selected == null ? DEFAULT_OPERATION : selected.getStringValue();
+        var supplied = data.getOrDefault("arguments", Value.newBuilder().setStructValue(Struct.getDefaultInstance()).build());
+        Map<String, Boolean> required = switch (operation) {
+@@ARGUMENTS@@
+            default -> throw new IllegalArgumentException();
+        };
+        if (!supplied.hasStructValue() || !required.keySet().equals(supplied.getStructValue().getFieldsMap().keySet())) {
+            throw new IllegalArgumentException();
+        }
+        var arguments = new HashMap<String, String>();
+        if (!required.isEmpty()) {
+            var raw = JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("message")
+                    .getAsJsonArray("parts").get(0).getAsJsonObject().getAsJsonObject("data").getAsJsonObject("arguments");
+            required.forEach((name, int32) -> arguments.put(name, RestAccess.integer(raw.get(name), int32)));
+        }
+        return new Invocation(operation, arguments);
+    }
+
+    static AgentSkill skill(String id, String name, String description) {
+        return AgentSkill.newBuilder().setId(id).setName(name).setDescription(description).addTags("rest-read").build();
+    }
+
+    static boolean local(HttpServletRequest request) {
+        var host = request.getHeader("Host");
+        int port = request.getLocalPort();
+        return "127.0.0.1".equals(request.getRemoteAddr()) && "127.0.0.1".equals(request.getLocalAddr())
+                && ("127.0.0.1:" + port).equals(host) && request.getHeader("Origin") == null;
+    }
+
+    private static MediaType responseType(HttpServletRequest request) {
+        var requestType = MediaType.parseMediaType(request.getContentType());
+        var choices = A2A_JSON.equalsTypeAndSubtype(requestType)
+                ? List.of(A2A_JSON, MediaType.APPLICATION_JSON) : List.of(MediaType.APPLICATION_JSON, A2A_JSON);
+        var accept = request.getHeader("Accept");
+        if (accept == null) return choices.getFirst();
+        try {
+            var supported = MediaType.parseMediaTypes(accept);
+            return choices.stream().filter(type -> supported.stream().anyMatch(media ->
+                    media.getQualityValue() > 0 && media.isCompatibleWith(type))).findFirst().orElse(null);
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    private static ResponseEntity<String> a2aError(int code, String status, String message, String reason) {
+        return ResponseEntity.status(code).contentType(MediaType.APPLICATION_JSON).body("""
+                {"error":{"code":%s,"status":"%s","message":"%s","details":[
+                {"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"%s","domain":"a2a-protocol.org"}]}}
+                """.formatted(code, status, message, reason));
+    }
+
+    static ResponseEntity<String> error(int code, String status, String message) {
+        return ResponseEntity.status(code).contentType(MediaType.APPLICATION_JSON).body(
+                """
+                {"error":{"code":%s,"status":"%s","message":"%s"}}
+                """.formatted(code, status, message));
+    }
+
+    private record Invocation(String operation, Map<String, String> arguments) {}
+}

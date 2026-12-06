@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { studioRequest, takeBootstrap } from './api'
-import { languages, primaryLanguages, quickCode } from './quick-code'
-import { a2aLanguages, isA2aLanguage } from './quick-code-a2a'
+import { primaryLanguages, a2aLanguages, isA2aLanguage } from './quick-code'
 import type { Language, QuickConversion, QuickProtocol } from './quick-code'
 import { StudioIcon } from './studio-icons'
 import swaggerIcon from './swagger.png?no-inline'
@@ -54,7 +53,7 @@ const example = {
 
 const maxBytes = 65_536
 type Source = typeof example
-type Result = { input: Source; protocol: QuickProtocol; nativeJava: boolean; data?: QuickConversion; error?: string }
+type Result = { input: Source; protocol: QuickProtocol; language: Language; operation?: string; data?: QuickConversion; error?: string }
 const languageKeys = Object.keys(primaryLanguages) as (keyof typeof primaryLanguages)[]
 const codeTokens = /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:import|from|const|function|class|static|private|public|void|var|if|else|throw|new|return|throws|try|def|raise|as)\b)/g
 
@@ -79,17 +78,19 @@ function Home() {
   const [protocol, setProtocol] = useState<QuickProtocol>('A2A')
   const [language, setLanguage] = useState<Language>('java')
   const [response, setResponse] = useState<Result>()
+  const [available, setAvailable] = useState<{ input: Source; data: QuickConversion }>()
   const [uploadError, setUploadError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [notice, setNotice] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const bootstrap = useRef<string | null>(null)
   const uploadVersion = useRef(0)
-  const nativeJava = protocol === 'A2A' && language === 'java'
-  const result = response?.input === input && response.protocol === protocol && response.nativeJava === nativeJava ? response : undefined
+  const [operation, setOperation] = useState<string>()
+  const result = response?.input === input && response.protocol === protocol &&
+    response.language === language && response.operation === operation ? response : undefined
   const conversion = result?.data
-  const code = conversion ? nativeJava ? conversion.javaSource ?? '' : quickCode(conversion, language) : ''
-  const active = languages[language]
+  const options = available?.input === input ? available.data : undefined
+  const code = conversion?.code ?? ''
   const empty = !input.source.trim()
 
   useEffect(() => { bootstrap.current = takeBootstrap() }, [])
@@ -100,15 +101,18 @@ function Home() {
     const timer = window.setTimeout(async () => {
       try {
         if (new TextEncoder().encode(input.source).length > maxBytes) throw new Error('Use an OpenAPI document up to 64 KiB.')
-        const body = nativeJava ? { ...input, protocol, format: 'JAVA_A2A' } : { ...input, protocol }
+        const body = { ...input, protocol, language, operation }
         const data = await studioRequest<QuickConversion>('/quick-convert', { method: 'POST', body })
-        if (active) setResponse({ input, protocol, nativeJava, data })
+        if (active) {
+          setAvailable({ input, data })
+          setResponse({ input, protocol, language, operation, data })
+        }
       } catch (failure) {
-        if (active) setResponse({ input, protocol, nativeJava, error: (failure as Error).message })
+        if (active) setResponse({ input, protocol, language, operation, error: (failure as Error).message })
       }
     }, 240)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [input, protocol, nativeJava])
+  }, [input, protocol, language, operation])
 
   async function upload(file?: File) {
     if (!file) return
@@ -118,6 +122,7 @@ function Home() {
       if (file.size > maxBytes || file.size === 0) throw new Error('Choose a file up to 64 KiB with OpenAPI content.')
       const source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
       if (version === uploadVersion.current) {
+        setOperation(undefined)
         setInput({ filename: file.name, source })
         setUploadError('')
         setNotice('')
@@ -129,6 +134,7 @@ function Home() {
 
   function changeSource(value: Source) {
     uploadVersion.current++
+    setOperation(undefined)
     setInput(value)
     setUploadError('')
     setNotice('')
@@ -156,13 +162,12 @@ function Home() {
   }
 
   function download() {
-    const project = nativeJava && conversion?.project
-    const file = project ? new Blob([Uint8Array.from(atob(project), character => character.charCodeAt(0))],
-      { type: 'application/zip' }) : new Blob([code], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(file)
+    if (!conversion?.project) return
+    const bytes = Uint8Array.from(atob(conversion.project), character => character.charCodeAt(0))
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }))
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = project ? 'a2a-java-agent.zip' : active.file
+    anchor.download = protocol.toLowerCase() + '-' + language + '-agent.zip'
     anchor.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -220,13 +225,13 @@ function Home() {
         </section>
         <section className="bench-pane output-pane" aria-labelledby="output-title" aria-busy={!empty && !result}>
           <div className="pane-heading">
-            <h2 id="output-title">{nativeJava ? 'Agent code' : 'Agent launcher'}</h2>
+            <h2 id="output-title">{protocol === 'A2A' ? 'Agent code' : 'MCP server'}</h2>
             <div className="language-controls">
               <fieldset className="languages">
                 <legend className="sr-only">Programming language</legend>
                 {languageKeys.map(key => <label key={key}>
                   <input type="radio" name="language" checked={key === language} onChange={() => { setLanguage(key); setNotice('') }} />
-                  <span>{primaryLanguages[key].label}</span>
+                  <span>{primaryLanguages[key]}</span>
                 </label>)}
               </fieldset>
               {protocol === 'A2A' && <select className="more-languages" aria-label="More languages"
@@ -235,16 +240,16 @@ function Home() {
                   if (isA2aLanguage(key)) { setLanguage(key); setNotice('') }
                 }}>
                 <option value="" disabled>More languages</option>
-                {Object.entries(a2aLanguages).map(([key, value]) => <option value={key} key={key}>{value.label}</option>)}
+                {Object.entries(a2aLanguages).map(([key, value]) => <option value={key} key={key}>{value}</option>)}
               </select>}
             </div>
           </div>
           <div className="editor">
-            <div className="editor-bar"><span className="code-file-symbol" aria-hidden="true">{'</>'}</span><span>{active.file}</span>
+            <div className="editor-bar"><span className="code-file-symbol" aria-hidden="true">{'</>'}</span><span>{conversion?.file?.split('/').pop() ?? 'Source'}</span>
               <div className="editor-actions">
                 <button type="button" className="editor-button" disabled={!code} onClick={() => void copy()}>Copy code</button>
-                <button type="button" className="editor-button" disabled={!code || (nativeJava && !conversion?.project)} onClick={download}>
-                  <StudioIcon name="download" /> {nativeJava ? 'Download project' : 'Download'}
+                <button type="button" className="editor-button" disabled={!conversion?.project} onClick={download}>
+                  <StudioIcon name="download" /> Download project
                 </button>
               </div>
             </div>
@@ -254,8 +259,16 @@ function Home() {
               {conversion && <p>Open Studio Pro to review credentials, parameters or destinations.</p>}
             </div>}
           </div>
-          {code && conversion?.server && <p className="pane-hint mapping-status"><span aria-hidden="true" /><strong>{conversion.mappings.length} {conversion.mappings.length === 1 ? 'operation' : 'operations'}</strong>
-            <span>{conversion.protocol} · {new URL(conversion.server).host}</span></p>}
+          {options?.operation && <div className="pane-hint mapping-status">
+            <span aria-hidden="true" />
+            <select aria-label="Example operation" className="operation-choice" value={operation ?? options.operation}
+              onChange={event => { setOperation(event.target.value); setNotice('') }}>
+              {options.mappings.map(route => <option key={route.operation} value={route.operation}>
+                {route.method} {route.path} · {route.operation}
+              </option>)}
+            </select>
+            {conversion?.server && <span>{new URL(conversion.server).host}</span>}
+          </div>}
         </section>
       </div>
       <div className="bench-bottom">
@@ -264,19 +277,11 @@ function Home() {
           <summary>{conversion.excluded.length} {conversion.excluded.length === 1 ? 'operation needs' : 'operations need'} review</summary>
           <ul>{conversion.excluded.map(item => <li key={item.operation}><code>{item.operation}</code><span>{item.reason}</span></li>)}</ul>
         </details>}
-        {code && nativeJava && <details>
+        {code && conversion?.run && <details>
           <summary>Run this project</summary>
-          <p>Unzip the project and run it using Java 25 and Maven. Follow the README for the upstream setup and test request.</p>
-          <code className="run-command">mvn spring-boot:run</code>
-          <p>Agent Card <code>http://127.0.0.1:8080/.well-known/agent-card.json</code></p>
-        </details>}
-        {code && !nativeJava && <details>
-          <summary>Run this script</summary>
-          <p>Keep the API2Agent JAR beside the script as <code>api2agent.jar</code> and use Java 25. Set <code>API2AGENT_JAR</code> to use a different file.</p>
-          {'build' in active && <code className="run-command">{active.build}</code>}
-          <code className="run-command">{active.run} APPROVED_PEER_IPS</code>
-          {'requirement' in active && <p>{active.requirement}</p>}
-          <p>Use comma-separated IPs for the displayed HTTPS destination. The agent prints the local endpoint and connection file.</p>
+          <p>Unzip the project. See README.md for upstream settings and the sample request.</p>
+          <code className="run-command">{conversion.run}</code>
+          {protocol === 'A2A' && <p>Agent Card <code>http://127.0.0.1:8080/.well-known/agent-card.json</code></p>}
         </details>}
       </div>
     </section>

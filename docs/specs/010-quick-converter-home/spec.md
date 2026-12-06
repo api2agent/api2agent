@@ -1,6 +1,15 @@
 # SPEC-010 — Quick converter home
 
-The local CLI opens a two-panel converter with pasted OpenAPI JSON or a dropped JSON/YAML file. A2A with Java shows a standalone Spring application. The other language and protocol combinations show runnable launchers. Go, C#/.NET and Rust are available from the secondary language selector for A2A. The Studio Pro entry opens the existing authenticated Studio for review, testing and deployment. Commercial access is a separate decision.
+The local CLI opens a two-panel converter with pasted OpenAPI JSON or a dropped JSON/YAML file. Each protocol and language combination shows a runnable native example for the selected operation. Go, C#/.NET and Rust are available from the secondary language selector for A2A. The Studio Pro entry opens the existing authenticated Studio for review, testing and deployment. Commercial access is a separate decision.
+
+## Native examples
+
+| ID | Acceptance |
+| --- | --- |
+| SPEC-010/AC9 | Python, Java and Node.js implement both A2A and MCP. Go, C# and Rust implement A2A. Changing the input, operation, protocol or language updates the code. The first eligible operation is selected automatically. The main file shows the converted skill or tool and the REST request. Copy returns that file. Download packages it with dependencies, any helpers, run instructions and sample input. |
+| SPEC-010/AC10 | Examples use the native Java eligibility and projection policy in AC8. A2A exposes discovery and synchronous HTTP+JSON messaging on loopback. MCP exposes a tool over stdio. Protocol implementations run independently in their target language. Prefer official SDKs where practical. The legacy launcher API remains available to existing CLI users. |
+
+Implementation proceeds from the shared operation selector and generation tests to language templates, then the two-panel UI, packaged browser checks and local protocol invocations.
 
 | ID | Acceptance |
 | --- | --- |
@@ -19,26 +28,12 @@ The local CLI opens a two-panel converter with pasted OpenAPI JSON or a dropped 
 2. Add the CLI entry for the generated source. It reads a bounded preview from standard input, validates the review, applies explicit peer approval and starts the shared local runtime. Exercise the resulting HTTPS listener with independent A2A and MCP clients.
 3. Implement separate frontend entry and script templates. Verify input, output, downloads, the Studio handoff and keyboard/mobile layout on the packaged launcher.
 
-## Run a Java A2A project
+## Run an example
 
-Select **A2A → Java**, download the project and unzip it. Use Java 25 and run `mvn spring-boot:run` in the extracted folder. Read `README.md` for the upstream settings and use the included A2A request with the Agent Card at `http://127.0.0.1:8080/.well-known/agent-card.json`. The Java project is for local integration and testing. Use Studio Pro for protected deployments.
+Paste or upload OpenAPI, select a protocol and language, then choose a read operation below the code. Download the project and unzip it. The README lists the required toolchain, upstream settings and run command. Start the upstream service first if the document uses a loopback URL.
 
-## Run a launcher
+For A2A, fetch the Agent Card at `http://127.0.0.1:8080/.well-known/agent-card.json` and send the sample request to `/message:send`. For MCP, configure a client with the run command in the extracted directory and send the sample tool call after initializing the stdio session.
 
-Download a script and put a copy of the packaged CLI beside it as `api2agent.jar`, or set `API2AGENT_JAR` to the path of that archive. Use Java 25. Python and Node.js launchers also require their respective interpreter.
-
-```text
-python agent.py APPROVED_PEER_IPS
-java Agent.java APPROVED_PEER_IPS
-node agent.mjs APPROVED_PEER_IPS
-go run agent.go APPROVED_PEER_IPS
-dotnet run --file Agent.cs -- APPROVED_PEER_IPS
-rustc agent.rs
-./agent APPROVED_PEER_IPS
-```
-
-The C# source uses .NET SDK 10 or later. Run the compiled Rust launcher as `.\agent.exe` on Windows.
-
-Replace `APPROVED_PEER_IPS` with the reviewed IP addresses of the HTTPS destination displayed in the converter. Separate multiple addresses with commas. The runtime validates these peers and checks them again when it connects. The local agent prints the endpoint and path to a private connection file with temporary credentials. It closes after 15 minutes or when stopped.
+The quick converter provides integration examples for local use. Use Studio Pro to review broader mappings, test and configure protected deployments. Existing callers can use the launcher API and the CLI `quick --peers APPROVED_PEER_IPS` command with the reviewed plan on standard input.
 
 The Swagger tile uses the [Swagger UI favicon](https://github.com/swagger-api/swagger-ui/blob/v5.31.0/dist/favicon-32x32.png). Its upstream license and notice are included in the Studio package.

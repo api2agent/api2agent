@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "start": "node agent.mjs" },
+  "dependencies": { "@a2a-js/sdk": "1.3.0" }
+}

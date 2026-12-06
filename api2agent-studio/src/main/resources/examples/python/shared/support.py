@@ -1,0 +1,88 @@
+import http.client
+import ipaddress
+import json
+import math
+import os
+import re
+import ssl
+from urllib.parse import urlsplit
+
+LIMIT = 65536
+SAFE_INTEGER = 9007199254740991
+
+
+def request_path(template, rules, arguments, allow_strings=False):
+    if not isinstance(arguments, dict) or arguments.keys() != rules.keys():
+        raise ValueError
+    for key, kind in rules.items():
+        value = arguments[key]
+        if allow_strings and isinstance(value, str) and re.fullmatch(r"-?(0|[1-9][0-9]{0,18})", value):
+            value = int(value)
+        elif type(value) is not int or abs(value) > SAFE_INTEGER:
+            raise ValueError
+        bound = 2**31 if kind == "int32" else 2**63
+        if not -bound <= value < bound:
+            raise ValueError
+        template = template.replace("{" + key + "}", str(value))
+    return template
+
+
+def approved_peer(origin):
+    if origin.scheme == "http" and origin.hostname in ("localhost", "127.0.0.1"):
+        return "127.0.0.1"
+    configured = os.getenv("AGENT_UPSTREAM_PEERS", "")
+    if origin.scheme != "https" or not configured or len(configured) > 256:
+        raise ValueError
+    peers = [ipaddress.IPv4Address(item.strip()) for item in configured.split(",")]
+    if any(not ip.is_global or ip.is_multicast or str(ip) == "168.63.129.16" for ip in peers):
+        raise ValueError
+    return str(peers[0])
+
+
+def matches(value, kind):
+    if kind == "integer":
+        return type(value) is int and abs(value) <= SAFE_INTEGER
+    if kind == "number":
+        return type(value) in (int, float) and math.isfinite(value)
+    return type(value) is {"string": str, "boolean": bool, "null": type(None)}.get(kind)
+
+
+def project(response, outputs, local):
+    status = response.status
+    if not 200 <= status < 300 or str(status) not in outputs:
+        raise ValueError
+    fields = outputs[str(status)]
+    undeclared = fields == "undeclared"
+    enabled = local and os.getenv("AGENT_ALLOW_UNDECLARED_RESPONSE") == "true"
+    if not fields or (undeclared and not enabled):
+        return {"httpStatus": status}
+    if response.headers.get_content_type() != "application/json" or response.getheader("Content-Encoding"):
+        raise ValueError
+    body = response.read(LIMIT + 1)
+    if len(body) > LIMIT:
+        raise ValueError
+    result = json.loads(body.decode("utf-8"))
+    if undeclared:
+        json.dumps(result, allow_nan=False)
+        return result
+    if not isinstance(result, dict):
+        raise ValueError
+    return {key: result[key] for key, kind in fields.items() if key in result and matches(result[key], kind)}
+
+
+def read_api(method, server, path, outputs):
+    origin = urlsplit(server)
+    secure = origin.scheme == "https"
+    if method not in ("GET", "HEAD"):
+        raise ValueError
+    connection = http.client.HTTPConnection(approved_peer(origin), origin.port or (443 if secure else 80), timeout=5)
+    try:
+        connection.connect()
+        if secure:
+            context = ssl.create_default_context()
+            connection.sock = context.wrap_socket(connection.sock, server_hostname=origin.hostname)
+        connection.request(method, path, headers={"Host": origin.netloc, "Accept": "application/json"})
+        with connection.getresponse() as response:
+            return project(response, outputs, not secure)
+    finally:
+        connection.close()

@@ -315,7 +315,19 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 .pane-hint[role="alert"] { color: #a3214f; }
 .mapping-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .mapping-status > span:first-child { width: 7px; height: 7px; background: #3b8974; border-radius: 50%; }
-.mapping-status strong { color: #285d51; }
+.operation-choice {
+  max-width: calc(100% - 18px);
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid #ded4ec;
+  border-radius: 6px;
+  background: #faf7ff;
+  color: #4e2a74;
+  font: .78rem var(--mono);
+  cursor: pointer;
+}
+.mapping-status > span:last-child { overflow-wrap: anywhere; }
+.run-command { white-space: pre-wrap; }
 .bench-bottom {
   display: flex;
   gap: 9px 16px;
