@@ -79,7 +79,7 @@ final class RestAccess implements AutoCloseable {
         };
     }
 
-    static String integer(JsonElement element, boolean int32) {
+    static String integer(JsonElement element, IntegerRange range) {
         if (!element.isJsonPrimitive()) throw new IllegalArgumentException();
         var value = element.getAsJsonPrimitive();
         long number;
@@ -95,7 +95,7 @@ final class RestAccess implements AutoCloseable {
         } else {
             throw new IllegalArgumentException();
         }
-        if (int32 && (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE)) throw new IllegalArgumentException();
+        if (number < range.minimum() || number > range.maximum()) throw new IllegalArgumentException();
         return Long.toString(number);
     }
 
@@ -106,7 +106,12 @@ final class RestAccess implements AutoCloseable {
     }
 
     private boolean allowUndeclared() {
-        return "http".equals(upstream.getScheme()) && "true".equals(System.getenv("AGENT_ALLOW_UNDECLARED_RESPONSE"));
+        return isLoopbackHttp() && "true".equals(System.getenv("AGENT_ALLOW_UNDECLARED_RESPONSE"));
+    }
+
+    private boolean isLoopbackHttp() {
+        return "http".equals(upstream.getScheme())
+                && ("localhost".equalsIgnoreCase(upstream.getHost()) || "127.0.0.1".equals(upstream.getHost()));
     }
 
     private RestClient restClient(CloseableHttpClient http) {
@@ -139,22 +144,31 @@ final class RestAccess implements AutoCloseable {
     }
 
     private InetAddress[] approvedPeers() {
-        if ("http".equals(upstream.getScheme())) return new InetAddress[]{InetAddress.ofLiteral("127.0.0.1")};
+        if (isLoopbackHttp()) return new InetAddress[]{InetAddress.ofLiteral("127.0.0.1")};
+        if ("http".equals(upstream.getScheme()) && !"true".equals(System.getenv("AGENT_ALLOW_REMOTE_HTTP"))) {
+            throw new IllegalStateException("Set AGENT_ALLOW_REMOTE_HTTP=true to allow plain HTTP.");
+        }
         String configured = System.getenv().getOrDefault("AGENT_UPSTREAM_PEERS", "");
         if (configured.isBlank() || configured.length() > 256) {
             throw new IllegalStateException("Set AGENT_UPSTREAM_PEERS to approved public IPv4 addresses.");
         }
-        return Arrays.stream(configured.split(",", -1)).map(String::strip).map(InetAddress::ofLiteral)
+        return Arrays.stream(configured.split(",", -1)).map(String::strip)
                 .map(this::requirePublicV4).distinct().toArray(InetAddress[]::new);
     }
 
-    private InetAddress requirePublicV4(InetAddress address) {
+    private InetAddress requirePublicV4(String literal) {
+        var address = InetAddress.ofLiteral(literal);
         var bytes = address.getAddress();
         int first = bytes[0] & 255;
         int second = bytes[1] & 255;
-        if (!(address instanceof Inet4Address) || address.isAnyLocalAddress() || address.isLoopbackAddress()
+        int third = bytes[2] & 255;
+        if (!(address instanceof Inet4Address) || !address.getHostAddress().equals(literal)
+                || address.isAnyLocalAddress() || address.isLoopbackAddress()
                 || address.isLinkLocalAddress() || address.isSiteLocalAddress() || address.isMulticastAddress()
                 || first == 0 || first >= 224 || first == 100 && second >= 64 && second <= 127
+                || first == 192 && (second == 0 && (third == 0 || third == 2) || second == 88 && third == 99)
+                || first == 198 && (second == 18 || second == 19 || second == 51 && third == 100)
+                || first == 203 && second == 0 && third == 113
                 || address.equals(InetAddress.ofLiteral("168.63.129.16"))) {
             throw new IllegalArgumentException("Only public IPv4 peers are allowed.");
         }
@@ -166,5 +180,6 @@ final class RestAccess implements AutoCloseable {
         http.close();
     }
 
+    record IntegerRange(long minimum, long maximum) {}
     private record Output(boolean undeclared, Map<String, String> fields) {}
 }

@@ -14,12 +14,12 @@ final class CatalogSchemas {
     private static final Set<String> SCALARS = Set.of("string", "integer", "number", "boolean");
     private final boolean openApi30;
     private final String dialect;
-    private final boolean nativeJava;
+    private final CatalogNormalizer.Mode mode;
 
-    CatalogSchemas(String revision, boolean nativeJava) {
+    CatalogSchemas(String revision, CatalogNormalizer.Mode mode) {
         openApi30 = revision.startsWith("3.0.");
         dialect = openApi30 ? "openapi-3.0" : "https://spec.openapis.org/oas/3.1/dialect/base";
-        this.nativeJava = nativeJava;
+        this.mode = mode;
     }
 
     Schema read(JsonNode schema) throws InvalidOpenApiException {
@@ -38,6 +38,12 @@ final class CatalogSchemas {
     }
 
     private JsonNode normalize(JsonNode schema) throws InvalidOpenApiException {
+        if (mode == CatalogNormalizer.Mode.QUICK_EXAMPLES && schema.has("xml")) {
+            object(schema.get("xml"));
+            var json = (ObjectNode) schema.deepCopy();
+            json.remove("xml");
+            schema = json;
+        }
         fields(schema, "type", "properties", "required", "additionalProperties", "items", "enum", "default", "format", "const",
                 "nullable", "readOnly", "writeOnly", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
                 "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties", "uniqueItems",
@@ -61,7 +67,7 @@ final class CatalogSchemas {
         if (schema.has("format")) {
             var format = string(schema, "format");
             require(type.equals("string") && Schema.STRING_FORMATS.contains(format)
-                    || nativeJava && type.equals("integer") && Set.of("int32", "int64").contains(format),
+                    || mode != CatalogNormalizer.Mode.STUDIO && type.equals("integer") && Set.of("int32", "int64").contains(format),
                     "Only uri, date, and date-time formats on strings are supported.");
             result.put("format", format);
         }

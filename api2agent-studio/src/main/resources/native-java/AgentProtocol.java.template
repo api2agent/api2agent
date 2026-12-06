@@ -86,7 +86,7 @@ abstract class AgentProtocol {
         var selected = data.get("operation");
         String operation = selected == null ? DEFAULT_OPERATION : selected.getStringValue();
         var supplied = data.getOrDefault("arguments", Value.newBuilder().setStructValue(Struct.getDefaultInstance()).build());
-        Map<String, Boolean> required = switch (operation) {
+        Map<String, RestAccess.IntegerRange> required = switch (operation) {
 @@ARGUMENTS@@
             default -> throw new IllegalArgumentException();
         };
@@ -97,7 +97,7 @@ abstract class AgentProtocol {
         if (!required.isEmpty()) {
             var raw = JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("message")
                     .getAsJsonArray("parts").get(0).getAsJsonObject().getAsJsonObject("data").getAsJsonObject("arguments");
-            required.forEach((name, int32) -> arguments.put(name, RestAccess.integer(raw.get(name), int32)));
+            required.forEach((name, range) -> arguments.put(name, RestAccess.integer(raw.get(name), range)));
         }
         return new Invocation(operation, arguments);
     }

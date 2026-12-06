@@ -25,7 +25,9 @@ const OUTPUTS: &str = @@OUTPUTS_TEXT@@;
 
 pub async fn serve(title: &str, skill: AgentSkill) -> io::Result<()> {
     let client = upstream_client().ok_or_else(|| {
-        io::Error::other("Use local HTTP or set AGENT_UPSTREAM_PEERS to approved public IPv4 addresses.")
+        io::Error::other(
+            "Use loopback HTTP or set AGENT_UPSTREAM_PEERS to approved public IPv4 addresses. Remote HTTP also requires AGENT_ALLOW_REMOTE_HTTP=true.",
+        )
     })?;
     let card = AgentCard {
         name: title.into(),
@@ -118,7 +120,7 @@ fn invocation(bytes: &[u8]) -> Option<(String, String)> {
         return None;
     }
     let mut path = PATH.to_string();
-    for (key, kind) in rules.as_object()? {
+    for (key, rule) in rules.as_object()? {
         let value = arguments.get(key)?;
         let number = if let Some(text) = value.as_str() {
             let n = text.parse::<i64>().ok()?;
@@ -127,7 +129,9 @@ fn invocation(bytes: &[u8]) -> Option<(String, String)> {
         } else {
             safe_integer(value)?
         };
-        if kind == "int32" && i32::try_from(number).is_err() {
+        let minimum = rule.get("minimum")?.as_str()?.parse::<i64>().ok()?;
+        let maximum = rule.get("maximum")?.as_str()?.parse::<i64>().ok()?;
+        if !(minimum..=maximum).contains(&number) {
             return None;
         }
         path = path.replace(&format!("{{{key}}}"), &number.to_string());
@@ -156,7 +160,7 @@ pub async fn project(mut response: reqwest::Response) -> Option<Value> {
     if !status.is_success() { return None; }
     let outputs: Value = serde_json::from_str(OUTPUTS).ok()?;
     let rule = outputs.get(status.as_str())?;
-    let allow_body = rule == "undeclared" && SERVER.starts_with("http://")
+    let allow_body = rule == "undeclared" && is_loopback_http(response.url())
         && env::var("AGENT_ALLOW_UNDECLARED_RESPONSE").as_deref() == Ok("true");
     if !allow_body && (rule == "undeclared" || rule.as_object()?.is_empty()) {
         return Some(json!({"httpStatus": status.as_u16()}));
@@ -179,14 +183,20 @@ pub async fn project(mut response: reqwest::Response) -> Option<Value> {
 fn upstream_client() -> Option<Client> {
     let origin = Url::parse(SERVER).ok()?;
     let host = origin.host_str()?;
-    let peers = match (origin.scheme(), host) {
-        ("http", "localhost" | "127.0.0.1") => vec![Ipv4Addr::LOCALHOST],
-        ("https", _) if origin.domain().is_some() => {
-            let setting = env::var("AGENT_UPSTREAM_PEERS").ok()?;
-            if setting.len() > 256 { return None; }
-            setting.split(',').map(|s| s.trim().parse().ok().filter(public_peer)).collect::<Option<Vec<_>>>()?
+    if !origin.username().is_empty() || origin.password().is_some() {
+        return None;
+    }
+    let peers = if is_loopback_http(&origin) {
+        vec![Ipv4Addr::LOCALHOST]
+    } else {
+        let allowed_scheme = origin.scheme() == "https"
+            || (origin.scheme() == "http" && env::var("AGENT_ALLOW_REMOTE_HTTP").as_deref() == Ok("true"));
+        if !allowed_scheme || !origin.domain().is_some_and(|host| host.contains('.')) {
+            return None;
         }
-        _ => return None,
+        let setting = env::var("AGENT_UPSTREAM_PEERS").ok()?;
+        if setting.len() > 256 { return None; }
+        setting.split(',').map(|s| s.trim().parse().ok().filter(public_peer)).collect::<Option<Vec<_>>>()?
     };
     let addresses = peers.into_iter().map(|ip| (ip, 0).into()).collect::<Vec<_>>();
     Client::builder()
@@ -198,6 +208,10 @@ fn upstream_client() -> Option<Client> {
         .timeout(Duration::from_secs(5))
         .build()
         .ok()
+}
+
+fn is_loopback_http(origin: &Url) -> bool {
+    origin.scheme() == "http" && matches!(origin.host_str(), Some("localhost" | "127.0.0.1"))
 }
 
 fn public_peer(ip: &Ipv4Addr) -> bool {

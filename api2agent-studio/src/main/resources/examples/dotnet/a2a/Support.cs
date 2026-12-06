@@ -114,8 +114,11 @@ static class Support
             var text = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
             if (!Regex.IsMatch(text, @"\A-?(0|[1-9][0-9]{0,18})\z")
                 || !long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
-                || value.ValueKind == JsonValueKind.Number && number is < -SafeInteger or > SafeInteger
-                || rule.Value.ValueEquals("int32") && number is < int.MinValue or > int.MaxValue)
+                || value.ValueKind == JsonValueKind.Number && number is < -SafeInteger or > SafeInteger)
+                throw new ArgumentException();
+            var minimum = long.Parse(rule.Value.GetProperty("minimum").GetString()!, CultureInfo.InvariantCulture);
+            var maximum = long.Parse(rule.Value.GetProperty("maximum").GetString()!, CultureInfo.InvariantCulture);
+            if (number < minimum || number > maximum)
                 throw new ArgumentException();
             path = path.Replace("{" + rule.Name + "}", number.ToString(CultureInfo.InvariantCulture));
         }
@@ -128,7 +131,7 @@ static class Support
         if (!response.IsSuccessStatusCode || !Outputs.TryGetProperty(httpStatus.ToString(CultureInfo.InvariantCulture), out var fields))
             throw new IOException();
         bool undeclared = fields.ValueKind == JsonValueKind.String;
-        if (undeclared ? server.Scheme != "http" || Environment.GetEnvironmentVariable("AGENT_ALLOW_UNDECLARED_RESPONSE") != "true"
+        if (undeclared ? !IsHttpLoopback(server) || Environment.GetEnvironmentVariable("AGENT_ALLOW_UNDECLARED_RESPONSE") != "true"
                        : fields.GetPropertyCount() == 0)
             return JsonSerializer.SerializeToElement(new { httpStatus });
         if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
@@ -187,12 +190,16 @@ static class Support
 
     static IPAddress[] ApprovedPeers(Uri origin)
     {
-        if (origin.Scheme == "http" && origin.Host is "localhost" or "127.0.0.1") return [IPAddress.Loopback];
+        if (IsHttpLoopback(origin)) return [IPAddress.Loopback];
+        if (origin.Scheme == "http" && Environment.GetEnvironmentVariable("AGENT_ALLOW_REMOTE_HTTP") != "true")
+            throw new InvalidOperationException("Set AGENT_ALLOW_REMOTE_HTTP=true to allow a public HTTP source.");
         var peers = Environment.GetEnvironmentVariable("AGENT_UPSTREAM_PEERS");
-        if (origin.Scheme != "https" || peers is not { Length: > 0 and <= 256 })
+        if (origin.Scheme is not ("http" or "https") || peers is not { Length: > 0 and <= 256 })
             throw new InvalidOperationException("Set AGENT_UPSTREAM_PEERS to approved public IPv4 addresses.");
         return peers.Split(',', StringSplitOptions.TrimEntries).Select(PublicAddress).Distinct().ToArray();
     }
+
+    static bool IsHttpLoopback(Uri origin) => origin.Scheme == "http" && origin.Host is "localhost" or "127.0.0.1";
 
     static IPAddress PublicAddress(string text)
     {

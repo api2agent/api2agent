@@ -1,6 +1,8 @@
 package io.api2agent.studio;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.api2agent.core.OperationCatalog.Diagnostic;
 import io.api2agent.core.OperationCatalog.Operation;
 import io.api2agent.core.OperationCatalog.Status;
 import io.api2agent.openapi.LocalOpenApiConverter;
@@ -21,7 +23,10 @@ import static io.api2agent.studio.StudioJson.JSON;
 final class ExampleConversion {
     private static final Set<String> READS = Set.of("GET", "HEAD");
     private static final Set<String> INTEGER_FIELDS = Set.of("type", "format", "title", "description", "example", "examples");
+    private static final Set<String> INTEGER_BOUNDS = Set.of("minimum", "maximum");
+    private static final Set<String> EXCLUSIVE_BOUNDS = Set.of("exclusiveMinimum", "exclusiveMaximum");
     private static final Set<String> SCALAR_TYPES = Set.of("string", "integer", "number", "boolean", "null");
+    static final long SAFE_INTEGER = 9_007_199_254_740_991L;
 
     private ExampleConversion() {}
 
@@ -33,7 +38,9 @@ final class ExampleConversion {
                 || filename.contains("/") || filename.contains("\\")) {
             throw new IllegalArgumentException("Expected a local filename.");
         }
-        var catalog = new LocalOpenApiConverter().inspectNativeJavaUpload(filename, source.getBytes(StandardCharsets.UTF_8));
+        var converter = new LocalOpenApiConverter();
+        var bytes = source.getBytes(StandardCharsets.UTF_8);
+        var catalog = legacy ? converter.inspectNativeJavaUpload(filename, bytes) : converter.inspectQuickExampleUpload(filename, bytes);
         String title = readable(catalog.title(), "REST agent", 120);
         var result = JSON.createObjectNode().put("title", title).put("protocol", protocol);
         var mappings = result.putArray("mappings");
@@ -42,14 +49,14 @@ final class ExampleConversion {
         String server = null;
         for (var operation : catalog.operations()) {
             String upstream = operation.serverOptions().size() == 1 ? operation.serverOptions().getFirst() : null;
-            String reason = exclusion(operation, upstream, legacy ? server : null, legacy ? selected.size() : 0);
+            String reason = exclusion(operation, upstream, legacy ? server : null, legacy ? selected.size() : 0, legacy, protocol);
             if (reason != null) {
                 excluded.addObject().put("operation", operation.operationId()).put("reason", reason);
                 continue;
             }
             server = upstream;
             var path = URI.create(server).getRawPath().replaceFirst("/$", "") + operation.pathTemplate();
-            selected.add(new Route(operation, path));
+            selected.add(new Route(operation, path, ranges(operation)));
             mappings.addObject().put("operation", operation.operationId()).put("method", operation.method()).put("path", path);
         }
         if (requested != null) {
@@ -62,36 +69,81 @@ final class ExampleConversion {
         String version = readable(catalog.version(), "1.0.0", 40);
         var values = parameters(title, version, base, first);
         if (target.language().equals("java")) addJava(values, legacy ? selected : List.of(first));
-        target.attach(result, values, first.operation(), base);
+        var sample = new LinkedHashMap<String, Long>();
+        first.ranges().forEach((name, range) -> sample.put(name, Math.clamp(1L, range.minimum(), range.maximum())));
+        target.attach(result, values, first.operation(), base, sample);
         if (legacy) result.put("javaSource", result.path("code").asText());
         return result;
     }
 
-    private static String exclusion(Operation operation, String upstream, String selected, int count) throws IOException {
+    private static String exclusion(Operation operation, String upstream, String selected, int count, boolean legacy,
+                                    String protocol) throws IOException {
         if (!READS.contains(operation.method())) return "Write operation";
         if (operation.status() == Status.UNSUPPORTED) {
             return operation.diagnostics().stream().filter(diagnostic -> diagnostic.code().equals("UNSUPPORTED_OPERATION"))
-                    .map(diagnostic -> diagnostic.message()).findFirst().orElse("Unsupported OpenAPI mapping");
+                    .map(Diagnostic::message).findFirst().orElse("Unsupported OpenAPI mapping");
         }
         if (!QuickConversion.allowsAnonymous(operation)) return "Credentials required";
-        if (upstream == null || !supportedHost(URI.create(upstream))) return "Choose one HTTPS DNS or local HTTP destination";
+        if (upstream == null || !supportedHost(URI.create(upstream))) return "Choose one HTTP or HTTPS server";
         if (selected != null && !selected.equals(upstream)) return "Different upstream destination";
         if (count >= 24) return "Quick conversion limit reached";
         if (operation.requestBody() != null) return "Request bodies require review";
         for (var parameter : operation.parameters()) {
             if (parameter.name().equals("__proto__")) return "Unsupported path argument name";
             var schema = JSON.readTree(parameter.schema().json());
-            if (!parameter.location().equals("path") || !"integer".equals(schema.path("type").textValue())
-                    || schema.properties().stream().anyMatch(field -> !INTEGER_FIELDS.contains(field.getKey()))) {
-                return "Only unconstrained integer path arguments are supported";
+            if (!parameter.location().equals("path") || !"integer".equals(schema.path("type").textValue())) {
+                return "Only integer path arguments are supported";
+            }
+            if (schema.properties().stream().anyMatch(field -> !supportedIntegerField(field, legacy))) {
+                return "Unsupported integer path constraints";
+            }
+            var range = range(schema);
+            if (range == null) return "Unsupported integer path range";
+            if (protocol.equals("MCP") && (range.minimum() > SAFE_INTEGER || range.maximum() < -SAFE_INTEGER)) {
+                return "MCP requires a safe JSON integer in the path range";
             }
         }
         return null;
     }
 
+    private static boolean supportedIntegerField(Map.Entry<String, JsonNode> field, boolean legacy) {
+        String key = field.getKey();
+        return INTEGER_FIELDS.contains(key) || !legacy && (INTEGER_BOUNDS.contains(key)
+                || EXCLUSIVE_BOUNDS.contains(key) && field.getValue().isBoolean() && !field.getValue().booleanValue());
+    }
+
     private static boolean supportedHost(URI upstream) {
         return "http".equals(upstream.getScheme())
+                && ("localhost".equalsIgnoreCase(upstream.getHost()) || "127.0.0.1".equals(upstream.getHost()))
                 || upstream.getHost().matches("(?i)[a-z0-9][a-z0-9.-]*\\.[a-z][a-z0-9-]*");
+    }
+
+    private static Map<String, IntegerRange> ranges(Operation operation) throws IOException {
+        var ranges = new LinkedHashMap<String, IntegerRange>();
+        for (var parameter : operation.parameters()) {
+            ranges.put(parameter.name(), range(JSON.readTree(parameter.schema().json())));
+        }
+        return ranges;
+    }
+
+    private static IntegerRange range(JsonNode schema) {
+        boolean int32 = "int32".equals(schema.path("format").textValue());
+        try {
+            long minimum = Math.max(int32 ? Integer.MIN_VALUE : Long.MIN_VALUE,
+                    integerLimit(schema.path("minimum"), Long.MIN_VALUE));
+            long maximum = Math.min(int32 ? Integer.MAX_VALUE : Long.MAX_VALUE,
+                    integerLimit(schema.path("maximum"), Long.MAX_VALUE));
+            return minimum <= maximum ? new IntegerRange(minimum, maximum) : null;
+        } catch (ArithmeticException invalid) {
+            return null;
+        }
+    }
+
+    private static long integerLimit(JsonNode bound, long fallback) {
+        if (bound.isMissingNode()) return fallback;
+        var value = bound.decimalValue().stripTrailingZeros();
+        if (value.scale() > 0) throw new ArithmeticException();
+        return value.longValueExact();
     }
 
     private static Map<String, String> parameters(String title, String version, String base, Route route) throws IOException {
@@ -100,7 +152,7 @@ final class ExampleConversion {
         var values = new LinkedHashMap<String, String>();
         values.put("TITLE", JSON.writeValueAsString(title));
         values.put("VERSION", JSON.writeValueAsString(version));
-        values.put("SERVER", JSON.writeValueAsString(uri.getScheme() + "://" + uri.getRawAuthority()));
+        values.put("SERVER", JSON.writeValueAsString(uri.getScheme() + "://" + uri.getRawAuthority().toLowerCase(Locale.ROOT)));
         values.put("ID", JSON.writeValueAsString(operation.operationId()));
         values.put("SUMMARY", JSON.writeValueAsString(readable(operation.summary(), operation.operationId(), 180)));
         values.put("PATH", JSON.writeValueAsString(route.path()));
@@ -110,14 +162,12 @@ final class ExampleConversion {
         var schema = JSON.createObjectNode().put("type", "object").put("additionalProperties", false);
         var properties = schema.putObject("properties");
         var required = schema.putArray("required");
-        for (var parameter : operation.parameters()) {
-            boolean int32 = "int32".equals(JSON.readTree(parameter.schema().json()).path("format").textValue());
-            rules.put(parameter.name(), int32 ? "int32" : "int64");
-            required.add(parameter.name());
-            properties.putObject(parameter.name()).put("type", "integer")
-                    .put("minimum", int32 ? Integer.MIN_VALUE : -9_007_199_254_740_991L)
-                    .put("maximum", int32 ? Integer.MAX_VALUE : 9_007_199_254_740_991L);
-        }
+        route.ranges().forEach((name, range) -> {
+            rules.putObject(name).put("minimum", Long.toString(range.minimum())).put("maximum", Long.toString(range.maximum()));
+            required.add(name);
+            properties.putObject(name).put("type", "integer")
+                    .put("minimum", Math.max(range.minimum(), -SAFE_INTEGER)).put("maximum", Math.min(range.maximum(), SAFE_INTEGER));
+        });
         var outputs = JSON.createObjectNode();
         for (var response : operation.responses()) {
             if (response.status() >= 300) continue;
@@ -156,12 +206,10 @@ final class ExampleConversion {
         values.put("JAVA_OUTPUTS", String.join("\n", responses));
     }
 
-    private static String argumentRules(Route route) throws IOException {
+    private static String argumentRules(Route route) {
         var rules = new ArrayList<String>();
-        for (var parameter : route.operation().parameters()) {
-            boolean int32 = "int32".equals(JSON.readTree(parameter.schema().json()).path("format").textValue());
-            rules.add("Map.entry(" + literal(parameter.name()) + ", " + int32 + ")");
-        }
+        route.ranges().forEach((name, range) -> rules.add("Map.entry(" + literal(name) + ", new RestAccess.IntegerRange("
+                + range.minimum() + "L, " + range.maximum() + "L))"));
         return "Map.ofEntries(" + String.join(", ", rules) + ")";
     }
 
@@ -211,5 +259,6 @@ final class ExampleConversion {
         return literal.append('"').toString();
     }
 
-    private record Route(Operation operation, String path) {}
+    private record Route(Operation operation, String path, Map<String, IntegerRange> ranges) {}
+    private record IntegerRange(long minimum, long maximum) {}
 }

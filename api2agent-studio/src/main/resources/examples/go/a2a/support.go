@@ -7,13 +7,13 @@ import (
 	"errors"
 	"io"
 	"log"
-	"math"
 	"mime"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,12 +28,18 @@ const jsonMedia = "application/json"
 const limit = 65536
 const safeInteger = 9007199254740991
 
-var rules = settings(@@RULES_TEXT@@)
-var outputs = settings(@@OUTPUTS_TEXT@@)
-var rejected = errors.New("invalid request or upstream response")
+type integerRange struct {
+	Minimum string
+	Maximum string
+}
 
-func settings(text string) map[string]any {
-	var values map[string]any
+var rules = settings[map[string]integerRange](@@RULES_TEXT@@)
+var outputs = settings[map[string]any](@@OUTPUTS_TEXT@@)
+var rejected = errors.New("invalid request or upstream response")
+var dnsHost = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*$`)
+
+func settings[T any](text string) T {
+	var values T
 	if json.Unmarshal([]byte(text), &values) != nil {
 		log.Fatal("Invalid generated operation settings.")
 	}
@@ -133,12 +139,14 @@ func invocation(input io.Reader, operation string) (string, string, error) {
 		return "", "", rejected
 	}
 	path := pathTemplate
-	for key, kind := range rules {
-		text, err := integer(args[key], kind == "int32")
-		if err != nil {
+	for key, rule := range rules {
+		number, err := integer(args[key])
+		minimum, minErr := strconv.ParseInt(rule.Minimum, 10, 64)
+		maximum, maxErr := strconv.ParseInt(rule.Maximum, 10, 64)
+		if err != nil || minErr != nil || maxErr != nil || number < minimum || number > maximum {
 			return "", "", rejected
 		}
-		path = strings.ReplaceAll(path, "{"+key+"}", text)
+		path = strings.ReplaceAll(path, "{"+key+"}", strconv.FormatInt(number, 10))
 	}
 	if strings.TrimSpace(m.ContextID) == "" {
 		m.ContextID = a2a.NewContextID()
@@ -146,22 +154,20 @@ func invocation(input io.Reader, operation string) (string, string, error) {
 	return path, m.ContextID, nil
 }
 
-func integer(value any, int32Only bool) (string, error) {
+func integer(value any) (int64, error) {
 	text, quoted := value.(string)
 	if !quoted {
 		number, ok := value.(json.Number)
 		if !ok {
-			return "", rejected
+			return 0, rejected
 		}
 		text = number.String()
 	}
 	n, err := strconv.ParseInt(text, 10, 64)
-	canonical := strconv.FormatInt(n, 10)
-	if err != nil || (canonical != text && text != "-0") || !quoted && (n < -safeInteger || n > safeInteger) ||
-		int32Only && (n < math.MinInt32 || n > math.MaxInt32) {
-		return "", rejected
+	if err != nil || (strconv.FormatInt(n, 10) != text && text != "-0") || !quoted && (n < -safeInteger || n > safeInteger) {
+		return 0, rejected
 	}
-	return canonical, nil
+	return n, nil
 }
 
 func project(response *http.Response) (any, error) {
@@ -171,7 +177,8 @@ func project(response *http.Response) (any, error) {
 		return nil, rejected
 	}
 	fields, _ := rule.(map[string]any)
-	allowBody := rule == "undeclared" && strings.HasPrefix(server, "http://") && os.Getenv("AGENT_ALLOW_UNDECLARED_RESPONSE") == "true"
+	allowBody := rule == "undeclared" && isLoopbackHTTP(response.Request.URL) &&
+		os.Getenv("AGENT_ALLOW_UNDECLARED_RESPONSE") == "true"
 	if len(fields) == 0 && !allowBody {
 		return map[string]int{"httpStatus": status}, nil
 	}
@@ -211,7 +218,7 @@ func matches(value, kind any) bool {
 		return kind == "null"
 	case json.Number:
 		if kind == "integer" {
-			_, err := integer(v, false)
+			_, err := integer(v)
 			return err == nil
 		}
 		_, err := v.Float64()
@@ -222,11 +229,15 @@ func matches(value, kind any) bool {
 
 func upstreamClient() *http.Client {
 	origin, err := url.Parse(server)
-	if err != nil || (method != "GET" && method != "HEAD") {
+	if err != nil || origin.User != nil || (method != "GET" && method != "HEAD") {
 		log.Fatal("Invalid generated read.")
 	}
 	peer := "127.0.0.1"
-	if origin.Scheme == "https" {
+	if !isLoopbackHTTP(origin) {
+		if !dnsHost.MatchString(origin.Hostname()) ||
+			(origin.Scheme != "https" && (origin.Scheme != "http" || os.Getenv("AGENT_ALLOW_REMOTE_HTTP") != "true")) {
+			log.Fatal("Use loopback HTTP, pinned HTTPS, or pinned public HTTP with AGENT_ALLOW_REMOTE_HTTP=true.")
+		}
 		configured := os.Getenv("AGENT_UPSTREAM_PEERS")
 		for i, item := range strings.Split(configured, ",") {
 			ip, err := netip.ParseAddr(strings.TrimSpace(item))
@@ -237,8 +248,6 @@ func upstreamClient() *http.Client {
 				peer = ip.String()
 			}
 		}
-	} else if origin.Scheme != "http" || (origin.Hostname() != "localhost" && origin.Hostname() != peer) {
-		log.Fatal("Only loopback HTTP or pinned HTTPS is allowed.")
 	}
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
@@ -253,6 +262,10 @@ func upstreamClient() *http.Client {
 		Transport: &http.Transport{DialContext: dial, DisableCompression: true, DisableKeepAlives: true, MaxResponseHeaderBytes: limit},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+func isLoopbackHTTP(origin *url.URL) bool {
+	return origin.Scheme == "http" && (strings.EqualFold(origin.Hostname(), "localhost") || origin.Hostname() == "127.0.0.1")
 }
 
 func publicPeer(ip netip.Addr) bool {

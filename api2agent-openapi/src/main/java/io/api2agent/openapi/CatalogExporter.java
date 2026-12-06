@@ -114,18 +114,26 @@ final class CatalogExporter {
     }
 
     static String httpsUrl(String value) throws InvalidOpenApiException {
+        return serverUrl(value, "https", "HTTPS");
+    }
+
+    static String httpUrl(String value) throws InvalidOpenApiException {
+        return serverUrl(value, "http", "HTTP");
+    }
+
+    private static String serverUrl(String value, String scheme, String label) throws InvalidOpenApiException {
         URI uri;
         try {
             uri = URI.create(value);
         } catch (IllegalArgumentException invalid) {
-            throw new InvalidOpenApiException("Expected a concrete HTTPS URL.");
+            throw new InvalidOpenApiException("Expected a concrete " + label + " URL.");
         }
         String path = uri.getRawPath();
-        require(value.length() <= 2048 && "https".equals(uri.getScheme()) && uri.getHost() != null
+        require(value.length() <= 2048 && scheme.equals(uri.getScheme()) && uri.getHost() != null
                 && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null
                 && (uri.getPort() == -1 || uri.getPort() >= 1 && uri.getPort() <= 65535)
                 && path != null && path.matches("(?:/[A-Za-z0-9_-][A-Za-z0-9._~-]*)*/?"),
-                "Expected a concrete HTTPS URL without credentials, query or fragment.");
+                "Expected a concrete " + label + " URL without credentials, query or fragment.");
         require(uri.getRawAuthority().equals(uri.getHost() + (uri.getPort() == -1 ? "" : ":" + uri.getPort())),
                 "Unsupported server authority syntax.");
         return uri.toASCIIString();

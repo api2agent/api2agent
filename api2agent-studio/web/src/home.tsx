@@ -78,7 +78,7 @@ function Home() {
   const [protocol, setProtocol] = useState<QuickProtocol>('A2A')
   const [language, setLanguage] = useState<Language>('java')
   const [response, setResponse] = useState<Result>()
-  const [available, setAvailable] = useState<{ input: Source; data: QuickConversion }>()
+  const [available, setAvailable] = useState<{ input: Source; protocol: QuickProtocol; data: QuickConversion }>()
   const [uploadError, setUploadError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [notice, setNotice] = useState('')
@@ -89,8 +89,10 @@ function Home() {
   const result = response?.input === input && response.protocol === protocol &&
     response.language === language && response.operation === operation ? response : undefined
   const conversion = result?.data
-  const options = available?.input === input ? available.data : undefined
+  const options = available?.input === input && available.protocol === protocol ? available.data : undefined
   const code = conversion?.code ?? ''
+  const upstream = conversion?.server ? new URL(conversion.server) : undefined
+  const remoteHttp = upstream?.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(upstream.hostname)
   const empty = !input.source.trim()
 
   useEffect(() => { bootstrap.current = takeBootstrap() }, [])
@@ -104,7 +106,7 @@ function Home() {
         const body = { ...input, protocol, language, operation }
         const data = await studioRequest<QuickConversion>('/quick-convert', { method: 'POST', body })
         if (active) {
-          setAvailable({ input, data })
+          setAvailable({ input, protocol, data })
           setResponse({ input, protocol, language, operation, data })
         }
       } catch (failure) {
@@ -148,6 +150,7 @@ function Home() {
 
   function changeProtocol(next: QuickProtocol) {
     setProtocol(next)
+    setOperation(undefined)
     if (next === 'MCP' && isA2aLanguage(language)) setLanguage('python')
     setNotice('')
   }
@@ -267,7 +270,7 @@ function Home() {
                 {route.method} {route.path} · {route.operation}
               </option>)}
             </select>
-            {conversion?.server && <span>{new URL(conversion.server).host}</span>}
+            {upstream && <span>{upstream.host}</span>}
           </div>}
         </section>
       </div>
@@ -280,6 +283,7 @@ function Home() {
         {code && conversion?.run && <details>
           <summary>Run this project</summary>
           <p>Unzip the project. See README.md for upstream settings and the sample request.</p>
+          {remoteHttp && <p>Set <code>AGENT_ALLOW_REMOTE_HTTP=true</code> and <code>AGENT_UPSTREAM_PEERS</code> to run this remote HTTP example.</p>}
           <code className="run-command">{conversion.run}</code>
           {protocol === 'A2A' && <p>Agent Card <code>http://127.0.0.1:8080/.well-known/agent-card.json</code></p>}
         </details>}

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.core.OperationCatalog.Operation;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.Base64;
@@ -82,7 +83,8 @@ record ExampleProject(String language, String protocol, String main, String run,
         return new ExampleProject(language, protocol, main, run, files);
     }
 
-    void attach(ObjectNode result, Map<String, String> values, Operation operation, String server) throws IOException {
+    void attach(ObjectNode result, Map<String, String> values, Operation operation, String server,
+                Map<String, Long> sample) throws IOException {
         result.put("server", server).put("file", main).put("operation", operation.operationId()).put("run", run);
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {
@@ -98,13 +100,13 @@ record ExampleProject(String language, String protocol, String main, String run,
                 if (file.getKey().equals(main)) result.put("code", rendered);
                 entry(zip, file.getKey(), rendered);
             }
-            entry(zip, "request.json", request(operation));
+            entry(zip, "request.json", request(operation, sample));
             entry(zip, "README.md", instructions(server));
         }
         result.put("project", Base64.getEncoder().encodeToString(bytes.toByteArray()));
     }
 
-    private String request(Operation operation) throws IOException {
+    private String request(Operation operation, Map<String, Long> sample) throws IOException {
         var request = JSON.createObjectNode();
         ObjectNode arguments;
         if (protocol.equals("A2A")) {
@@ -115,16 +117,28 @@ record ExampleProject(String language, String protocol, String main, String run,
             arguments = request.put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call")
                     .putObject("params").put("name", operation.operationId()).putObject("arguments");
         }
-        operation.parameters().forEach(parameter -> arguments.put(parameter.name(), 1));
+        sample.forEach((name, value) -> {
+            if (value < -ExampleConversion.SAFE_INTEGER || value > ExampleConversion.SAFE_INTEGER) {
+                arguments.put(name, Long.toString(value));
+            } else {
+                arguments.put(name, value);
+            }
+        });
         return (protocol.equals("A2A") ? JSON.writerWithDefaultPrettyPrinter().writeValueAsString(request)
                 : JSON.writeValueAsString(request)) + "\n";
     }
 
     private String instructions(String server) {
-        String setup = server.startsWith("http://")
+        var uri = URI.create(server);
+        boolean http = "http".equals(uri.getScheme());
+        boolean local = http && ("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
+        String setup = local
                 ? "Start the REST service at " + server + ". For a response without a schema, set "
                     + "AGENT_ALLOW_UNDECLARED_RESPONSE=true to include its local JSON body. The default returns the status."
                 : "Set AGENT_UPSTREAM_PEERS to the approved public IPv4 addresses for " + server + ", separated by commas.";
+        if (http && !local) {
+            setup += " Set AGENT_ALLOW_REMOTE_HTTP=true to allow a plain HTTP connection. Use public data only.";
+        }
         String requirements = switch (language) {
             case "java" -> "Java 25 and Maven";
             case "python" -> "Python 3.13+ in a virtual environment";

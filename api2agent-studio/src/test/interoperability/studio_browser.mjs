@@ -124,14 +124,28 @@ paths:
   await generated.filter({ hasText: '/v1/count' }).waitFor()
   await page.getByText('1 operation needs review', { exact: true }).click()
   await page.getByText('Write operation', { exact: true }).waitFor()
-  await source.fill(JSON.stringify({
+  const orderSpec = {
     openapi: '3.0.0',
     info: { title: 'Orders', version: '1' },
     servers: [{ url: 'http://orders.example.test/v2' }],
-    paths: { '/orders': { get: { operationId: 'listOrders', responses: { '204': { description: 'Ready' } } } } },
-  }))
+    paths: { '/orders/{id}': { get: {
+      operationId: 'getOrder',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1, maximum: 10 } }],
+      responses: { '200': { description: 'Ready', content: {
+        'application/xml': { schema: { type: 'object' } },
+        'application/json': { schema: { type: 'object', properties: { status: { type: 'string' } } } },
+      } } },
+    } } },
+  }
+  await source.fill(JSON.stringify(orderSpec))
+  await generated.filter({ hasText: '/v2/orders/{id}' }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isEnabled(), true)
+  await page.getByText('Run this project', { exact: true }).click()
+  await page.getByText('AGENT_ALLOW_REMOTE_HTTP=true', { exact: true }).waitFor()
+  delete orderSpec.paths['/orders/{id}'].get.responses['200'].content['application/json']
+  await source.fill(JSON.stringify(orderSpec))
   await page.getByText('OpenAPI imported. No eligible reads.', { exact: true }).waitFor()
-  await page.getByText('Use HTTPS for remote servers. HTTP is supported only on localhost or 127.0.0.1.', { exact: true }).waitFor()
+  await page.getByText('Response content must offer application/json.', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isDisabled(), true)
   await page.getByRole('button', { name: 'Studio Pro', exact: true }).click()
   await screen('01-import', 'Import your OpenAPI', false)

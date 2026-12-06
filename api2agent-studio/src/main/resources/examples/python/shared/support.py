@@ -14,24 +14,28 @@ SAFE_INTEGER = 9007199254740991
 def request_path(template, rules, arguments, allow_strings=False):
     if not isinstance(arguments, dict) or arguments.keys() != rules.keys():
         raise ValueError
-    for key, kind in rules.items():
+    for key, bounds in rules.items():
         value = arguments[key]
         if allow_strings and isinstance(value, str) and re.fullmatch(r"-?(0|[1-9][0-9]{0,18})", value):
             value = int(value)
         elif type(value) is not int or abs(value) > SAFE_INTEGER:
             raise ValueError
-        bound = 2**31 if kind == "int32" else 2**63
-        if not -bound <= value < bound:
+        if not int(bounds["minimum"]) <= value <= int(bounds["maximum"]):
             raise ValueError
         template = template.replace("{" + key + "}", str(value))
     return template
 
 
+def loopback_http(origin):
+    return origin.scheme == "http" and origin.hostname in ("localhost", "127.0.0.1")
+
+
 def approved_peer(origin):
-    if origin.scheme == "http" and origin.hostname in ("localhost", "127.0.0.1"):
+    if loopback_http(origin):
         return "127.0.0.1"
+    remote_http = origin.scheme == "http" and os.getenv("AGENT_ALLOW_REMOTE_HTTP") == "true"
     configured = os.getenv("AGENT_UPSTREAM_PEERS", "")
-    if origin.scheme != "https" or not configured or len(configured) > 256:
+    if (origin.scheme != "https" and not remote_http) or not configured or len(configured) > 256:
         raise ValueError
     peers = [ipaddress.IPv4Address(item.strip()) for item in configured.split(",")]
     if any(not ip.is_global or ip.is_multicast or str(ip) == "168.63.129.16" for ip in peers):
@@ -73,7 +77,7 @@ def project(response, outputs, local):
 def read_api(method, server, path, outputs):
     origin = urlsplit(server)
     secure = origin.scheme == "https"
-    if method not in ("GET", "HEAD"):
+    if method not in ("GET", "HEAD") or origin.username is not None:
         raise ValueError
     connection = http.client.HTTPConnection(approved_peer(origin), origin.port or (443 if secure else 80), timeout=5)
     try:
@@ -83,6 +87,6 @@ def read_api(method, server, path, outputs):
             connection.sock = context.wrap_socket(connection.sock, server_hostname=origin.hostname)
         connection.request(method, path, headers={"Host": origin.netloc, "Accept": "application/json"})
         with connection.getresponse() as response:
-            return project(response, outputs, not secure)
+            return project(response, outputs, loopback_http(origin))
     finally:
         connection.close()
