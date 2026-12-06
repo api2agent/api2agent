@@ -15,13 +15,12 @@ export function parseInput(bytes) {
 
 export function requestPath(template, rules, args, allowStrings = false) {
   if (!isObject(args) || Object.keys(args).length !== Object.keys(rules).length) throw new TypeError();
-  for (const [name, format] of Object.entries(rules)) {
+  for (const [name, { minimum, maximum }] of Object.entries(rules)) {
     const value = args[name];
     const decimal = allowStrings && typeof value === "string" && /^-?(0|[1-9][0-9]{0,18})$/.test(value);
     if (!Object.hasOwn(args, name) || !(Number.isSafeInteger(value) || decimal)) throw new TypeError();
     const number = BigInt(value);
-    const bound = format === "int32" ? 2n ** 31n : 2n ** 63n;
-    if (number < -bound || number >= bound) throw new TypeError();
+    if (number < BigInt(minimum) || number > BigInt(maximum)) throw new TypeError();
     template = template.replaceAll("{" + name + "}", String(number));
   }
   return template;
@@ -39,10 +38,15 @@ function publicPeer(ip) {
     && !(a === 203 && b === 0 && c === 113);
 }
 
+function loopbackHttp(origin) {
+  return origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname);
+}
+
 function approvedPeer(origin) {
-  if (origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname)) return "127.0.0.1";
+  if (loopbackHttp(origin)) return "127.0.0.1";
+  const remoteHttp = origin.protocol === "http:" && process.env.AGENT_ALLOW_REMOTE_HTTP === "true";
   const configured = process.env.AGENT_UPSTREAM_PEERS ?? "";
-  if (origin.protocol !== "https:" || configured.length > 256) throw new Error();
+  if ((origin.protocol !== "https:" && !remoteHttp) || configured.length > 256) throw new Error();
   const peers = configured.split(",").map(ip => ip.trim());
   if (!peers.every(publicPeer)) throw new Error();
   return peers[0];
@@ -84,6 +88,7 @@ async function project(response, outputs, local) {
 export async function readApi(method, server, path, outputs) {
   if (!["GET", "HEAD"].includes(method)) throw new Error();
   const origin = new URL(server);
+  if (origin.username || origin.password) throw new Error();
   const secure = origin.protocol === "https:";
   const options = {
     hostname: approvedPeer(origin), port: origin.port || (secure ? 443 : 80), method, path,
@@ -94,7 +99,7 @@ export async function readApi(method, server, path, outputs) {
     (secure ? https : http).request(options, resolve).on("error", reject).end();
   });
   try {
-    return await project(response, outputs, !secure);
+    return await project(response, outputs, loopbackHttp(origin));
   } finally {
     response.destroy();
   }

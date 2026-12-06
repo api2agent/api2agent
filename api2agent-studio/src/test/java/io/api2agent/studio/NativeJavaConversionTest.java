@@ -66,27 +66,56 @@ class NativeJavaConversionTest {
     }
 
     @Test
-    void explainsIneligiblePublicHttpAndMixedResponseMedia() throws Exception {
+    void convertsBoundedReadsOverBothSchemesAndSelectsJsonFromMixedMedia() throws Exception {
         var source = CUSTOMER.replace("http://localhost:8081", "http://orders.example.test/v2")
+                .replace("\"type\": \"integer\"", """
+                        "type": "integer", "format": "int64", "minimum": 4.0, "maximum": 1e1, "exclusiveMinimum": false
+                        """)
                 .replace("\"200\": {\"description\": \"Customer found\"}", """
                         "200": {"description": "Order found", "content": {
-                          "application/xml": {"schema": {"type": "object"}},
-                          "application/json": {"schema": {"type": "object"}}
+                          "application/xml": {"schema": {"type": "object", "properties": {"xmlOnly": {"type": "string"}}}},
+                          "application/json": {"schema": {"type": "object", "xml": {"name": "Order"},
+                            "properties": {"name": {"type": "string"}}}}
+                        }},
+                        "400": {"description": "Invalid order", "content": {
+                          "application/xml": {"schema": {"type": "object"}}
                         }}
                         """);
-        for (var protocol : java.util.List.of("A2A", "MCP")) {
-            var input = JSON.createObjectNode().put("filename", "orders.json")
-                    .put("source", source).put("protocol", protocol).put("language", "java");
-            var result = QuickConversion.preview(input);
-            assertFalse(result.has("project"));
-            assertEquals("Use HTTPS for remote servers. HTTP is supported only on localhost or 127.0.0.1.",
-                    result.at("/excluded/0/reason").asText());
-            input.put("source", source.replace("http://", "https://"));
-            result = QuickConversion.preview(input);
-            assertFalse(result.has("project"));
-            assertEquals("Response content must declare application/json as its only media type.",
-                    result.at("/excluded/0/reason").asText());
+        for (var scheme : java.util.List.of("http", "https")) {
+            for (var protocol : java.util.List.of("A2A", "MCP")) {
+                var input = JSON.createObjectNode().put("filename", "orders.json")
+                        .put("source", source.replace("http://", scheme + "://"))
+                        .put("protocol", protocol).put("language", "java");
+                var result = QuickConversion.preview(input);
+                assertEquals(scheme + "://orders.example.test/v2", result.path("server").asText());
+                assertEquals("/v2/customers/{id}", result.at("/mappings/0/path").asText());
+                var files = unzip(result.path("project").asText());
+                assertTrue(files.get("README.md").contains("AGENT_UPSTREAM_PEERS"));
+                assertEquals(scheme.equals("http"), files.get("README.md").contains("AGENT_ALLOW_REMOTE_HTTP"));
+                var rest = files.get("src/main/java/example/agent/RestAccess.java");
+                assertTrue(rest.contains("Map.entry(\"name\", \"string\")"));
+                assertFalse(rest.contains("xmlOnly"));
+                var request = JSON.readTree(files.get("request.json"));
+                assertEquals(4, request.at(protocol.equals("A2A")
+                        ? "/message/parts/0/data/arguments/id" : "/params/arguments/id").asInt());
+            }
         }
+        assertFalse(convert(source, "A2A").has("project"));
+    }
+
+    @Test
+    void a2aUsesADecimalStringSampleForAPathRangeOutsideSafeJsonIntegers() throws Exception {
+        var source = CUSTOMER.replace("\"type\": \"integer\"", """
+                "type": "integer", "format": "int64", "minimum": 9007199254740992, "maximum": 9007199254741000
+                """);
+        var input = JSON.createObjectNode().put("filename", "customer.json").put("source", source)
+                .put("language", "java").put("protocol", "A2A");
+        var result = QuickConversion.preview(input);
+        var request = JSON.readTree(unzip(result.path("project").asText()).get("request.json"));
+        assertEquals("9007199254740992", request.at("/message/parts/0/data/arguments/id").textValue());
+        var mcp = QuickConversion.preview(input.put("protocol", "MCP"));
+        assertFalse(mcp.has("project"));
+        assertEquals("MCP requires a safe JSON integer in the path range", mcp.at("/excluded/0/reason").asText());
     }
 
     @Test

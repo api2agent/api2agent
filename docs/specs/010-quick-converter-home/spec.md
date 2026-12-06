@@ -7,7 +7,8 @@ The local CLI opens a two-panel converter with pasted OpenAPI JSON or a dropped 
 | ID | Acceptance |
 | --- | --- |
 | SPEC-010/AC9 | Python, Java and Node.js implement both A2A and MCP. Go, C# and Rust implement A2A. Changing the input, operation, protocol or language updates the code. The first eligible operation is selected automatically. The main file shows the converted skill or tool and the REST request. Copy returns that file. Download packages it with dependencies, any helpers, run instructions and sample input. |
-| SPEC-010/AC10 | Examples use the native Java eligibility and projection policy in AC8. A2A exposes discovery and synchronous HTTP+JSON messaging on loopback. MCP exposes a tool over stdio. Protocol implementations run independently in their target language. Prefer official SDKs where practical. The legacy launcher API remains available to existing CLI users. |
+| SPEC-010/AC10 | The homepage uses the anonymous read and projection policy in AC8 with the compatibility rules in AC11. A2A exposes discovery and synchronous HTTP+JSON messaging on loopback. MCP exposes a tool over stdio. Protocol implementations run independently in their target language. Prefer official SDKs where practical. Existing launcher and Java format requests retain their original conversion policy. |
+| SPEC-010/AC11 | The homepage generates examples for concrete HTTP and HTTPS DNS sources and HTTP loopback sources. It preserves inclusive integer minimum and maximum path constraints and selects a declared JSON response when another media type is also offered. Every generated client requests JSON. Remote plain HTTP requires explicit runtime opt-in and pinned public IPv4 peers. Conversion completes before runtime settings are supplied. Plain HTTP does not grant access to undeclared response bodies outside IPv4 loopback. |
 
 Implementation proceeds from the shared operation selector and generation tests to language templates, then the two-panel UI, packaged browser checks and local protocol invocations.
 
@@ -27,10 +28,13 @@ Implementation proceeds from the shared operation selector and generation tests 
 1. Extend the loopback shell and add a same-origin conversion route that builds a limited preview using the existing Studio review. Test the route, preview integrity, projection and exclusions.
 2. Add the CLI entry for the generated source. It reads a bounded preview from standard input, validates the review, applies explicit peer approval and starts the shared local runtime. Exercise the resulting HTTPS listener with independent A2A and MCP clients.
 3. Implement separate frontend entry and script templates. Verify input, output, downloads, the Studio handoff and keyboard/mobile layout on the packaged launcher.
+4. Verify a Petstore-shaped read over HTTP and HTTPS. Check mixed response media, path bounds, download instructions and rejection of authenticated operations. Test the generated runtimes with a loopback fixture and confirm that remote HTTP requires both opt-in and approved peers.
 
 ## Run an example
 
 Paste or upload OpenAPI, select a protocol and language, then choose a read operation below the code. Download the project and unzip it. The README lists the required toolchain, upstream settings and run command. Start the upstream service first if the document uses a loopback URL.
+
+For a remote HTTP source, set `AGENT_ALLOW_REMOTE_HTTP=true` to permit an unencrypted connection. Both remote schemes require `AGENT_UPSTREAM_PEERS` with the approved public IPv4 addresses for the selected source. Use plain HTTP examples with public data only.
 
 For A2A, fetch the Agent Card at `http://127.0.0.1:8080/.well-known/agent-card.json` and send the sample request to `/message:send`. For MCP, configure a client with the run command in the extracted directory and send the sample tool call after initializing the stdio session.
 
