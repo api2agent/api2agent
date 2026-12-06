@@ -1,0 +1,170 @@
+package example.agent;
+
+import com.google.protobuf.Struct;
+import com.google.protobuf.Value;
+import com.google.protobuf.util.JsonFormat;
+import com.google.gson.JsonElement;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.Set;
+import org.apache.hc.client5.http.DnsResolver;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+
+final class RestAccess implements AutoCloseable {
+    private final URI upstream;
+    private final CloseableHttpClient http;
+    final RestClient client;
+
+    RestAccess(String origin) {
+        upstream = URI.create(origin);
+        http = upstreamClient();
+        client = restClient(http);
+    }
+
+    Value read(RestClient.RequestHeadersSpec<?> requestSpec, String operation) throws IOException {
+        return requestSpec.accept(MediaType.APPLICATION_JSON).exchange((request, response) -> {
+            int status = response.getStatusCode().value();
+            Output output = output(operation, status);
+            if (output.fields().isEmpty() && !(output.undeclared() && allowUndeclared())) {
+                return Value.newBuilder().setStructValue(Struct.newBuilder().putFields("httpStatus",
+                        Value.newBuilder().setNumberValue(status).build())).build();
+            }
+            var contentType = response.getHeaders().getContentType();
+            if (contentType == null || !MediaType.APPLICATION_JSON.equalsTypeAndSubtype(contentType)) {
+                throw new IOException();
+            }
+            var value = Value.newBuilder();
+            JsonFormat.parser().merge(readUtf8(response.getBody()), value);
+            if (output.undeclared()) return value.build();
+            if (!value.hasStructValue()) throw new IOException();
+            var selected = Struct.newBuilder();
+            output.fields().forEach((name, type) -> {
+                var field = value.getStructValue().getFieldsMap().get(name);
+                if (field != null && scalarMatches(field, type)) selected.putFields(name, field);
+            });
+            return Value.newBuilder().setStructValue(selected).build();
+        });
+    }
+
+    private static boolean scalarMatches(Value value, String type) {
+        return switch (type) {
+            case "string" -> value.getKindCase() == Value.KindCase.STRING_VALUE;
+            case "boolean" -> value.getKindCase() == Value.KindCase.BOOL_VALUE;
+            case "null" -> value.getKindCase() == Value.KindCase.NULL_VALUE;
+            case "number" -> value.getKindCase() == Value.KindCase.NUMBER_VALUE && Double.isFinite(value.getNumberValue());
+            case "integer" -> value.getKindCase() == Value.KindCase.NUMBER_VALUE
+                    && value.getNumberValue() == Math.rint(value.getNumberValue())
+                    && Math.abs(value.getNumberValue()) <= 9_007_199_254_740_991L;
+            default -> false;
+        };
+    }
+
+    private static Output output(String operation, int status) throws IOException {
+        return switch (operation) {
+@@JAVA_OUTPUTS@@
+            default -> throw new IOException();
+        };
+    }
+
+    static String integer(JsonElement element, boolean int32) {
+        if (!element.isJsonPrimitive()) throw new IllegalArgumentException();
+        var value = element.getAsJsonPrimitive();
+        long number;
+        if (value.isNumber()) {
+            try {
+                number = value.getAsBigDecimal().longValueExact();
+            } catch (ArithmeticException invalid) {
+                throw new IllegalArgumentException();
+            }
+            if (number < -9_007_199_254_740_991L || number > 9_007_199_254_740_991L) throw new IllegalArgumentException();
+        } else if (value.isString() && value.getAsString().matches("-?(0|[1-9][0-9]{0,18})")) {
+            number = Long.parseLong(value.getAsString());
+        } else {
+            throw new IllegalArgumentException();
+        }
+        if (int32 && (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE)) throw new IllegalArgumentException();
+        return Long.toString(number);
+    }
+
+    static String readUtf8(InputStream input) throws IOException {
+        byte[] bytes = input.readNBytes(65_536 + 1);
+        if (bytes.length > 65_536) throw new IOException();
+        return StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+    }
+
+    private boolean allowUndeclared() {
+        return "http".equals(upstream.getScheme()) && "true".equals(System.getenv("AGENT_ALLOW_UNDECLARED_RESPONSE"));
+    }
+
+    private RestClient restClient(CloseableHttpClient http) {
+        var factory = new HttpComponentsClientHttpRequestFactory(http);
+        factory.setConnectionRequestTimeout(Duration.ofSeconds(3));
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        return RestClient.builder().baseUrl(upstream.getScheme() + "://" + upstream.getRawAuthority())
+                .requestFactory(factory).build();
+    }
+
+    private CloseableHttpClient upstreamClient() {
+        var peers = approvedPeers();
+        var connections = PoolingHttpClientConnectionManagerBuilder.create().setDnsResolver(new DnsResolver() {
+            @Override
+            public InetAddress[] resolve(String host) throws UnknownHostException {
+                resolveCanonicalHostname(host);
+                return peers.clone();
+            }
+
+            @Override
+            public String resolveCanonicalHostname(String host) throws UnknownHostException {
+                if (!upstream.getHost().equalsIgnoreCase(host)) throw new UnknownHostException();
+                return host;
+            }
+        }).setDefaultConnectionConfig(org.apache.hc.client5.http.config.ConnectionConfig.custom()
+                .setConnectTimeout(org.apache.hc.core5.util.Timeout.ofSeconds(3)).build()).build();
+        return HttpClients.custom().setConnectionManager(connections)
+                .disableRedirectHandling().disableAutomaticRetries().disableCookieManagement()
+                .disableContentCompression().build();
+    }
+
+    private InetAddress[] approvedPeers() {
+        if ("http".equals(upstream.getScheme())) return new InetAddress[]{InetAddress.ofLiteral("127.0.0.1")};
+        String configured = System.getenv().getOrDefault("AGENT_UPSTREAM_PEERS", "");
+        if (configured.isBlank() || configured.length() > 256) {
+            throw new IllegalStateException("Set AGENT_UPSTREAM_PEERS to approved public IPv4 addresses.");
+        }
+        return Arrays.stream(configured.split(",", -1)).map(String::strip).map(InetAddress::ofLiteral)
+                .map(this::requirePublicV4).distinct().toArray(InetAddress[]::new);
+    }
+
+    private InetAddress requirePublicV4(InetAddress address) {
+        var bytes = address.getAddress();
+        int first = bytes[0] & 255;
+        int second = bytes[1] & 255;
+        if (!(address instanceof Inet4Address) || address.isAnyLocalAddress() || address.isLoopbackAddress()
+                || address.isLinkLocalAddress() || address.isSiteLocalAddress() || address.isMulticastAddress()
+                || first == 0 || first >= 224 || first == 100 && second >= 64 && second <= 127
+                || address.equals(InetAddress.ofLiteral("168.63.129.16"))) {
+            throw new IllegalArgumentException("Only public IPv4 peers are allowed.");
+        }
+        return address;
+    }
+
+    @Override
+    public void close() throws IOException {
+        http.close();
+    }
+
+    private record Output(boolean undeclared, Map<String, String> fields) {}
+}

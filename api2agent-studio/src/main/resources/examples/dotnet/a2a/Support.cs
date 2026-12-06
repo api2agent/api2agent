@@ -1,0 +1,209 @@
+using A2A;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+static class Support
+{
+    const string Address = "http://127.0.0.1:8080";
+    const int Limit = 65536;
+    const long SafeInteger = 9007199254740991;
+    static readonly JsonElement Rules = JsonElement.Parse(@@RULES_TEXT@@);
+    static readonly JsonElement Outputs = JsonElement.Parse(@@OUTPUTS_TEXT@@);
+    static readonly JsonDocumentOptions StrictJson = new() { AllowDuplicateProperties = false, MaxDepth = 32 };
+
+    public static WebApplication CreateAgent(string title, AgentSkill skill)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.Listen(IPAddress.Loopback, 8080);
+            options.Limits.MaxRequestBodySize = Limit;
+            options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(5);
+        });
+        var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Host.Value != "127.0.0.1:8080" || context.Request.Headers.ContainsKey("Origin"))
+                context.Response.StatusCode = 403;
+            else
+                await next();
+        });
+        var card = new AgentCard
+        {
+            Name = title, Description = skill.Description, Version = "1.0.0",
+            SupportedInterfaces = [new() { Url = Address, ProtocolBinding = "HTTP+JSON", ProtocolVersion = "1.0" }],
+            Capabilities = new(), DefaultInputModes = ["application/json"],
+            DefaultOutputModes = ["application/json"], Skills = [skill]
+        };
+        app.MapGet("/.well-known/agent-card.json", () => Results.Json(card, A2AJsonUtilities.DefaultOptions));
+        return app;
+    }
+
+    public static async Task<IResult> SendMessage(HttpRequest request, string operation,
+        Func<JsonElement, CancellationToken, Task<JsonElement>> invoke)
+    {
+        var media = request.ContentType?.Split(';')[0].Trim().ToLowerInvariant();
+        if (media is not ("application/json" or "application/a2a+json")) return Results.StatusCode(415);
+        if (request.Headers["A2A-Version"].ToString() != "1.0") return Invalid();
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(request.HttpContext.RequestAborted);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        Message message;
+        JsonElement arguments;
+        try
+        {
+            using var body = await JsonDocument.ParseAsync(request.Body, StrictJson, timeout.Token);
+            if (!body.RootElement.TryGetProperty("message", out var wire)
+                || !wire.TryGetProperty("role", out var role) || !role.ValueEquals("ROLE_USER")
+                || !wire.TryGetProperty("parts", out var parts) || parts.GetArrayLength() != 1
+                || !parts[0].TryGetProperty("data", out _) || parts[0].GetPropertyCount() != 1)
+                return Invalid();
+            var input = body.RootElement.Deserialize<SendMessageRequest>(A2AJsonUtilities.DefaultOptions);
+            if (input?.Message is not { Role: Role.User, Parts: [{ Data: { } data }] } user
+                || string.IsNullOrWhiteSpace(user.MessageId) || user.TaskId != null
+                || input.Configuration?.TaskPushNotificationConfig != null
+                || input.Configuration?.AcceptedOutputModes is { Count: > 0 } modes && !modes.Contains("application/json")
+                || data.ValueKind != JsonValueKind.Object || data.GetPropertyCount() != 2
+                || !data.TryGetProperty("operation", out var id) || !id.ValueEquals(operation)
+                || !data.TryGetProperty("arguments", out arguments) || arguments.ValueKind != JsonValueKind.Object)
+                return Invalid();
+            message = user;
+        }
+        catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or IOException or OperationCanceledException)
+        {
+            return Invalid();
+        }
+
+        try
+        {
+            var result = await invoke(arguments, timeout.Token);
+            var response = new SendMessageResponse
+            {
+                Message = new Message
+                {
+                    Role = Role.Agent, MessageId = Guid.NewGuid().ToString(),
+                    ContextId = string.IsNullOrWhiteSpace(message.ContextId) ? Guid.NewGuid().ToString() : message.ContextId,
+                    Parts = [Part.FromData(result)]
+                }
+            };
+            return Results.Json(response, A2AJsonUtilities.DefaultOptions, media);
+        }
+        catch (ArgumentException) { return Invalid(); }
+        catch (Exception error) when (error is HttpRequestException or IOException or JsonException or OperationCanceledException)
+        {
+            return Results.Json(new { error = new { code = 502, status = "UNAVAILABLE", message = "Upstream read failed." } }, statusCode: 502);
+        }
+    }
+
+    static IResult Invalid() => Results.Json(new
+    {
+        error = new { code = 400, status = "INVALID_ARGUMENT", message = "Send a valid A2A 1.0 invocation." }
+    }, statusCode: 400);
+
+    public static string BindPath(string path, JsonElement arguments)
+    {
+        if (arguments.GetPropertyCount() != Rules.GetPropertyCount()) throw new ArgumentException();
+        foreach (var rule in Rules.EnumerateObject())
+        {
+            if (!arguments.TryGetProperty(rule.Name, out var value)) throw new ArgumentException();
+            var text = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+            if (!Regex.IsMatch(text, @"\A-?(0|[1-9][0-9]{0,18})\z")
+                || !long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
+                || value.ValueKind == JsonValueKind.Number && number is < -SafeInteger or > SafeInteger
+                || rule.Value.ValueEquals("int32") && number is < int.MinValue or > int.MaxValue)
+                throw new ArgumentException();
+            path = path.Replace("{" + rule.Name + "}", number.ToString(CultureInfo.InvariantCulture));
+        }
+        return path;
+    }
+
+    public static async Task<JsonElement> Project(HttpResponseMessage response, Uri server, CancellationToken token)
+    {
+        int httpStatus = (int)response.StatusCode;
+        if (!response.IsSuccessStatusCode || !Outputs.TryGetProperty(httpStatus.ToString(CultureInfo.InvariantCulture), out var fields))
+            throw new IOException();
+        bool undeclared = fields.ValueKind == JsonValueKind.String;
+        if (undeclared ? server.Scheme != "http" || Environment.GetEnvironmentVariable("AGENT_ALLOW_UNDECLARED_RESPONSE") != "true"
+                       : fields.GetPropertyCount() == 0)
+            return JsonSerializer.SerializeToElement(new { httpStatus });
+        if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+            throw new IOException();
+        var body = JsonElement.Parse(await response.Content.ReadAsByteArrayAsync(token), StrictJson);
+        if (undeclared) return body;
+        if (body.ValueKind != JsonValueKind.Object) throw new IOException();
+        var selected = new Dictionary<string, JsonElement>();
+        foreach (var field in fields.EnumerateObject())
+            if (body.TryGetProperty(field.Name, out var value) && Matches(value, field.Value.GetString()))
+                selected.Add(field.Name, value);
+        return JsonSerializer.SerializeToElement(selected);
+    }
+
+    static bool Matches(JsonElement value, string? type) => type switch
+    {
+        "string" => value.ValueKind == JsonValueKind.String,
+        "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+        "null" => value.ValueKind == JsonValueKind.Null,
+        "number" => value.ValueKind == JsonValueKind.Number && double.IsFinite(value.GetDouble()),
+        "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var n) && n is >= -SafeInteger and <= SafeInteger,
+        _ => false
+    };
+
+    public static HttpClient CreateClient(Uri origin)
+    {
+        var peers = ApprovedPeers(origin);
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false, UseCookies = false, AllowAutoRedirect = false,
+            ConnectTimeout = TimeSpan.FromSeconds(3),
+            ConnectCallback = async (context, token) =>
+            {
+                if (context.DnsEndPoint.Host != origin.IdnHost || context.DnsEndPoint.Port != origin.Port)
+                    throw new IOException();
+                var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                try
+                {
+                    await socket.ConnectAsync(peers, origin.Port, token);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            }
+        };
+        var client = new HttpClient(handler)
+        {
+            BaseAddress = origin, Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = Limit
+        };
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        return client;
+    }
+
+    static IPAddress[] ApprovedPeers(Uri origin)
+    {
+        if (origin.Scheme == "http" && origin.Host is "localhost" or "127.0.0.1") return [IPAddress.Loopback];
+        var peers = Environment.GetEnvironmentVariable("AGENT_UPSTREAM_PEERS");
+        if (origin.Scheme != "https" || peers is not { Length: > 0 and <= 256 })
+            throw new InvalidOperationException("Set AGENT_UPSTREAM_PEERS to approved public IPv4 addresses.");
+        return peers.Split(',', StringSplitOptions.TrimEntries).Select(PublicAddress).Distinct().ToArray();
+    }
+
+    static IPAddress PublicAddress(string text)
+    {
+        if (!IPAddress.TryParse(text, out var address) || address.ToString() != text
+            || address.GetAddressBytes() is not [var a, var b, var c, _]
+            || a is 0 or 10 or 127 or >= 224 || a == 100 && b is >= 64 and <= 127
+            || a == 169 && b == 254 || a == 172 && b is >= 16 and <= 31
+            || a == 192 && (b == 168 || b == 0 && c is 0 or 2 || b == 88 && c == 99)
+            || a == 198 && (b is 18 or 19 || b == 51 && c == 100)
+            || a == 203 && b == 0 && c == 113 || text == "168.63.129.16")
+            throw new InvalidOperationException("Only public IPv4 peers are allowed.");
+        return address;
+    }
+}

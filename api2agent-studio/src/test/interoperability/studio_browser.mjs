@@ -58,49 +58,52 @@ try {
     assert.equal(await page.locator('.bridge-port').getByText(tile, { exact: true }).isVisible(), true)
   }
   await page.waitForFunction(() => document.querySelector('.bridge-port img')?.naturalWidth === 32)
-  assert.match(await generated.innerText(), /import subprocess/)
+  const operation = page.getByRole('combobox', { name: 'Example operation' })
+  assert.match(await generated.innerText(), /AgentCard/)
   assert.match(await generated.innerText(), /getHealth/)
   assert.equal(new URL(page.url()).hash, '')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
-  await page.getByRole('button', { name: 'Copy code', exact: true }).click()
-  await page.getByText('Copied to clipboard.', { exact: true }).waitFor()
-  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /import subprocess/)
-  async function downloadQuickScript(filename, expected) {
-    const pending = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Download', exact: true }).click()
-    const file = await pending
-    assert.equal(file.suggestedFilename(), filename)
-    await file.saveAs(join(directory, filename))
-    assert.match(await readFile(join(directory, filename), 'utf8'), expected)
-  }
-  await downloadQuickScript('agent.py', /subprocess\.run/)
+  await page.route('**/studio/api/quick-convert', route =>
+    route.fulfill({ status: 503, json: { message: 'Fixture conversion interruption.' } }), { times: 1 })
+  await operation.selectOption('getVersion')
+  await page.getByText('Waiting for an OpenAPI document', { exact: true }).waitFor()
+  await operation.selectOption('getHealth')
+  await generated.filter({ hasText: '/health' }).waitFor()
+  await operation.selectOption('getVersion')
+  await generated.filter({ hasText: '/version' }).waitFor()
+  assert.doesNotMatch(await generated.innerText(), /getHealth/)
+  await operation.selectOption('getHealth')
   const moreLanguages = page.getByRole('combobox', { name: 'More languages' })
-  for (const [language, filename, syntax] of [
-    ['go', 'agent.go', /exec\.Command/],
-    ['dotnet', 'Agent.cs', /new ProcessStartInfo/],
-    ['rust', 'agent.rs', /Command::new/],
-  ]) {
-    await moreLanguages.selectOption(language)
-    assert.match(await generated.innerText(), /A2A/)
-    await downloadQuickScript(filename, syntax)
+  for (const protocol of ['A2A', 'MCP']) {
+    await page.getByRole('radio', { name: protocol, exact: true }).check()
+    const targets = protocol === 'A2A'
+      ? ['Java', 'Python', 'Node.js', 'go', 'dotnet', 'rust']
+      : ['Java', 'Python', 'Node.js']
+    if (protocol === 'MCP') {
+      assert.equal(await moreLanguages.count(), 0)
+      assert.equal(await page.getByRole('radio', { name: 'Python', exact: true }).isChecked(), true)
+    }
+    for (const language of targets) {
+      if (['go', 'dotnet', 'rust'].includes(language)) await moreLanguages.selectOption(language)
+      else await page.getByRole('radio', { name: language, exact: true }).check()
+      await generated.filter({ hasText: '/health' }).waitFor()
+      const text = await generated.textContent()
+      assert.match(text, /getHealth/)
+      assert.doesNotMatch(text, /api2agent\.jar|ProcessBuilder|subprocess|child_process/)
+      await page.getByRole('button', { name: 'Copy code', exact: true }).click()
+      assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n'), text)
+      const pending = page.waitForEvent('download')
+      await page.getByRole('button', { name: 'Download project', exact: true }).click()
+      const file = await pending
+      const name = language === 'Node.js' ? 'node' : language.toLowerCase()
+      assert.equal(file.suggestedFilename(), protocol.toLowerCase() + '-' + name + '-agent.zip')
+      await file.saveAs(join(directory, file.suggestedFilename()))
+    }
   }
-  await page.getByRole('radio', { name: 'MCP', exact: true }).check()
-  assert.equal(await moreLanguages.count(), 0)
-  assert.equal(await page.getByRole('radio', { name: 'Python', exact: true }).isChecked(), true)
-  await page.getByRole('radio', { name: 'A2A', exact: true }).check()
-  await moreLanguages.waitFor()
-  await page.getByRole('radio', { name: 'Java', exact: true }).check()
-  assert.match(await generated.innerText(), /public class Agent/)
-  await downloadQuickScript('Agent.java', /new ProcessBuilder/)
-  await page.getByRole('radio', { name: 'Node.js', exact: true }).check()
-  assert.match(await generated.innerText(), /node:child_process/)
-  await page.getByRole('radio', { name: 'MCP', exact: true }).check()
-  await generated.getByText('"MCP"', { exact: true }).waitFor()
-  await downloadQuickScript('agent.mjs', /const protocol = "MCP"/)
   const source = page.getByRole('textbox', { name: 'OpenAPI document' })
   await source.fill('{')
   await page.getByRole('alert').getByText(/valid OpenAPI/).waitFor()
-  assert.equal(await page.getByRole('button', { name: 'Download', exact: true }).isDisabled(), true)
+  assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isDisabled(), true)
   await page.getByLabel('OpenAPI file', { exact: true }).setInputFiles({
     name: 'warehouse.yaml',
     mimeType: 'application/yaml',
@@ -118,7 +121,7 @@ paths:
       responses: {'204': {description: Changed}}
 `),
   })
-  await generated.getByText(/GET \/v1\/count/).waitFor()
+  await generated.filter({ hasText: '/v1/count' }).waitFor()
   await page.getByText('1 operation needs review', { exact: true }).click()
   await page.getByText('Write operation', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Studio Pro', exact: true }).click()

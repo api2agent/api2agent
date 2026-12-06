@@ -29,13 +29,65 @@ class NativeJavaConversionTest {
             """;
 
     @Test
+    void everyVisibleTargetProvidesTheSelectedOperationInItsNativeProject() throws Exception {
+        var source = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(CUSTOMER);
+        source.withObject("/paths").putObject("/ping").putObject("get").put("operationId", "ping")
+                .putObject("responses").putObject("204").put("description", "Available");
+        var input = JSON.createObjectNode().put("filename", "source.json").put("source", source.toString())
+                .put("operation", "getCustomer");
+        for (var protocol : java.util.List.of("A2A", "MCP")) {
+            for (var language : java.util.List.of("python", "java", "node", "go", "dotnet", "rust")) {
+                input.put("language", language).put("protocol", protocol);
+                if (protocol.equals("MCP") && java.util.Set.of("go", "dotnet", "rust").contains(language)) {
+                    assertThrows(IllegalArgumentException.class, () -> QuickConversion.preview(input));
+                    continue;
+                }
+                var result = QuickConversion.preview(input);
+                assertEquals(2, result.path("mappings").size());
+                assertFalse(result.has("plan"));
+                var project = unzip(result.path("project").asText());
+                var code = result.path("code").asText();
+                assertEquals(code, project.get(result.path("file").asText()));
+                assertTrue(code.contains("getCustomer") && code.contains("/customers/{id}"), language);
+                assertFalse(code.contains("/ping"));
+                assertTrue(code.lines().count() <= 100, language);
+                assertTrue(project.containsKey("README.md") && project.containsKey("request.json"));
+                project.values().forEach(content -> {
+                    assertFalse(content.contains("api2agent.jar"));
+                    assertFalse(content.contains("@@"));
+                });
+            }
+        }
+        input.put("protocol", "A2A").put("language", "java").put("operation", "ping");
+        var changed = QuickConversion.preview(input).path("code").asText();
+        assertTrue(changed.contains("/ping") && !changed.contains("getCustomer"));
+        input.put("operation", "missing");
+        assertThrows(IllegalArgumentException.class, () -> QuickConversion.preview(input));
+    }
+
+    @Test
+    void csharpEscapesLineSeparatorsInDeclaredResponseFields() throws Exception {
+        var source = CUSTOMER.replace("\"200\": {\"description\": \"Customer found\"}", """
+                "200": {"description": "Customer", "content": {"application/json": {
+                  "schema": {"type": "object", "properties": {"part\\u2028name": {"type": "string"}}}
+                }}}
+                """);
+        var result = QuickConversion.preview(JSON.createObjectNode().put("filename", "customer.json")
+                .put("source", source).put("protocol", "A2A").put("language", "dotnet"));
+        var support = unzip(result.path("project").asText()).get("Support.cs");
+        assertTrue(support.contains("part\\u2028name"));
+        assertFalse(support.contains("part\u2028name"));
+    }
+
+    @Test
     void customerSpecGeneratesAnIndependentA2aApplication() throws Exception {
         var result = convert(CUSTOMER, "A2A");
         assertEquals("/customers/{id}", result.at("/mappings/0/path").asText());
         assertFalse(result.has("plan"));
         var code = result.path("javaSource").asText();
         assertTrue(code.contains("import org.a2aproject.sdk.grpc.AgentCard;"));
-        assertTrue(code.contains("import org.a2aproject.sdk.grpc.SendMessageRequest;"));
+        assertTrue(unzip(result.path("project").asText()).get("src/main/java/example/agent/AgentProtocol.java")
+                .contains("import org.a2aproject.sdk.grpc.SendMessageRequest;"));
         assertTrue(code.contains("@GetMapping(value = \"/.well-known/agent-card.json\""));
         assertTrue(code.contains("@PostMapping(value = \"/message:send\""));
         assertTrue(code.contains("case \"getCustomer\" -> client.get().uri(\"/customers/{id}\", arguments)"));
@@ -82,7 +134,7 @@ class NativeJavaConversionTest {
                 """);
         var result = convert(json, "A2A");
         assertEquals("/v1/customers/{id}", result.at("/mappings/0/path").asText());
-        var source = result.path("javaSource").asText();
+        var source = unzip(result.path("project").asText()).get("src/main/java/example/agent/RestAccess.java");
         assertTrue(source.contains("case 200 -> new Output(false, Map.ofEntries("));
         assertTrue(source.contains("Map.entry(\"name\", \"string\")"));
         assertTrue(source.contains("Map.entry(\"display\\012name\", \"string\")"));

@@ -13,6 +13,7 @@ As of 1 December 2026, the foundation, local OpenAPI conversion, REST executor, 
 | SPEC-007 Studio and verification | Local review | [Guided setup verification](specs/007-studio-verification/ux-evidence.md). Maintainer visual acceptance and hosted CI pending. |
 | SPEC-008 CLI and deployment | Verified locally | [Package and Compose verification](specs/008-deployment-cli/tasks.md). Maintainer acceptance and hosted CI pending. |
 | SPEC-009 Release hardening | Local candidate verified | [Candidate rebuilt with the guided Studio and publication gates](specs/009-release-hardening/candidate-evidence.md#candidate-with-guided-studio). |
+| SPEC-010 Quick converter | Verified locally | [Native A2A and MCP examples](#native-quick-converter-examples-on-6-december-2026). Maintainer acceptance pending. |
 
 ## Foundation verification on 28 November 2026
 
@@ -312,3 +313,12 @@ The quick converter defaults to A2A with Java. Its preview and Maven ZIP contain
 - `mvn -o verify` passed 139 JVM tests, including the packaged Studio integration test, and 24 frontend tests. The native conversion tests first failed before the new output format was implemented. The final tests cover the Customer specification, the Java source and ZIP contract, rejected inputs and destinations, and response projection.
 - Chromium verified the Java default, source preview and clipboard, ZIP download, launcher selection and Studio Pro navigation. The downloaded Customer project built with `mvn -o package` independently of the converter. A local REST fixture verified the Agent Card, both JSON media types, `GET /customers/1`, the status-only default and opt-in JSON output. Tests rejected an invalid argument, a fractional value that rounds to an integer, an unsupported version and a redirect. A second downloaded project verified scalar response types and field selection.
 - Apache HttpClient, Spring Boot, Tomcat and the A2A SDK versions were exercised by the standalone build. An OSV batch query across the 57 runtime Maven coordinates and `npm audit --omit=dev --audit-level=moderate` reported zero findings. Gitleaks and the staged whitespace check passed.
+
+## Native quick converter examples on 6 December 2026
+
+The homepage generates a short native example for one selected operation. A2A supports Java, Python, Node.js, Go, C# and Rust. MCP supports Java, Python and Node.js. The project includes the previewed source, dependency manifests, helpers, run instructions and a sample protocol request. Anonymous GET and HEAD are eligible within the request and response policy in [SPEC-010](specs/010-quick-converter-home/spec.md).
+
+- The nine-target generation test initially failed because the conversion route rejected the language and operation fields. `mvn -o -B -ntp verify` passed the reactor and 24 frontend tests. The focused run with `NativeJavaConversionTest,StudioBrowserFixture` also covered C# string escaping and the browser interruption regression.
+- Chromium verified the selected operation, language and protocol, clipboard contents, project downloads, recovery from a failed conversion and navigation to Studio Pro. The packaged browser fixture passed the Mock and Live workflow and accessibility checks on 15 screens.
+- Unpacked projects ran independently against a synthetic REST service. Six Agent Cards and three MCP tool lists exposed `getCustomer`, accepted integer input and reached `GET /customers/1`. The client checks rejected unexpected origins and invalid path arguments. The Java and Node.js MCP projects also rejected fractional arguments that round to integers in binary floating point.
+- The resolved Java, Python and Go packages returned zero OSV findings after updating the Go network and crypto dependencies. The Studio and generated Node.js projects passed `npm audit --omit=dev --audit-level=moderate`. NuGet reported no vulnerabilities for the C# project. The Rust graph includes the SDK's `chrono` dependency, which has an informational unmaintained notice ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)). Review it when the SDK publishes its next update.
