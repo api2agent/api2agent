@@ -224,6 +224,10 @@ final class CatalogNormalizer {
                         "A bodyless HTTP response cannot declare content.");
                 responses.add(new Response(status, null, description, null));
             } else {
+                if (!content.isMissingNode()) {
+                    require(content.isObject() && content.size() == 1 && content.has("application/json"),
+                            "Response content must declare application/json as its only media type.");
+                }
                 var schema = nativeJava && content.isMissingNode() ? null : media(content, schemas);
                 responses.add(new Response(status, "application/json", description, schema));
             }
@@ -259,7 +263,7 @@ final class CatalogNormalizer {
     private static String loopbackUrl(String value) throws InvalidOpenApiException {
         var uri = URI.create(CatalogExporter.httpsUrl("https://" + value.substring("http://".length())));
         require("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()),
-                "HTTP upstream must be localhost or 127.0.0.1.");
+                "Use HTTPS for remote servers. HTTP is supported only on localhost or 127.0.0.1.");
         return value;
     }
 

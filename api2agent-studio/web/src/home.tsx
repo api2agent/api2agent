@@ -255,8 +255,8 @@ function Home() {
             </div>
             {code ? <Code text={code} /> : <div className="code-empty">
               <span aria-hidden="true">{'</>'}</span>
-              <strong>{conversion ? 'No eligible reads' : empty || result?.error ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
-              {conversion && <p>Open Studio Pro to review credentials, parameters or destinations.</p>}
+              <strong>{conversion ? 'OpenAPI imported. No eligible reads.' : empty || result?.error ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
+              {conversion && <p>Check the operation details below.</p>}
             </div>}
           </div>
           {options?.operation && <div className="pane-hint mapping-status">
@@ -273,7 +273,7 @@ function Home() {
       </div>
       <div className="bench-bottom">
         <p role="status">{notice}</p>
-        {conversion && conversion.excluded.length > 0 && <details>
+        {conversion && conversion.excluded.length > 0 && <details open={conversion.mappings.length === 0}>
           <summary>{conversion.excluded.length} {conversion.excluded.length === 1 ? 'operation needs' : 'operations need'} review</summary>
           <ul>{conversion.excluded.map(item => <li key={item.operation}><code>{item.operation}</code><span>{item.reason}</span></li>)}</ul>
         </details>}

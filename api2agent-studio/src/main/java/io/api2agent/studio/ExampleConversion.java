@@ -69,7 +69,10 @@ final class ExampleConversion {
 
     private static String exclusion(Operation operation, String upstream, String selected, int count) throws IOException {
         if (!READS.contains(operation.method())) return "Write operation";
-        if (operation.status() == Status.UNSUPPORTED) return "Unsupported OpenAPI mapping";
+        if (operation.status() == Status.UNSUPPORTED) {
+            return operation.diagnostics().stream().filter(diagnostic -> diagnostic.code().equals("UNSUPPORTED_OPERATION"))
+                    .map(diagnostic -> diagnostic.message()).findFirst().orElse("Unsupported OpenAPI mapping");
+        }
         if (!QuickConversion.allowsAnonymous(operation)) return "Credentials required";
         if (upstream == null || !supportedHost(URI.create(upstream))) return "Choose one HTTPS DNS or local HTTP destination";
         if (selected != null && !selected.equals(upstream)) return "Different upstream destination";
