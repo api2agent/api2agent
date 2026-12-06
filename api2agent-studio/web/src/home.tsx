@@ -53,7 +53,7 @@ const example = {
 
 const maxBytes = 65_536
 type Source = typeof example
-type Result = { input: Source; protocol: QuickProtocol; language: Language; operation?: string; data?: QuickConversion; error?: string }
+type Result = { input: Source; protocol: QuickProtocol; language: Language; origin: string; operation?: string; data?: QuickConversion; error?: string }
 const languageKeys = Object.keys(primaryLanguages) as (keyof typeof primaryLanguages)[]
 const codeTokens = /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:import|from|const|function|class|static|private|public|void|var|if|else|throw|new|return|throws|try|def|raise|as)\b)/g
 
@@ -78,7 +78,8 @@ function Home() {
   const [protocol, setProtocol] = useState<QuickProtocol>('A2A')
   const [language, setLanguage] = useState<Language>('java')
   const [response, setResponse] = useState<Result>()
-  const [available, setAvailable] = useState<{ input: Source; protocol: QuickProtocol; data: QuickConversion }>()
+  const [available, setAvailable] = useState<{ input: Source; protocol: QuickProtocol; origin: string; data: QuickConversion }>()
+  const [sourceOrigin, setSourceOrigin] = useState('')
   const [uploadError, setUploadError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [notice, setNotice] = useState('')
@@ -86,10 +87,12 @@ function Home() {
   const bootstrap = useRef<string | null>(null)
   const uploadVersion = useRef(0)
   const [operation, setOperation] = useState<string>()
+  const origin = sourceOrigin.trim()
   const result = response?.input === input && response.protocol === protocol &&
-    response.language === language && response.operation === operation ? response : undefined
+    response.language === language && response.origin === origin && response.operation === operation ? response : undefined
   const conversion = result?.data
-  const options = available?.input === input && available.protocol === protocol ? available.data : undefined
+  const relativeServer = available?.input === input ? available.data.relativeServer : undefined
+  const options = available?.input === input && available.protocol === protocol && available.origin === origin ? available.data : undefined
   const code = conversion?.code ?? ''
   const upstream = conversion?.server ? new URL(conversion.server) : undefined
   const remoteHttp = upstream?.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(upstream.hostname)
@@ -103,18 +106,18 @@ function Home() {
     const timer = window.setTimeout(async () => {
       try {
         if (new TextEncoder().encode(input.source).length > maxBytes) throw new Error('Use an OpenAPI document up to 64 KiB.')
-        const body = { ...input, protocol, language, operation }
+        const body = { ...input, protocol, language, operation, sourceOrigin: origin || undefined }
         const data = await studioRequest<QuickConversion>('/quick-convert', { method: 'POST', body })
         if (active) {
-          setAvailable({ input, protocol, data })
-          setResponse({ input, protocol, language, operation, data })
+          setAvailable({ input, protocol, origin, data })
+          setResponse({ input, protocol, language, origin, operation, data })
         }
       } catch (failure) {
-        if (active) setResponse({ input, protocol, language, operation, error: (failure as Error).message })
+        if (active) setResponse({ input, protocol, language, origin, operation, error: (failure as Error).message })
       }
     }, 240)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [input, protocol, language, operation])
+  }, [input, protocol, language, origin, operation])
 
   async function upload(file?: File) {
     if (!file) return
@@ -125,6 +128,7 @@ function Home() {
       const source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
       if (version === uploadVersion.current) {
         setOperation(undefined)
+        setSourceOrigin('')
         setInput({ filename: file.name, source })
         setUploadError('')
         setNotice('')
@@ -137,6 +141,7 @@ function Home() {
   function changeSource(value: Source) {
     uploadVersion.current++
     setOperation(undefined)
+    setSourceOrigin('')
     setInput(value)
     setUploadError('')
     setNotice('')
@@ -222,8 +227,18 @@ function Home() {
               placeholder="Paste an OpenAPI document here…" value={input.source}
               onChange={event => changeSource({ ...input, source: event.target.value })} />
           </div>
+          {relativeServer && <div className="source-origin">
+            <label htmlFor="source-origin">API origin</label>
+            <input id="source-origin" type="text" inputMode="url" autoCapitalize="off" autoComplete="off" spellCheck={false}
+              placeholder="https://api.example.com" maxLength={512} value={sourceOrigin}
+              aria-describedby="source-origin-hint" aria-invalid={Boolean(conversion?.originError)}
+              onChange={event => { setSourceOrigin(event.target.value); setOperation(undefined); setNotice('') }} />
+            <p id="source-origin-hint" className="pane-hint" role={conversion?.originError ? 'alert' : undefined}>
+              {conversion?.originError ?? <>The OpenAPI supplies <code>{relativeServer}</code>. Enter the scheme and host.</>}
+            </p>
+          </div>}
           <p className="pane-hint" role={uploadError || result?.error ? 'alert' : 'status'}>
-            {uploadError || result?.error || (empty ? 'Paste JSON or upload a file.' : !result ? 'Converting…' : 'JSON or YAML · 64 KiB max')}
+            {uploadError || result?.error || (!relativeServer && (empty ? 'Paste JSON or upload a file.' : !result ? 'Converting…' : 'JSON or YAML · 64 KiB max'))}
           </p>
         </section>
         <section className="bench-pane output-pane" aria-labelledby="output-title" aria-busy={!empty && !result}>
@@ -258,8 +273,9 @@ function Home() {
             </div>
             {code ? <Code text={code} /> : <div className="code-empty">
               <span aria-hidden="true">{'</>'}</span>
-              <strong>{conversion ? 'OpenAPI imported. No eligible reads.' : empty || result?.error ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
-              {conversion && <p>Check the operation details below.</p>}
+              <strong>{conversion?.relativeServer && (!origin || conversion.originError) ? 'Enter the API origin'
+                : conversion ? 'OpenAPI imported. No eligible reads.' : empty || result?.error ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
+              {conversion && !conversion.relativeServer && <p>Check the operation details below.</p>}
             </div>}
           </div>
           {options?.operation && <div className="pane-hint mapping-status">

@@ -2,6 +2,8 @@ export type QuickProtocol = 'A2A' | 'MCP'
 
 export interface QuickConversion {
   server?: string
+  relativeServer?: string
+  originError?: string
   mappings: { operation: string; method: string; path: string }[]
   excluded: { operation: string; reason: string }[]
   operation?: string

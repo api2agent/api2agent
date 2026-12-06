@@ -313,6 +313,20 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 .code-empty p { margin: 0; color: #d9c7eb; font-size: .85rem; }
 .pane-hint { min-height: 21px; margin: 8px 0 0; color: var(--muted); font-size: .79rem; }
 .pane-hint[role="alert"] { color: #a3214f; }
+.source-origin { display: grid; gap: 5px; margin-top: 12px; }
+.source-origin label { font-size: .85rem; font-weight: 650; }
+.source-origin input {
+  min-width: 0;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+.source-origin input:focus-visible { outline: 2px solid #8648dc; outline-offset: 2px; }
+.source-origin .pane-hint { margin: 0; overflow-wrap: anywhere; }
 .mapping-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .mapping-status > span:first-child { width: 7px; height: 7px; background: #3b8974; border-radius: 50%; }
 .operation-choice {

@@ -213,8 +213,13 @@ final class CatalogNormalizer {
             throws InvalidOpenApiException {
         object(values);
         var responses = new ArrayList<Response>();
+        boolean hasDefault = mode == Mode.QUICK_EXAMPLES && values.has("default");
         for (var field : values.properties()) {
             String key = field.getKey();
+            if (hasDefault && key.equals("default")) {
+                string(field.getValue(), "description");
+                continue;
+            }
             require(key.matches("[2-5][0-9]{2}"), "Unsupported response status mapping.");
             var value = field.getValue();
             fields(value, "description", "content");
@@ -233,6 +238,8 @@ final class CatalogNormalizer {
             }
         }
         require(responses.stream().anyMatch(response -> response.status() < 300), "Expected a success response.");
+        require(!hasDefault || responses.stream().anyMatch(response -> response.status() < 300 && response.schema() != null),
+                "A default response requires an explicit JSON success schema in quick conversion.");
         responses.sort(Comparator.comparingInt(Response::status));
         return responses;
     }
@@ -267,7 +274,7 @@ final class CatalogNormalizer {
         for (var value : values) {
             fields(value, "url", "description");
             String url = string(value, "url");
-            if (!url.equals("/")) {
+            if (!url.equals("/") || mode == Mode.QUICK_EXAMPLES) {
                 urls.add(server(url));
             }
         }
@@ -276,6 +283,10 @@ final class CatalogNormalizer {
 
     private String server(String url) throws InvalidOpenApiException {
         if (mode == Mode.QUICK_EXAMPLES) {
+            if (url.startsWith("/")) {
+                require(url.length() <= 2048 && CatalogExporter.serverPath(url), "Unsupported relative server path.");
+                return url;
+            }
             if (url.regionMatches(true, 0, "http://", 0, 7)) return CatalogExporter.httpUrl("http" + url.substring(4));
             if (url.regionMatches(true, 0, "https://", 0, 8)) return CatalogExporter.httpsUrl("https" + url.substring(5));
         }

@@ -132,10 +132,14 @@ final class CatalogExporter {
         require(value.length() <= 2048 && scheme.equals(uri.getScheme()) && uri.getHost() != null
                 && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null
                 && (uri.getPort() == -1 || uri.getPort() >= 1 && uri.getPort() <= 65535)
-                && path != null && path.matches("(?:/[A-Za-z0-9_-][A-Za-z0-9._~-]*)*/?"),
+                && serverPath(path),
                 "Expected a concrete " + label + " URL without credentials, query or fragment.");
         require(uri.getRawAuthority().equals(uri.getHost() + (uri.getPort() == -1 ? "" : ":" + uri.getPort())),
                 "Unsupported server authority syntax.");
         return uri.toASCIIString();
+    }
+
+    static boolean serverPath(String path) {
+        return path != null && path.matches("(?:/[A-Za-z0-9_-][A-Za-z0-9._~-]*)*/?");
     }
 }

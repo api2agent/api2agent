@@ -142,6 +142,18 @@ paths:
   assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isEnabled(), true)
   await page.getByText('Run this project', { exact: true }).click()
   await page.getByText('AGENT_ALLOW_REMOTE_HTTP=true', { exact: true }).waitFor()
+  orderSpec.servers[0].url = '/v2'
+  orderSpec.paths['/orders/{id}'].get.responses.default = { description: 'Unexpected error' }
+  await source.fill(JSON.stringify(orderSpec))
+  const apiOrigin = page.getByRole('textbox', { name: 'API origin' })
+  await apiOrigin.waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isDisabled(), true)
+  await apiOrigin.fill('https://orders.example.test/other')
+  await page.getByText('Enter an HTTP or HTTPS origin with no path, query, credentials or fragment.', { exact: true }).waitFor()
+  await apiOrigin.fill('https://orders.example.test')
+  await generated.filter({ hasText: '/v2/orders/{id}' }).waitFor()
+  await page.getByText('orders.example.test', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isEnabled(), true)
   delete orderSpec.paths['/orders/{id}'].get.responses['200'].content['application/json']
   await source.fill(JSON.stringify(orderSpec))
   await page.getByText('OpenAPI imported. No eligible reads.', { exact: true }).waitFor()
