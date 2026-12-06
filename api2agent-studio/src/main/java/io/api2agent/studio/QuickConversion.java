@@ -29,20 +29,21 @@ final class QuickConversion {
     private QuickConversion() {}
 
     static ObjectNode preview(ObjectNode input) throws Exception {
-        fields(input, "filename", "source", "protocol", "format", "language", "operation");
+        fields(input, "filename", "source", "protocol", "format", "language", "operation", "sourceOrigin");
         var protocol = text(input, "protocol");
         if (!PROTOCOLS.contains(protocol)) throw new IllegalArgumentException("Select one supported protocol.");
         if (input.has("language")) {
-            fields(input, "filename", "source", "protocol", "language", "operation");
+            fields(input, "filename", "source", "protocol", "language", "operation", "sourceOrigin");
             return ExampleConversion.preview(text(input, "filename"), text(input, "source"), protocol,
-                    text(input, "language"), input.has("operation") ? text(input, "operation") : null);
+                    text(input, "language"), input.has("operation") ? text(input, "operation") : null,
+                    input.has("sourceOrigin") ? text(input, "sourceOrigin") : null);
         }
-        if (input.has("operation")) throw new IllegalArgumentException("Choose a target language.");
+        if (input.has("operation") || input.has("sourceOrigin")) throw new IllegalArgumentException("Choose a target language.");
         if (input.has("format")) {
             if (!protocol.equals("A2A") || !text(input, "format").equals("JAVA_A2A")) {
                 throw new IllegalArgumentException("Unsupported code format.");
             }
-            return ExampleConversion.preview(text(input, "filename"), text(input, "source"), protocol, null, null);
+            return ExampleConversion.preview(text(input, "filename"), text(input, "source"), protocol, null, null, null);
         }
         var upload = input.deepCopy();
         upload.remove("protocol");

@@ -66,6 +66,54 @@ class NativeJavaConversionTest {
     }
 
     @Test
+    void resolvesRelativeServerWithAnExplicitOriginAndIgnoresDefaultForTypedReads() throws Exception {
+        var source = CUSTOMER.replace("http://localhost:8081", "/api/v3")
+                .replace("\"200\": {\"description\": \"Customer found\"}", """
+                        "200": {"description": "Customer", "content": {
+                          "application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string"}}}}
+                        }},
+                        "default": {"description": "Unexpected status"}
+                        """);
+        var document = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(source);
+        document.withObject("/paths").putObject("/session/logout").putObject("get").put("operationId", "logout")
+                .putObject("responses").putObject("200").put("description", "Session ended");
+        document.withObject("/paths/~1session~1logout/get/responses").putObject("default").put("description", "Unexpected status");
+        var input = JSON.createObjectNode().put("filename", "customers.json").put("source", document.toString())
+                .put("language", "java").put("protocol", "A2A");
+        assertTrue(QuickConversion.preview(input).path("relativeServer").isTextual());
+        assertFalse(QuickConversion.preview(input).has("project"));
+        input.put("sourceOrigin", "https://api.example.test/");
+        for (var protocol : java.util.List.of("A2A", "MCP")) {
+            var result = QuickConversion.preview(input.put("protocol", protocol));
+            assertEquals(1, result.path("mappings").size());
+            assertEquals("https://api.example.test/api/v3", result.path("server").asText());
+            assertEquals("/api/v3/customers/{id}", result.at("/mappings/0/path").asText());
+            assertEquals("logout", result.at("/excluded/0/operation").asText());
+            var rest = unzip(result.path("project").asText()).get("src/main/java/example/agent/RestAccess.java");
+            assertTrue(rest.contains("case 200 -> new Output"));
+            assertTrue(rest.contains("default -> throw new IOException()"));
+        }
+        for (var invalid : java.util.List.of("https://user@api.example.test", "https://api.example.test/other", "https://api.example.test?a=1",
+                "https://api.example.test/#anchor", "file:///local", "http://169.254.169.254", "https://api.example.test:65536")) {
+            var result = QuickConversion.preview(input.put("sourceOrigin", invalid));
+            assertFalse(result.has("project"), invalid);
+            assertTrue(result.path("originError").isTextual(), invalid);
+        }
+        input.put("sourceOrigin", "https://api.example.test");
+        for (var invalid : java.util.List.of("//other.example.test/v3", "/v3/../v4", "/v3?other=1", "/%2fv3")) {
+            var result = QuickConversion.preview(input.put("source", source.replace("/api/v3", invalid)));
+            assertFalse(result.has("project"), invalid);
+            assertFalse(result.has("relativeServer"), invalid);
+        }
+        var absolute = source.replace("/api/v3", "https://fixed.example.test/api/v3");
+        var fixed = QuickConversion.preview(input.put("source", absolute));
+        assertEquals("https://fixed.example.test/api/v3", fixed.path("server").asText());
+        assertFalse(fixed.has("relativeServer"));
+        var legacy = convert(source.replace("/api/v3", "https://api.example.test/api/v3"), "A2A");
+        assertFalse(legacy.has("project"));
+    }
+
+    @Test
     void convertsBoundedReadsOverBothSchemesAndSelectsJsonFromMixedMedia() throws Exception {
         var source = CUSTOMER.replace("http://localhost:8081", "http://orders.example.test/v2")
                 .replace("\"type\": \"integer\"", """

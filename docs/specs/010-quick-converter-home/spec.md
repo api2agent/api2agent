@@ -9,6 +9,7 @@ The local CLI opens a two-panel converter with pasted OpenAPI JSON or a dropped 
 | SPEC-010/AC9 | Python, Java and Node.js implement both A2A and MCP. Go, C# and Rust implement A2A. Changing the input, operation, protocol or language updates the code. The first eligible operation is selected automatically. The main file shows the converted skill or tool and the REST request. Copy returns that file. Download packages it with dependencies, any helpers, run instructions and sample input. |
 | SPEC-010/AC10 | The homepage uses the anonymous read and projection policy in AC8 with the compatibility rules in AC11. A2A exposes discovery and synchronous HTTP+JSON messaging on loopback. MCP exposes a tool over stdio. Protocol implementations run independently in their target language. Prefer official SDKs where practical. Existing launcher and Java format requests retain their original conversion policy. |
 | SPEC-010/AC11 | The homepage generates examples for concrete HTTP and HTTPS DNS sources and HTTP loopback sources. It preserves inclusive integer minimum and maximum path constraints and selects a declared JSON response when another media type is also offered. Every generated client requests JSON. Remote plain HTTP requires explicit runtime opt-in and pinned public IPv4 peers. Conversion completes before runtime settings are supplied. Plain HTTP does not grant access to undeclared response bodies outside IPv4 loopback. |
+| SPEC-010/AC12 | When a supported read declares a root-relative server path, the homepage requests an explicit HTTP or HTTPS API origin. The native example uses the validated origin and preserves the declared path prefix. Absolute server declarations keep their own origins. For a read with an explicit JSON success schema, a default response remains unexposed and the example continues to reject undeclared statuses. |
 
 Implementation proceeds from the shared operation selector and generation tests to language templates, then the two-panel UI, packaged browser checks and local protocol invocations.
 
@@ -29,10 +30,13 @@ Implementation proceeds from the shared operation selector and generation tests 
 2. Add the CLI entry for the generated source. It reads a bounded preview from standard input, validates the review, applies explicit peer approval and starts the shared local runtime. Exercise the resulting HTTPS listener with independent A2A and MCP clients.
 3. Implement separate frontend entry and script templates. Verify input, output, downloads, the Studio handoff and keyboard/mobile layout on the packaged launcher.
 4. Verify a Petstore-shaped read over HTTP and HTTPS. Check mixed response media, path bounds, download instructions and rejection of authenticated operations. Test the generated runtimes with a loopback fixture and confirm that remote HTTP requires both opt-in and approved peers.
+5. Verify the origin prompt with a root-relative server and a default response. Confirm that the resolved prefix is used in the example, and that supplying an origin neither overrides existing absolute servers nor makes untyped operations with a default response eligible.
 
 ## Run an example
 
 Paste or upload OpenAPI, select a protocol and language, then choose a read operation below the code. Download the project and unzip it. The README lists the required toolchain, upstream settings and run command. Start the upstream service first if the document uses a loopback URL.
+
+If the document declares only a server path such as `/api/v3`, enter the scheme and host in **API origin**. Keep the path in the OpenAPI document. For the Petstore 3 example, enter `https://petstore3.swagger.io`.
 
 For a remote HTTP source, set `AGENT_ALLOW_REMOTE_HTTP=true` to permit an unencrypted connection. Both remote schemes require `AGENT_UPSTREAM_PEERS` with the approved public IPv4 addresses for the selected source. Use plain HTTP examples with public data only.
 

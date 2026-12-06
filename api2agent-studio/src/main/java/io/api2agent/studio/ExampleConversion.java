@@ -30,7 +30,7 @@ final class ExampleConversion {
 
     private ExampleConversion() {}
 
-    static ObjectNode preview(String filename, String source, String protocol, String language, String requested)
+    static ObjectNode preview(String filename, String source, String protocol, String language, String requested, String sourceOrigin)
             throws IOException {
         boolean legacy = language == null;
         var target = ExampleProject.target(legacy ? "java" : language, protocol);
@@ -46,17 +46,31 @@ final class ExampleConversion {
         var mappings = result.putArray("mappings");
         var excluded = result.putArray("excluded");
         var selected = new ArrayList<Route>();
+        String origin = validatedOrigin(sourceOrigin);
         String server = null;
         for (var operation : catalog.operations()) {
             String upstream = operation.serverOptions().size() == 1 ? operation.serverOptions().getFirst() : null;
             String reason = exclusion(operation, upstream, legacy ? server : null, legacy ? selected.size() : 0, legacy, protocol);
+            if (reason == null && upstream.startsWith("/")) {
+                if (!result.has("relativeServer")) result.put("relativeServer", upstream);
+                if (origin == null) {
+                    if (sourceOrigin != null) {
+                        result.put("originError", "Enter an HTTP or HTTPS origin with no path, query, credentials or fragment.");
+                    }
+                    reason = "Enter an API origin for the relative server.";
+                } else if (origin.length() + upstream.length() > 2048) {
+                    reason = "The resolved server URL is too long.";
+                } else {
+                    upstream = origin + upstream;
+                }
+            }
             if (reason != null) {
                 excluded.addObject().put("operation", operation.operationId()).put("reason", reason);
                 continue;
             }
             server = upstream;
             var path = URI.create(server).getRawPath().replaceFirst("/$", "") + operation.pathTemplate();
-            selected.add(new Route(operation, path, ranges(operation)));
+            selected.add(new Route(operation, path, server, ranges(operation)));
             mappings.addObject().put("operation", operation.operationId()).put("method", operation.method()).put("path", path);
         }
         if (requested != null) {
@@ -65,7 +79,7 @@ final class ExampleConversion {
         }
         if (selected.isEmpty()) return result;
         var first = selected.getFirst();
-        String base = first.operation().serverOptions().getFirst();
+        String base = first.server();
         String version = readable(catalog.version(), "1.0.0", 40);
         var values = parameters(title, version, base, first);
         if (target.language().equals("java")) addJava(values, legacy ? selected : List.of(first));
@@ -84,7 +98,9 @@ final class ExampleConversion {
                     .map(Diagnostic::message).findFirst().orElse("Unsupported OpenAPI mapping");
         }
         if (!QuickConversion.allowsAnonymous(operation)) return "Credentials required";
-        if (upstream == null || !supportedHost(URI.create(upstream))) return "Choose one HTTP or HTTPS server";
+        if (upstream == null || !upstream.startsWith("/") && !supportedHost(URI.create(upstream))) {
+            return "Choose one HTTP or HTTPS server";
+        }
         if (selected != null && !selected.equals(upstream)) return "Different upstream destination";
         if (count >= 24) return "Quick conversion limit reached";
         if (operation.requestBody() != null) return "Request bodies require review";
@@ -116,6 +132,25 @@ final class ExampleConversion {
         return "http".equals(upstream.getScheme())
                 && ("localhost".equalsIgnoreCase(upstream.getHost()) || "127.0.0.1".equals(upstream.getHost()))
                 || upstream.getHost().matches("(?i)[a-z0-9][a-z0-9.-]*\\.[a-z][a-z0-9-]*");
+    }
+
+    private static String validatedOrigin(String input) {
+        if (input == null || input.length() > 512) return null;
+        try {
+            var origin = URI.create(input.strip());
+            String scheme = origin.getScheme();
+            String host = origin.getHost();
+            int port = origin.getPort();
+            if (!("http".equals(scheme) || "https".equals(scheme)) || host == null || !supportedHost(origin)
+                    || origin.getRawQuery() != null || origin.getRawFragment() != null || origin.getRawUserInfo() != null
+                    || !(origin.getRawPath().isEmpty() || origin.getRawPath().equals("/"))
+                    || (port != -1 && (port < 1 || port > 65535))) return null;
+            String authority = host + (port == -1 ? "" : ":" + port);
+            if (!authority.equals(origin.getRawAuthority())) return null;
+            return scheme + "://" + authority;
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
     }
 
     private static Map<String, IntegerRange> ranges(Operation operation) throws IOException {
@@ -259,6 +294,6 @@ final class ExampleConversion {
         return literal.append('"').toString();
     }
 
-    private record Route(Operation operation, String path, Map<String, IntegerRange> ranges) {}
+    private record Route(Operation operation, String path, String server, Map<String, IntegerRange> ranges) {}
     private record IntegerRange(long minimum, long maximum) {}
 }
