@@ -66,6 +66,30 @@ class NativeJavaConversionTest {
     }
 
     @Test
+    void explainsIneligiblePublicHttpAndMixedResponseMedia() throws Exception {
+        var source = CUSTOMER.replace("http://localhost:8081", "http://orders.example.test/v2")
+                .replace("\"200\": {\"description\": \"Customer found\"}", """
+                        "200": {"description": "Order found", "content": {
+                          "application/xml": {"schema": {"type": "object"}},
+                          "application/json": {"schema": {"type": "object"}}
+                        }}
+                        """);
+        for (var protocol : java.util.List.of("A2A", "MCP")) {
+            var input = JSON.createObjectNode().put("filename", "orders.json")
+                    .put("source", source).put("protocol", protocol).put("language", "java");
+            var result = QuickConversion.preview(input);
+            assertFalse(result.has("project"));
+            assertEquals("Use HTTPS for remote servers. HTTP is supported only on localhost or 127.0.0.1.",
+                    result.at("/excluded/0/reason").asText());
+            input.put("source", source.replace("http://", "https://"));
+            result = QuickConversion.preview(input);
+            assertFalse(result.has("project"));
+            assertEquals("Response content must declare application/json as its only media type.",
+                    result.at("/excluded/0/reason").asText());
+        }
+    }
+
+    @Test
     void csharpEscapesLineSeparatorsInDeclaredResponseFields() throws Exception {
         var source = CUSTOMER.replace("\"200\": {\"description\": \"Customer found\"}", """
                 "200": {"description": "Customer", "content": {"application/json": {

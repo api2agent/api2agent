@@ -124,6 +124,15 @@ paths:
   await generated.filter({ hasText: '/v1/count' }).waitFor()
   await page.getByText('1 operation needs review', { exact: true }).click()
   await page.getByText('Write operation', { exact: true }).waitFor()
+  await source.fill(JSON.stringify({
+    openapi: '3.0.0',
+    info: { title: 'Orders', version: '1' },
+    servers: [{ url: 'http://orders.example.test/v2' }],
+    paths: { '/orders': { get: { operationId: 'listOrders', responses: { '204': { description: 'Ready' } } } } },
+  }))
+  await page.getByText('OpenAPI imported. No eligible reads.', { exact: true }).waitFor()
+  await page.getByText('Use HTTPS for remote servers. HTTP is supported only on localhost or 127.0.0.1.', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isDisabled(), true)
   await page.getByRole('button', { name: 'Studio Pro', exact: true }).click()
   await screen('01-import', 'Import your OpenAPI', false)
   assert.equal(new URL(page.url()).hash, '')
