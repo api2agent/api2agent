@@ -360,3 +360,10 @@ The maintainer approved protected reads using a configured header API key over H
 - The new coverage test failed before the parameter and authentication changes. `mvn -o -B -ntp verify` passes with the added tests for full operation reporting, protected alternatives and rejection of an unsupported combined requirement. The Studio type check, production build, 24 frontend tests and npm runtime dependency audit passed.
 - The official Petstore 3 JSON produced 19 operations in all nine generator targets. Four were available and 15 were excluded. Chromium verified the counts and exclusion details at a narrow viewport and downloaded example projects for user lookup and inventory. The excluded operations comprised 11 writes, two OAuth-only searches and two session operations.
 - Native verification used synthetic services and credentials. It covered string path rejection, int32 map projection, caller authentication and HTTPS with pinned peers. No Petstore operations were called. Rust enabled the raw JSON feature of its existing pinned JSON parser to filter map values without floating-point rounding.
+
+## Single-checkout development workflow on 7 December 2026
+
+The maintainer approved using one checkout on `develop`. Start each feature branch in that checkout, merge it into `develop` after local checks, verify the integrated result and delete the local feature branch.
+
+- Removed 11 linked worktrees and pruned one stale registration. A verified local archive preserves 30 uncommitted files from six worktrees.
+- Confirmed all 55 existing feature branch tips were reachable from `develop` with `git for-each-ref --merged=develop` before deleting the branches using `git branch -d`.
