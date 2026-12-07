@@ -228,13 +228,13 @@ function Home() {
               onChange={event => changeSource({ ...input, source: event.target.value })} />
           </div>
           {relativeServer && <div className="source-origin">
-            <label htmlFor="source-origin">API origin</label>
+            <label htmlFor="source-origin">API origin (optional)</label>
             <input id="source-origin" type="text" inputMode="url" autoCapitalize="off" autoComplete="off" spellCheck={false}
               placeholder="https://api.example.com" maxLength={512} value={sourceOrigin}
               aria-describedby="source-origin-hint" aria-invalid={Boolean(conversion?.originError)}
               onChange={event => { setSourceOrigin(event.target.value); setOperation(undefined); setNotice('') }} />
             <p id="source-origin-hint" className="pane-hint" role={conversion?.originError ? 'alert' : undefined}>
-              {conversion?.originError ?? <>The OpenAPI supplies <code>{relativeServer}</code>. Enter the scheme and host.</>}
+              {conversion?.originError ?? 'Leave blank to set the origin when running the project.'}
             </p>
           </div>}
           <p className="pane-hint" role={uploadError || result?.error ? 'alert' : 'status'}>
@@ -273,7 +273,7 @@ function Home() {
             </div>
             {code ? <Code text={code} /> : <div className="code-empty">
               <span aria-hidden="true">{'</>'}</span>
-              <strong>{conversion?.relativeServer && (!origin || conversion.originError) ? 'Enter the API origin'
+              <strong>{conversion?.originError ? 'Check the API origin'
                 : conversion ? 'OpenAPI imported. No eligible reads.' : empty || result?.error ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
               {conversion && !conversion.relativeServer && <p>Check the operation details below.</p>}
             </div>}
@@ -287,6 +287,7 @@ function Home() {
               </option>)}
             </select>
             {upstream && <span>{upstream.host}</span>}
+            {conversion?.originAtRuntime && <span>Origin set at runtime</span>}
           </div>}
         </section>
       </div>
@@ -299,6 +300,7 @@ function Home() {
         {code && conversion?.run && <details>
           <summary>Run this project</summary>
           <p>Unzip the project. See README.md for upstream settings and the sample request.</p>
+          {conversion.originAtRuntime && <p>Set <code>AGENT_UPSTREAM_ORIGIN</code> to the API origin before running.</p>}
           {remoteHttp && <p>Set <code>AGENT_ALLOW_REMOTE_HTTP=true</code> and <code>AGENT_UPSTREAM_PEERS</code> to run this remote HTTP example.</p>}
           <code className="run-command">{conversion.run}</code>
           {protocol === 'A2A' && <p>Agent Card <code>http://127.0.0.1:8080/.well-known/agent-card.json</code></p>}

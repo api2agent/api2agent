@@ -8,7 +8,7 @@ var skill = new AgentSkill
     Tags = ["rest-read"]
 };
 
-var server = new Uri(@@SERVER@@);
+var server = Support.ResolveOrigin(@@SERVER@@);
 using var client = Support.CreateClient(server);
 var app = Support.CreateAgent(@@TITLE@@, skill);
 

@@ -6,8 +6,9 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
-from support import LIMIT, read_api, request_path
+from support import LIMIT, read_api, request_path, resolve_origin
 
+upstream = resolve_origin(@@SERVER@@)
 server = Server(@@TITLE@@)
 tool = Tool(name=@@ID@@, description=@@SUMMARY@@, inputSchema=json.loads(@@SCHEMA_TEXT@@))
 
@@ -26,7 +27,7 @@ async def call_tool(name, arguments):
     except ValueError:
         raise ValueError("Invalid tool arguments.") from None
     try:
-        result = await asyncio.to_thread(read_api, @@METHOD@@, @@SERVER@@, path, @@OUTPUTS@@)
+        result = await asyncio.to_thread(read_api, @@METHOD@@, upstream, path, @@OUTPUTS@@)
         return result if isinstance(result, dict) else [TextContent(type="text", text=json.dumps(result))]
     except Exception:
         raise ValueError("The upstream API did not return an approved response.") from None

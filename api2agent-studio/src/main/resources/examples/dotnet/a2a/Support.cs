@@ -156,6 +156,23 @@ static class Support
         _ => false
     };
 
+    public static Uri ResolveOrigin(string server)
+    {
+        if (server.Length != 0) return new Uri(server);
+
+        var configured = Environment.GetEnvironmentVariable("AGENT_UPSTREAM_ORIGIN");
+        if (configured is { Length: > 0 and <= 512 })
+        {
+            var input = configured.Trim();
+            var authority = Regex.Match(input, @"\Ahttps?://(?<host>[A-Za-z0-9.-]+)(?::[1-9][0-9]{0,4})?/?\z");
+            if (authority.Success && Uri.TryCreate(input, UriKind.Absolute, out var origin)
+                && origin.Host.Equals(authority.Groups["host"].Value, StringComparison.OrdinalIgnoreCase)
+                && (IsHttpLoopback(origin) || Regex.IsMatch(origin.Host, @"\A(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?\z")))
+                return origin;
+        }
+        throw new InvalidOperationException("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin with no path, query, credentials or fragment.");
+    }
+
     public static HttpClient CreateClient(Uri origin)
     {
         var peers = ApprovedPeers(origin);

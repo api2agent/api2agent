@@ -80,13 +80,28 @@ class NativeJavaConversionTest {
         document.withObject("/paths/~1session~1logout/get/responses").putObject("default").put("description", "Unexpected status");
         var input = JSON.createObjectNode().put("filename", "customers.json").put("source", document.toString())
                 .put("language", "java").put("protocol", "A2A");
-        assertTrue(QuickConversion.preview(input).path("relativeServer").isTextual());
-        assertFalse(QuickConversion.preview(input).has("project"));
+        for (var protocol : java.util.List.of("A2A", "MCP")) {
+            for (var language : java.util.List.of("java", "python", "node", "go", "dotnet", "rust")) {
+                if (protocol.equals("MCP") && java.util.Set.of("go", "dotnet", "rust").contains(language)) continue;
+                var deferred = QuickConversion.preview(input.put("protocol", protocol).put("language", language));
+                assertEquals("/api/v3", deferred.path("relativeServer").asText());
+                assertFalse(deferred.has("server"));
+                assertTrue(deferred.path("originAtRuntime").asBoolean());
+                assertEquals("/api/v3/customers/{id}", deferred.at("/mappings/0/path").asText());
+                var files = unzip(deferred.path("project").asText());
+                assertEquals(deferred.path("code").asText(), files.get(deferred.path("file").asText()));
+                assertTrue(files.get("README.md").contains("AGENT_UPSTREAM_ORIGIN"));
+                assertTrue(files.values().stream().anyMatch(file -> file.contains("AGENT_UPSTREAM_ORIGIN")
+                        && !file.equals(files.get("README.md"))), language);
+            }
+        }
+        input.put("language", "java");
         input.put("sourceOrigin", "https://api.example.test/");
         for (var protocol : java.util.List.of("A2A", "MCP")) {
             var result = QuickConversion.preview(input.put("protocol", protocol));
             assertEquals(1, result.path("mappings").size());
             assertEquals("https://api.example.test/api/v3", result.path("server").asText());
+            assertFalse(result.has("originAtRuntime"));
             assertEquals("/api/v3/customers/{id}", result.at("/mappings/0/path").asText());
             assertEquals("logout", result.at("/excluded/0/operation").asText());
             var rest = unzip(result.path("project").asText()).get("src/main/java/example/agent/RestAccess.java");

@@ -23,12 +23,23 @@ const SAFE_INTEGER: u64 = 9007199254740991;
 const RULES: &str = @@RULES_TEXT@@;
 const OUTPUTS: &str = @@OUTPUTS_TEXT@@;
 
+#[derive(Clone)]
+struct Upstream {
+    client: Client,
+    origin: String,
+}
+
 pub async fn serve(title: &str, skill: AgentSkill) -> io::Result<()> {
-    let client = upstream_client().ok_or_else(|| {
+    let origin = upstream_origin()?;
+    let client = upstream_client(&origin).ok_or_else(|| {
         io::Error::other(
             "Use loopback HTTP or set AGENT_UPSTREAM_PEERS to approved public IPv4 addresses. Remote HTTP also requires AGENT_ALLOW_REMOTE_HTTP=true.",
         )
     })?;
+    let upstream = Upstream {
+        client,
+        origin: origin.as_str().trim_end_matches('/').into(),
+    };
     let card = AgentCard {
         name: title.into(),
         description: skill.description.clone(),
@@ -49,7 +60,7 @@ pub async fn serve(title: &str, skill: AgentSkill) -> io::Result<()> {
         .route("/.well-known/agent-card.json", get(async move || Json(card)))
         .route("/message:send", post(send_message))
         .layer(middleware::from_fn(local))
-        .with_state(client);
+        .with_state(upstream);
     axum::serve(tokio::net::TcpListener::bind(ADDRESS).await?, app).await
 }
 
@@ -78,7 +89,7 @@ fn media_type(headers: &HeaderMap) -> Option<&'static str> {
     [JSON, "application/a2a+json"].into_iter().find(|kind| media.eq_ignore_ascii_case(kind))
 }
 
-async fn send_message(State(client): State<Client>, request: Request) -> Response {
+async fn send_message(State(upstream): State<Upstream>, request: Request) -> Response {
     let Some(media) = media_type(request.headers()) else {
         return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "INVALID_ARGUMENT", "Send JSON.");
     };
@@ -89,7 +100,7 @@ async fn send_message(State(client): State<Client>, request: Request) -> Respons
     let Some((path, context)) = body.ok().and_then(Result::ok).and_then(|bytes| invocation(&bytes)) else {
         return error(StatusCode::BAD_REQUEST, "INVALID_ARGUMENT", "Send one user data part with valid arguments.");
     };
-    let Some(data) = invoke(&client, &path).await else {
+    let Some(data) = invoke(&upstream.client, &upstream.origin, &path).await else {
         return error(StatusCode::BAD_GATEWAY, "UNAVAILABLE", "The upstream API did not return an approved response.");
     };
     let mut reply = Message::new(Role::Agent, vec![Part::data(data)]);
@@ -180,13 +191,57 @@ pub async fn project(mut response: reqwest::Response) -> Option<Value> {
     Some(Value::Object(data))
 }
 
-fn upstream_client() -> Option<Client> {
-    let origin = Url::parse(SERVER).ok()?;
+fn upstream_origin() -> io::Result<Url> {
+    if !SERVER.is_empty() {
+        return Url::parse(SERVER).map_err(|_| io::Error::other("Invalid generated read."));
+    }
+    env::var("AGENT_UPSTREAM_ORIGIN")
+        .ok()
+        .and_then(|setting| parse_origin_setting(setting.trim()))
+        .ok_or_else(|| {
+            io::Error::other("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin with only the host and optional port.")
+        })
+}
+
+fn parse_origin_setting(setting: &str) -> Option<Url> {
+    let (scheme, authority) = setting.strip_suffix('/').unwrap_or(setting).split_once("://")?;
+    if !matches!(scheme, "http" | "https") {
+        return None;
+    }
+    let host = match authority.split_once(':') {
+        Some((host, port)) => {
+            let number = port.parse::<u16>().ok()?;
+            if number == 0 || port != number.to_string() {
+                return None;
+            }
+            host
+        }
+        None => authority,
+    };
+    let loopback = scheme == "http" && (host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1");
+    if !loopback && !is_dns_host(host) {
+        return None;
+    }
+    Url::parse(setting).ok()
+}
+
+fn is_dns_host(host: &str) -> bool {
+    let Some((_, suffix)) = host.rsplit_once('.') else { return false; };
+    host.len() <= 253 && suffix.starts_with(|c: char| c.is_ascii_alphabetic())
+        && host.split('.').all(|label| {
+            label.len() <= 63
+                && label.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && label.ends_with(|c: char| c.is_ascii_alphanumeric())
+                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+}
+
+fn upstream_client(origin: &Url) -> Option<Client> {
     let host = origin.host_str()?;
     if !origin.username().is_empty() || origin.password().is_some() {
         return None;
     }
-    let peers = if is_loopback_http(&origin) {
+    let peers = if is_loopback_http(origin) {
         vec![Ipv4Addr::LOCALHOST]
     } else {
         let allowed_scheme = origin.scheme() == "https"

@@ -37,6 +37,7 @@ var rules = settings[map[string]integerRange](@@RULES_TEXT@@)
 var outputs = settings[map[string]any](@@OUTPUTS_TEXT@@)
 var rejected = errors.New("invalid request or upstream response")
 var dnsHost = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*$`)
+var originDNSHost = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 
 func settings[T any](text string) T {
 	var values T
@@ -47,7 +48,9 @@ func settings[T any](text string) T {
 }
 
 func serve(title string, skill a2a.AgentSkill) {
-	client := upstreamClient()
+	origin := upstreamOrigin()
+	client := upstreamClient(origin)
+	base := strings.TrimSuffix(origin.String(), "/")
 	card := a2a.AgentCard{
 		Name: title, Description: skill.Description, Version: "1.0.0",
 		SupportedInterfaces: []*a2a.AgentInterface{a2a.NewAgentInterface("http://"+address, a2a.TransportProtocolHTTPJSON)},
@@ -86,7 +89,7 @@ func serve(title string, skill a2a.AgentSkill) {
 			fail(400, "INVALID_ARGUMENT", "Send one user data part with valid arguments.")
 			return
 		}
-		result, err := invoke(r.Context(), client, path)
+		result, err := invoke(r.Context(), client, base, path)
 		if err != nil {
 			fail(502, "UNAVAILABLE", "The upstream API did not return an approved response.")
 			return
@@ -227,9 +230,42 @@ func matches(value, kind any) bool {
 	return false
 }
 
-func upstreamClient() *http.Client {
-	origin, err := url.Parse(server)
-	if err != nil || origin.User != nil || (method != "GET" && method != "HEAD") {
+func upstreamOrigin() *url.URL {
+	configured := server
+	if configured == "" {
+		configured = strings.TrimSpace(os.Getenv("AGENT_UPSTREAM_ORIGIN"))
+	}
+	origin, err := url.Parse(configured)
+	if server == "" && (err != nil || !validOriginSetting(configured, origin)) {
+		log.Fatal("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin with only the host and optional port.")
+	}
+	if err != nil || origin.User != nil {
+		log.Fatal("Invalid generated read.")
+	}
+	return origin
+}
+
+func validOriginSetting(configured string, origin *url.URL) bool {
+	if origin.Scheme != "http" && origin.Scheme != "https" {
+		return false
+	}
+	host := origin.Hostname()
+	if !isLoopbackHTTP(origin) && (len(host) > 253 || !originDNSHost.MatchString(host)) {
+		return false
+	}
+	authority := host
+	if portText := origin.Port(); portText != "" {
+		port, err := strconv.Atoi(portText)
+		if err != nil || port < 1 || port > 65535 {
+			return false
+		}
+		authority += ":" + strconv.Itoa(port)
+	}
+	return strings.TrimSuffix(configured, "/") == origin.Scheme+"://"+authority
+}
+
+func upstreamClient(origin *url.URL) *http.Client {
+	if method != "GET" && method != "HEAD" {
 		log.Fatal("Invalid generated read.")
 	}
 	peer := "127.0.0.1"
@@ -265,7 +301,8 @@ func upstreamClient() *http.Client {
 }
 
 func isLoopbackHTTP(origin *url.URL) bool {
-	return origin.Scheme == "http" && (strings.EqualFold(origin.Hostname(), "localhost") || origin.Hostname() == "127.0.0.1")
+	host := strings.ToLower(origin.Hostname())
+	return origin.Scheme == "http" && (host == "localhost" || host == "127.0.0.1")
 }
 
 func publicPeer(ip netip.Addr) bool {

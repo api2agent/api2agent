@@ -70,6 +70,7 @@ public class PackagedStudioIT {
         }
 
         private void verify(URI launch) throws Exception {
+            verifyQuickConversion();
             var session = post("/session", JSON.createObjectNode().put("bootstrap", launch.getFragment().substring("bootstrap=".length())).toString());
             cookie = session.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
             csrf = JSON.readTree(session.body()).path("csrf").textValue();
@@ -98,6 +99,24 @@ public class PackagedStudioIT {
                         """.formatted(protocol, UUID.randomUUID()));
                 if (!"PASSED".equals(result.path("status").textValue()) || result.at("/body/body/id").asInt() != 123) {
                     throw new IOException("Packaged Studio did not verify the " + protocol + " fixture.");
+                }
+            }
+        }
+
+        private void verifyQuickConversion() throws Exception {
+            String source = """
+                    {"openapi":"3.0.4","info":{"title":"Orders","version":"1"},"servers":[{"url":"/api/v3"}],
+                     "paths":{"/orders":{"get":{"operationId":"listOrders","responses":{
+                       "200":{"description":"OK","content":{"application/json":{"schema":{"type":"object"}}}},
+                       "default":{"description":"Unexpected error"}}}}}}
+                    """;
+            for (var protocol : List.of("A2A", "MCP")) {
+                var input = JSON.createObjectNode().put("source", source).put("filename", "orders.json")
+                        .put("protocol", protocol).put("language", "java");
+                var output = json("/quick-convert", input.toString());
+                if (!output.path("originAtRuntime").asBoolean() || !output.path("project").isTextual()
+                        || !output.path("code").asText().contains("/api/v3/orders")) {
+                    throw new IOException("Packaged Studio failed to convert a pasted relative OpenAPI server.");
                 }
             }
         }

@@ -20,7 +20,7 @@ import org.springframework.web.client.RestClient;
 @SpringBootApplication
 @RestController
 public class Agent extends AgentProtocol {
-    private final RestAccess api = new RestAccess(@@SERVER@@);
+    private final RestAccess api = new RestAccess(@@JAVA_SERVER@@);
 
     public static void main(String[] args) {
         SpringApplication.run(Agent.class, args);

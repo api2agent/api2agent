@@ -24,14 +24,14 @@ async fn main() -> std::io::Result<()> {
     support::serve(@@TITLE@@, skill).await
 }
 
-async fn invoke(client: &Client, path: &str) -> Option<Value> {
+async fn invoke(client: &Client, origin: &str, path: &str) -> Option<Value> {
     let method = match METHOD {
         "GET" => Method::GET,
         "HEAD" => Method::HEAD,
         _ => return None,
     };
     let response = client
-        .request(method, format!("{SERVER}{path}"))
+        .request(method, format!("{origin}{path}"))
         .header("Accept", "application/json")
         .send()
         .await
