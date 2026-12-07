@@ -53,14 +53,12 @@ final class ExampleConversion {
             String reason = exclusion(operation, upstream, legacy ? server : null, legacy ? selected.size() : 0, legacy, protocol);
             if (reason == null && upstream.startsWith("/")) {
                 if (!result.has("relativeServer")) result.put("relativeServer", upstream);
-                if (origin == null) {
-                    if (sourceOrigin != null) {
-                        result.put("originError", "Enter an HTTP or HTTPS origin with no path, query, credentials or fragment.");
-                    }
-                    reason = "Enter an API origin for the relative server.";
-                } else if (origin.length() + upstream.length() > 2048) {
+                if (origin == null && sourceOrigin != null) {
+                    result.put("originError", "Enter an HTTP or HTTPS origin with no path, query, credentials or fragment.");
+                    reason = "The API origin is invalid.";
+                } else if (origin != null && origin.length() + upstream.length() > 2048) {
                     reason = "The resolved server URL is too long.";
-                } else {
+                } else if (origin != null) {
                     upstream = origin + upstream;
                 }
             }
@@ -187,7 +185,9 @@ final class ExampleConversion {
         var values = new LinkedHashMap<String, String>();
         values.put("TITLE", JSON.writeValueAsString(title));
         values.put("VERSION", JSON.writeValueAsString(version));
-        values.put("SERVER", JSON.writeValueAsString(uri.getScheme() + "://" + uri.getRawAuthority().toLowerCase(Locale.ROOT)));
+        String origin = uri.isAbsolute() ? uri.getScheme() + "://" + uri.getRawAuthority().toLowerCase(Locale.ROOT) : "";
+        values.put("SERVER", JSON.writeValueAsString(origin));
+        values.put("JAVA_SERVER", origin.isEmpty() ? "RestAccess.runtimeOrigin()" : values.get("SERVER"));
         values.put("ID", JSON.writeValueAsString(operation.operationId()));
         values.put("SUMMARY", JSON.writeValueAsString(readable(operation.summary(), operation.operationId(), 180)));
         values.put("PATH", JSON.writeValueAsString(route.path()));

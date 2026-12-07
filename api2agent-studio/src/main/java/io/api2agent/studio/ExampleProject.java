@@ -85,7 +85,12 @@ record ExampleProject(String language, String protocol, String main, String run,
 
     void attach(ObjectNode result, Map<String, String> values, Operation operation, String server,
                 Map<String, Long> sample) throws IOException {
-        result.put("server", server).put("file", main).put("operation", operation.operationId()).put("run", run);
+        if (server.startsWith("/")) {
+            result.put("originAtRuntime", true);
+        } else {
+            result.put("server", server);
+        }
+        result.put("file", main).put("operation", operation.operationId()).put("run", run);
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {
             for (var file : files.entrySet()) {
@@ -132,7 +137,11 @@ record ExampleProject(String language, String protocol, String main, String run,
         var uri = URI.create(server);
         boolean http = "http".equals(uri.getScheme());
         boolean local = http && ("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
-        String setup = local
+        String setup = !uri.isAbsolute()
+                ? "Set AGENT_UPSTREAM_ORIGIN to the API's HTTP or HTTPS scheme, host and optional port. "
+                    + "The example supplies " + server + " from the OpenAPI. Remote origins require AGENT_UPSTREAM_PEERS with "
+                    + "approved public IPv4 addresses. Remote HTTP also requires AGENT_ALLOW_REMOTE_HTTP=true."
+                : local
                 ? "Start the REST service at " + server + ". For a response without a schema, set "
                     + "AGENT_ALLOW_UNDECLARED_RESPONSE=true to include its local JSON body. The default returns the status."
                 : "Set AGENT_UPSTREAM_PEERS to the approved public IPv4 addresses for " + server + ", separated by commas.";

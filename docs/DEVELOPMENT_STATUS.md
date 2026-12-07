@@ -345,3 +345,10 @@ The supplied Petstore 3 document declares `/api/v3` as its server path. The home
 
 - The relative server regression failed before the origin prompt was implemented. The focused `NativeJavaConversionTest` run and packaged Studio integration passed after the change. The tests cover missing and invalid origins, ambiguous relative paths, existing absolute destinations and an ineligible logout operation.
 - Chromium imported the supplied document on a narrow screen, rejected an origin with an extra path, and downloaded A2A Java and MCP Python projects for `GET /api/v3/store/order/{orderId}` after the origin was entered. The converter made no outbound requests. Dependency manifests were unchanged.
+
+## Paste-only conversion on 7 December 2026
+
+The previous JAR reproduced a disabled download when the official Petstore 3 JSON was pasted without an API origin. The homepage now builds and downloads a native example immediately. Runtime configuration supplies the origin for the declared `/api/v3` prefix. A fixed origin supplied during conversion takes precedence.
+
+- The new regression first failed against the earlier behavior. `mvn -o -B -ntp verify` with `StudioBrowserFixture` ran 145 JVM and 24 frontend tests. The packaged Studio integration exercises A2A and MCP generation without an origin. Chromium verified clipboard-style paste and project download at a narrow viewport using the official Petstore 3 document and an empty origin.
+- Native runtime checks covered missing and invalid origins, fixed-origin precedence, path preservation and the existing network controls against synthetic loopback services. The generator made no requests to Petstore endpoints. Dependency manifests were unchanged.

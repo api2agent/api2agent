@@ -11,6 +11,21 @@ LIMIT = 65536
 SAFE_INTEGER = 9007199254740991
 
 
+def resolve_origin(server):
+    if server:
+        return server
+    configured = os.getenv("AGENT_UPSTREAM_ORIGIN", "")
+    match = re.fullmatch(r"(https?)://([A-Za-z0-9.-]+)(?::([1-9][0-9]{0,4}))?/?", configured.strip())
+    if len(configured) <= 512 and match:
+        scheme, host, port = match.groups()
+        host = host.lower()
+        local = scheme == "http" and host in ("localhost", "127.0.0.1")
+        dns = re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?", host)
+        if (local or dns) and (port is None or int(port) <= 65535):
+            return f"{scheme}://{host}" + (f":{port}" if port else "")
+    raise ValueError("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin.")
+
+
 def request_path(template, rules, arguments, allow_strings=False):
     if not isinstance(arguments, dict) or arguments.keys() != rules.keys():
         raise ValueError

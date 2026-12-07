@@ -20,8 +20,8 @@ func main() {
 	serve(@@TITLE@@, skill)
 }
 
-func invoke(ctx context.Context, client *http.Client, path string) (any, error) {
-	request, err := http.NewRequestWithContext(ctx, method, server+path, nil)
+func invoke(ctx context.Context, client *http.Client, origin string, path string) (any, error) {
+	request, err := http.NewRequestWithContext(ctx, method, origin+path, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -34,6 +34,34 @@ final class RestAccess implements AutoCloseable {
         client = restClient(http);
     }
 
+    static String runtimeOrigin() {
+        String configured = System.getenv().getOrDefault("AGENT_UPSTREAM_ORIGIN", "").strip();
+        if (configured.length() <= 512) {
+            try {
+                var uri = URI.create(configured);
+                boolean http = "http".equals(uri.getScheme());
+                String host = uri.getHost();
+                int port = uri.getPort();
+                if (host != null && (http || "https".equals(uri.getScheme()))
+                        && (host.matches("(?i)[a-z0-9][a-z0-9.-]*\\.[a-z][a-z0-9-]*")
+                            || http && ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host)))
+                        && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null
+                        && (uri.getRawPath().isEmpty() || uri.getRawPath().equals("/"))
+                        && (port == -1 || port >= 1 && port <= 65535)
+                        && (host + (port == -1 ? "" : ":" + port)).equals(uri.getRawAuthority())) {
+                    return uri.getScheme() + "://" + uri.getRawAuthority();
+                }
+            } catch (IllegalArgumentException invalid) {
+                throw invalidOrigin();
+            }
+        }
+        throw invalidOrigin();
+    }
+
+    private static IllegalStateException invalidOrigin() {
+        return new IllegalStateException("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin without a path.");
+    }
+
     Value read(RestClient.RequestHeadersSpec<?> requestSpec, String operation) throws IOException {
         return requestSpec.accept(MediaType.APPLICATION_JSON).exchange((request, response) -> {
             int status = response.getStatusCode().value();

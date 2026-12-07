@@ -5,6 +5,20 @@ import { isIPv4 } from "node:net";
 export const limit = 65536;
 export const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
+export function resolveOrigin(server) {
+  if (server) return server;
+  const configured = process.env.AGENT_UPSTREAM_ORIGIN ?? "";
+  const match = /^(https?):\/\/([A-Za-z0-9.-]+)(?::([1-9][0-9]{0,4}))?\/?$/.exec(configured.trim());
+  if (configured.length <= 512 && match) {
+    const [, scheme, hostname, port] = match;
+    const host = hostname.toLowerCase();
+    const local = scheme === "http" && ["localhost", "127.0.0.1"].includes(host);
+    const dns = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$/.test(host);
+    if ((local || dns) && (!port || Number(port) <= 65535)) return scheme + "://" + host + (port ? ":" + port : "");
+  }
+  throw new Error("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin.");
+}
+
 export function parseInput(bytes) {
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   return JSON.parse(text, (key, value, context) => {

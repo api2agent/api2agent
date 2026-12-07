@@ -1,7 +1,8 @@
 import { AgentCard } from "@a2a-js/sdk";
-import { readApi, requestPath } from "./support.mjs";
+import { readApi, requestPath, resolveOrigin } from "./support.mjs";
 import { serve } from "./transport.mjs";
 
+const upstream = resolveOrigin(@@SERVER@@);
 const skill = { id: @@ID@@, name: @@SUMMARY@@, description: @@SUMMARY@@, tags: ["rest-read"] };
 const card = AgentCard.fromJSON({
   name: @@TITLE@@,
@@ -18,5 +19,5 @@ const card = AgentCard.fromJSON({
 
 serve(card, args => {
   const path = requestPath(@@PATH@@, JSON.parse(@@RULES_TEXT@@), args, true);
-  return readApi(@@METHOD@@, @@SERVER@@, path, JSON.parse(@@OUTPUTS_TEXT@@));
+  return readApi(@@METHOD@@, upstream, path, JSON.parse(@@OUTPUTS_TEXT@@));
 });

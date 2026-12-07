@@ -18,7 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 public class Agent {
     public static void main(String[] args) {
-        var api = new RestAccess(@@SERVER@@);
+        var api = new RestAccess(@@JAVA_SERVER@@);
         var json = new JacksonMcpJsonMapper(JsonMapper.builder()
                 .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build());
         var tool = Tool.builder(@@ID@@, json, @@SCHEMA_TEXT@@)
