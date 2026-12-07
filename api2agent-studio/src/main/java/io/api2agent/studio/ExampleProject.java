@@ -84,13 +84,14 @@ record ExampleProject(String language, String protocol, String main, String run,
     }
 
     void attach(ObjectNode result, Map<String, String> values, Operation operation, String server,
-                Map<String, Long> sample) throws IOException {
+                Map<String, Object> sample, boolean protectedRead) throws IOException {
         if (server.startsWith("/")) {
             result.put("originAtRuntime", true);
         } else {
             result.put("server", server);
         }
         result.put("file", main).put("operation", operation.operationId()).put("run", run);
+        if (protectedRead) result.put("requiresApiKey", true);
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {
             for (var file : files.entrySet()) {
@@ -106,12 +107,12 @@ record ExampleProject(String language, String protocol, String main, String run,
                 entry(zip, file.getKey(), rendered);
             }
             entry(zip, "request.json", request(operation, sample));
-            entry(zip, "README.md", instructions(server));
+            entry(zip, "README.md", instructions(server, protectedRead));
         }
         result.put("project", Base64.getEncoder().encodeToString(bytes.toByteArray()));
     }
 
-    private String request(Operation operation, Map<String, Long> sample) throws IOException {
+    private String request(Operation operation, Map<String, Object> sample) throws IOException {
         var request = JSON.createObjectNode();
         ObjectNode arguments;
         if (protocol.equals("A2A")) {
@@ -123,21 +124,26 @@ record ExampleProject(String language, String protocol, String main, String run,
                     .putObject("params").put("name", operation.operationId()).putObject("arguments");
         }
         sample.forEach((name, value) -> {
-            if (value < -ExampleConversion.SAFE_INTEGER || value > ExampleConversion.SAFE_INTEGER) {
-                arguments.put(name, Long.toString(value));
+            if (value instanceof Long number && number >= -ExampleConversion.SAFE_INTEGER
+                    && number <= ExampleConversion.SAFE_INTEGER) {
+                arguments.put(name, number);
             } else {
-                arguments.put(name, value);
+                arguments.put(name, value.toString());
             }
         });
         return (protocol.equals("A2A") ? JSON.writerWithDefaultPrettyPrinter().writeValueAsString(request)
                 : JSON.writeValueAsString(request)) + "\n";
     }
 
-    private String instructions(String server) {
+    private String instructions(String server, boolean protectedRead) {
         var uri = URI.create(server);
         boolean http = "http".equals(uri.getScheme());
         boolean local = http && ("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
-        String setup = !uri.isAbsolute()
+        String setup = protectedRead
+                ? (uri.isAbsolute() ? "Use the HTTPS API at " + server + ". "
+                    : "Set AGENT_UPSTREAM_ORIGIN to an HTTPS origin. The example supplies " + server + " from the OpenAPI. ")
+                    + "Set AGENT_UPSTREAM_PEERS to the approved public IPv4 addresses and AGENT_UPSTREAM_API_KEY for this upstream."
+                : !uri.isAbsolute()
                 ? "Set AGENT_UPSTREAM_ORIGIN to the API's HTTP or HTTPS scheme, host and optional port. "
                     + "The example supplies " + server + " from the OpenAPI. Remote origins require AGENT_UPSTREAM_PEERS with "
                     + "approved public IPv4 addresses. Remote HTTP also requires AGENT_ALLOW_REMOTE_HTTP=true."
@@ -148,6 +154,10 @@ record ExampleProject(String language, String protocol, String main, String run,
         if (http && !local) {
             setup += " Set AGENT_ALLOW_REMOTE_HTTP=true to allow a plain HTTP connection. Use public data only.";
         }
+        if (protectedRead && protocol.equals("A2A")) {
+            setup += " Set a separate random AGENT_ACCESS_TOKEN of at least 32 bearer-safe characters. "
+                    + "Send it in the Authorization bearer header for discovery and invocation.";
+        }
         String requirements = switch (language) {
             case "java" -> "Java 25 and Maven";
             case "python" -> "Python 3.13+ in a virtual environment";
@@ -157,12 +167,13 @@ record ExampleProject(String language, String protocol, String main, String run,
             case "rust" -> "Rust 1.91+ and Cargo. On Linux, install the OpenSSL development headers and pkg-config";
             default -> throw new IllegalStateException();
         };
+        String caller = protectedRead ? " -H \"Authorization: Bearer YOUR_AGENT_ACCESS_TOKEN\"" : "";
         String test = protocol.equals("A2A") ? """
                 Fetch the Agent Card and send the sample request. Use curl.exe on Windows.
 
-                    curl http://127.0.0.1:8080/.well-known/agent-card.json
-                    curl -H "A2A-Version: 1.0" -H "Content-Type: application/a2a+json" --data-binary "@request.json" http://127.0.0.1:8080/message:send
-                """ : """
+                    curl%s http://127.0.0.1:8080/.well-known/agent-card.json
+                    curl%s -H "A2A-Version: 1.0" -H "Content-Type: application/a2a+json" --data-binary "@request.json" http://127.0.0.1:8080/message:send
+                """.formatted(caller, caller) : """
                 Configure your MCP client to run the last command above in this directory over stdio.
                 Initialize the session, list tools and call the tool with the arguments shown in request.json.
                 """;

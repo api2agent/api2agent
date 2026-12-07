@@ -122,7 +122,9 @@ paths:
 `),
   })
   await generated.filter({ hasText: '/v1/count' }).waitFor()
+  await page.getByText('2 discovered · 1 available · 1 excluded', { exact: true }).waitFor()
   await page.getByText('1 operation needs review', { exact: true }).click()
+  await page.getByText('POST /update', { exact: true }).waitFor()
   await page.getByText('Write operation', { exact: true }).waitFor()
   const orderSpec = {
     openapi: '3.0.0',

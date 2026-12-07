@@ -20,7 +20,7 @@ import org.springframework.web.client.RestClient;
 @SpringBootApplication
 @RestController
 public class Agent extends AgentProtocol {
-    private final RestAccess api = new RestAccess(@@JAVA_SERVER@@);
+    private final RestAccess api = new RestAccess(@@JAVA_SERVER@@, @@KEY_HEADER@@, true);
 
     public static void main(String[] args) {
         SpringApplication.run(Agent.class, args);
@@ -28,7 +28,8 @@ public class Agent extends AgentProtocol {
 
     @GetMapping(value = "/.well-known/agent-card.json", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> agentCard(HttpServletRequest request) throws IOException {
-        if (!local(request)) return error(403, "PERMISSION_DENIED", "Use the local agent address.");
+        var denied = authorize(request);
+        if (denied != null) return denied;
         var card = AgentCard.newBuilder()
                 .setName(@@TITLE@@)
                 .setDescription("REST reads exposed through A2A")
@@ -47,7 +48,16 @@ public class Agent extends AgentProtocol {
 
     @PostMapping(value = "/message:send", consumes = {A2A_MEDIA, MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<String> sendMessage(HttpServletRequest request) throws IOException {
-        return handle(request);
+        var denied = authorize(request);
+        return denied == null ? handle(request) : denied;
+    }
+
+    private ResponseEntity<String> authorize(HttpServletRequest request) throws IOException {
+        if (!local(request)) return error(403, "PERMISSION_DENIED", "Use the local agent address.");
+        if (!api.allowsCaller(request.getHeaders("Authorization"))) {
+            return ResponseEntity.status(401).header("WWW-Authenticate", "Bearer").build();
+        }
+        return null;
     }
 
     @Override

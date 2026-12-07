@@ -59,7 +59,7 @@ final class CatalogNormalizer {
         var shapes = new HashSet<String>();
         var operations = new ArrayList<Operation>();
         var schemas = new CatalogSchemas(revision, mode);
-        var security = new CatalogSecurity(doc.path("components").path("securitySchemes"));
+        var security = new CatalogSecurity(doc.path("components").path("securitySchemes"), mode == Mode.QUICK_EXAMPLES);
         for (var path : paths.properties()) {
             String template = path.getKey();
             require(template.startsWith("/"), "Invalid OpenAPI path key.");

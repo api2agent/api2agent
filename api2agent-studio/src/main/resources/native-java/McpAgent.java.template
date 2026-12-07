@@ -18,7 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 public class Agent {
     public static void main(String[] args) {
-        var api = new RestAccess(@@JAVA_SERVER@@);
+        var api = new RestAccess(@@JAVA_SERVER@@, @@KEY_HEADER@@, false);
         var json = new JacksonMcpJsonMapper(JsonMapper.builder()
                 .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build());
         var tool = Tool.builder(@@ID@@, json, @@SCHEMA_TEXT@@)
@@ -40,15 +40,16 @@ public class Agent {
     }
 
     private static Map<String, String> validate(Map<String, Object> values) {
-        Map<String, RestAccess.IntegerRange> required = @@JAVA_RULES@@;
+        Map<String, RestAccess.PathArgument> required = @@JAVA_RULES@@;
         if (values == null) values = Map.of();
         if (!required.keySet().equals(values.keySet())) throw new IllegalArgumentException();
         var arguments = new HashMap<String, String>();
         var gson = new Gson();
         for (var entry : values.entrySet()) {
             var name = entry.getKey();
-            if (!(entry.getValue() instanceof Number)) throw new IllegalArgumentException();
-            arguments.put(name, RestAccess.integer(gson.toJsonTree(entry.getValue()), required.get(name)));
+            var rule = required.get(name);
+            if (rule instanceof RestAccess.IntegerRange && !(entry.getValue() instanceof Number)) throw new IllegalArgumentException();
+            arguments.put(name, RestAccess.pathArgument(gson.toJsonTree(entry.getValue()), rule));
         }
         return arguments;
     }

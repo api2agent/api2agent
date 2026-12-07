@@ -4,6 +4,7 @@ import com.google.protobuf.Struct;
 import com.google.protobuf.Value;
 import com.google.protobuf.util.JsonFormat;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
@@ -11,10 +12,14 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Enumeration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
@@ -24,14 +29,42 @@ import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 final class RestAccess implements AutoCloseable {
+    private static final Pattern MAP_CREDENTIAL = Pattern.compile("authorization|credential|passcode|password|secret|token|cookie|api.?key|private.?key");
     private final URI upstream;
     private final CloseableHttpClient http;
+    private final String keyHeader;
+    private final String apiKey;
+    private final byte[] callerCredential;
     final RestClient client;
 
-    RestAccess(String origin) {
+    RestAccess(String origin, String keyHeader, boolean a2a) {
         upstream = URI.create(origin);
+        this.keyHeader = keyHeader;
+        if (keyHeader.isEmpty()) {
+            apiKey = null;
+            callerCredential = null;
+        } else {
+            if (!"https".equals(upstream.getScheme())) throw new IllegalStateException("API key reads require HTTPS.");
+            apiKey = setting("AGENT_UPSTREAM_API_KEY", "[!-~]{1,2048}");
+            callerCredential = a2a ? ("Bearer " + setting("AGENT_ACCESS_TOKEN", "[A-Za-z0-9._~+/-]{32,256}"))
+                    .getBytes(StandardCharsets.US_ASCII) : null;
+        }
         http = upstreamClient();
         client = restClient(http);
+    }
+
+    private static String setting(String name, String pattern) {
+        String value = System.getenv().getOrDefault(name, "");
+        if (!value.matches(pattern)) throw new IllegalStateException("Configure " + name + " for this operation.");
+        return value;
+    }
+
+    boolean allowsCaller(Enumeration<String> headers) {
+        if (callerCredential == null) return true;
+        if (!headers.hasMoreElements()) return false;
+        String supplied = headers.nextElement();
+        return !headers.hasMoreElements()
+                && MessageDigest.isEqual(callerCredential, supplied.getBytes(StandardCharsets.UTF_8));
     }
 
     static String runtimeOrigin() {
@@ -63,10 +96,11 @@ final class RestAccess implements AutoCloseable {
     }
 
     Value read(RestClient.RequestHeadersSpec<?> requestSpec, String operation) throws IOException {
+        if (apiKey != null) requestSpec.header(keyHeader, apiKey);
         return requestSpec.accept(MediaType.APPLICATION_JSON).exchange((request, response) -> {
             int status = response.getStatusCode().value();
             Output output = output(operation, status);
-            if (output.fields().isEmpty() && !(output.undeclared() && allowUndeclared())) {
+            if (output.fields().isEmpty() && !output.int32Map() && !(output.undeclared() && allowUndeclared())) {
                 return Value.newBuilder().setStructValue(Struct.newBuilder().putFields("httpStatus",
                         Value.newBuilder().setNumberValue(status).build())).build();
             }
@@ -74,8 +108,10 @@ final class RestAccess implements AutoCloseable {
             if (contentType == null || !MediaType.APPLICATION_JSON.equalsTypeAndSubtype(contentType)) {
                 throw new IOException();
             }
+            String json = readUtf8(response.getBody());
+            if (output.int32Map()) return int32Map(json);
             var value = Value.newBuilder();
-            JsonFormat.parser().merge(readUtf8(response.getBody()), value);
+            JsonFormat.parser().merge(json, value);
             if (output.undeclared()) return value.build();
             if (!value.hasStructValue()) throw new IOException();
             var selected = Struct.newBuilder();
@@ -85,6 +121,30 @@ final class RestAccess implements AutoCloseable {
             });
             return Value.newBuilder().setStructValue(selected).build();
         });
+    }
+
+    private static Value int32Map(String json) throws IOException {
+        var parsed = JsonParser.parseString(json);
+        if (!parsed.isJsonObject()) throw new IOException();
+        var selected = Struct.newBuilder();
+        parsed.getAsJsonObject().entrySet().forEach(entry -> {
+            String key = entry.getKey();
+            var field = entry.getValue();
+            if (!safeMapKey(key) || !field.isJsonPrimitive() || !field.getAsJsonPrimitive().isNumber()
+                    || !field.getAsString().matches("-?(0|[1-9][0-9]{0,9})")) return;
+            long number = Long.parseLong(field.getAsString());
+            if (number >= Integer.MIN_VALUE && number <= Integer.MAX_VALUE) {
+                selected.putFields(key, Value.newBuilder().setNumberValue(number).build());
+            }
+        });
+        return Value.newBuilder().setStructValue(selected).build();
+    }
+
+    private static boolean safeMapKey(String key) {
+        String lower = key.toLowerCase(Locale.ROOT);
+        return key.matches("[A-Za-z0-9._~-]{1,128}")
+                && !Set.of("__proto__", "constructor", "prototype").contains(lower)
+                && !MAP_CREDENTIAL.matcher(lower).find();
     }
 
     private static boolean scalarMatches(Value value, String type) {
@@ -107,7 +167,15 @@ final class RestAccess implements AutoCloseable {
         };
     }
 
-    static String integer(JsonElement element, IntegerRange range) {
+    static String pathArgument(JsonElement element, PathArgument rule) {
+        if (rule instanceof IntegerRange range) return integer(element, range);
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) throw new IllegalArgumentException();
+        String text = element.getAsString();
+        if (!text.matches("[A-Za-z0-9._~-]{1,128}") || ".".equals(text) || "..".equals(text)) throw new IllegalArgumentException();
+        return text;
+    }
+
+    private static String integer(JsonElement element, IntegerRange range) {
         if (!element.isJsonPrimitive()) throw new IllegalArgumentException();
         var value = element.getAsJsonPrimitive();
         long number;
@@ -208,6 +276,8 @@ final class RestAccess implements AutoCloseable {
         http.close();
     }
 
-    record IntegerRange(long minimum, long maximum) {}
-    private record Output(boolean undeclared, Map<String, String> fields) {}
+    sealed interface PathArgument permits IntegerRange, TextSegment {}
+    record IntegerRange(long minimum, long maximum) implements PathArgument {}
+    enum TextSegment implements PathArgument { VALUE }
+    private record Output(boolean undeclared, Map<String, String> fields, boolean int32Map) {}
 }

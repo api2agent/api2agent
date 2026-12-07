@@ -1,9 +1,11 @@
 from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
 
-from support import read_api, request_path, resolve_origin
+from support import read_api, request_path, resolve_origin, upstream_key_headers
 from transport import serve
 
 upstream = resolve_origin(@@SERVER@@)
+key_header = @@KEY_HEADER@@
+key_headers = upstream_key_headers(upstream, key_header)
 skill = AgentSkill(id=@@ID@@, name=@@SUMMARY@@, description=@@SUMMARY@@, tags=["rest-read"])
 card = AgentCard(
     name=@@TITLE@@,
@@ -22,10 +24,10 @@ card = AgentCard(
 def invoke(arguments):
     path = request_path(@@PATH@@, @@RULES@@, arguments, allow_strings=True)
     try:
-        return read_api(@@METHOD@@, upstream, path, @@OUTPUTS@@)
+        return read_api(@@METHOD@@, upstream, path, @@OUTPUTS@@, key_headers)
     except Exception:
         raise RuntimeError("The upstream API did not return an approved response.") from None
 
 
 if __name__ == "__main__":
-    serve(card, invoke)
+    serve(card, invoke, bool(key_header))

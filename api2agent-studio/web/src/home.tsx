@@ -288,18 +288,26 @@ function Home() {
             </select>
             {upstream && <span>{upstream.host}</span>}
             {conversion?.originAtRuntime && <span>Origin set at runtime</span>}
+            {conversion?.requiresApiKey && <span>API key required</span>}
           </div>}
         </section>
       </div>
       <div className="bench-bottom">
         <p role="status">{notice}</p>
+        {conversion && <p role="status" className="operation-coverage">
+          {conversion.mappings.length + conversion.excluded.length} discovered · {conversion.mappings.length} available · {conversion.excluded.length} excluded
+        </p>}
         {conversion && conversion.excluded.length > 0 && <details open={conversion.mappings.length === 0}>
           <summary>{conversion.excluded.length} {conversion.excluded.length === 1 ? 'operation needs' : 'operations need'} review</summary>
-          <ul>{conversion.excluded.map(item => <li key={item.operation}><code>{item.operation}</code><span>{item.reason}</span></li>)}</ul>
+          <ul>{conversion.excluded.map(item => <li key={item.operation}>
+            <code>{item.method} {item.path}</code><span>{item.operation}</span><span>{item.reason}</span>
+          </li>)}</ul>
         </details>}
         {code && conversion?.run && <details>
           <summary>Run this project</summary>
           <p>Unzip the project. See README.md for upstream settings and the sample request.</p>
+          {conversion.requiresApiKey && <p>Use an HTTPS API origin and set <code>AGENT_UPSTREAM_API_KEY</code>.
+            {protocol === 'A2A' && <> Set a separate <code>AGENT_ACCESS_TOKEN</code> for local A2A clients.</>}</p>}
           {conversion.originAtRuntime && <p>Set <code>AGENT_UPSTREAM_ORIGIN</code> to the API origin before running.</p>}
           {remoteHttp && <p>Set <code>AGENT_ALLOW_REMOTE_HTTP=true</code> and <code>AGENT_UPSTREAM_PEERS</code> to run this remote HTTP example.</p>}
           <code className="run-command">{conversion.run}</code>
