@@ -1,13 +1,14 @@
 mod support;
 
 use a2a::AgentSkill;
-use reqwest::{Client, Method};
+use reqwest::{Client, Method, header::HeaderValue};
 use serde_json::Value;
 
 const SERVER: &str = @@SERVER@@;
 const METHOD: &str = @@METHOD@@;
 const PATH: &str = @@PATH@@;
 const OPERATION: &str = @@ID@@;
+const KEY_HEADER: &str = @@KEY_HEADER@@;
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
@@ -24,17 +25,18 @@ async fn main() -> std::io::Result<()> {
     support::serve(@@TITLE@@, skill).await
 }
 
-async fn invoke(client: &Client, origin: &str, path: &str) -> Option<Value> {
+async fn invoke(client: &Client, origin: &str, path: &str, api_key: Option<&HeaderValue>) -> Option<Value> {
     let method = match METHOD {
         "GET" => Method::GET,
         "HEAD" => Method::HEAD,
         _ => return None,
     };
-    let response = client
+    let mut request = client
         .request(method, format!("{origin}{path}"))
-        .header("Accept", "application/json")
-        .send()
-        .await
-        .ok()?;
+        .header("Accept", "application/json");
+    if let Some(api_key) = api_key {
+        request = request.header(KEY_HEADER, api_key.clone());
+    }
+    let response = request.send().await.ok()?;
     support::project(response).await
 }

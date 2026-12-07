@@ -14,8 +14,11 @@ import static io.api2agent.openapi.OpenApiFields.*;
 final class CatalogSecurity {
     private final JsonNode schemes;
 
-    CatalogSecurity(JsonNode schemes) {
+    private final boolean acceptSupportedAlternatives;
+
+    CatalogSecurity(JsonNode schemes, boolean acceptSupportedAlternatives) {
         this.schemes = schemes;
+        this.acceptSupportedAlternatives = acceptSupportedAlternatives;
     }
 
     Security read(JsonNode security) throws InvalidOpenApiException {
@@ -25,21 +28,34 @@ final class CatalogSecurity {
         require(security.isArray(), "Expected security alternatives as an array.");
         var alternatives = new ArrayList<Map<String, List<String>>>();
         var definitions = new TreeMap<String, SecurityScheme>();
+        InvalidOpenApiException rejected = null;
         for (var alternative : security) {
             object(alternative);
-            var requirements = new TreeMap<String, List<String>>();
-            for (var requirement : alternative.properties()) {
-                String name = requirement.getKey();
-                require(name.matches("[A-Za-z0-9._-]{1,128}"), "Invalid security scheme identifier.");
-                var definition = schemes.path(name);
-                var scopes = CatalogSchemas.textSet(requirement.getValue());
-                var scheme = scheme(definition, scopes);
-                definitions.put(name, scheme);
-                requirements.put(name, List.copyOf(scopes));
+            var supported = new TreeMap<String, SecurityScheme>();
+            try {
+                var requirements = alternative(alternative, supported);
+                alternatives.add(requirements);
+                definitions.putAll(supported);
+            } catch (InvalidOpenApiException invalid) {
+                if (!acceptSupportedAlternatives) throw invalid;
+                if (rejected == null) rejected = invalid;
             }
-            alternatives.add(requirements);
         }
+        if (alternatives.isEmpty() && rejected != null) throw rejected;
         return new Security(true, alternatives, definitions);
+    }
+
+    private Map<String, List<String>> alternative(JsonNode alternative, Map<String, SecurityScheme> definitions)
+            throws InvalidOpenApiException {
+        var requirements = new TreeMap<String, List<String>>();
+        for (var requirement : alternative.properties()) {
+            String name = requirement.getKey();
+            require(name.matches("[A-Za-z0-9_.-]{1,128}"), "Invalid security scheme identifier.");
+            var scopes = CatalogSchemas.textSet(requirement.getValue());
+            definitions.put(name, scheme(schemes.path(name), scopes));
+            requirements.put(name, List.copyOf(scopes));
+        }
+        return requirements;
     }
 
     private SecurityScheme scheme(JsonNode definition, Set<String> scopes) throws InvalidOpenApiException {
@@ -74,6 +90,10 @@ final class CatalogSecurity {
     private SecurityScheme oauth(JsonNode definition, Set<String> requiredScopes) throws InvalidOpenApiException {
         fields(definition, "type", "description", "flows");
         var flows = definition.path("flows");
+        if (acceptSupportedAlternatives) {
+            require(flows.isObject() && flows.size() == 1 && flows.has("clientCredentials"),
+                    "This OAuth 2.0 flow requires a separate integration.");
+        }
         fields(flows, "clientCredentials");
         var flow = flows.path("clientCredentials");
         fields(flow, "tokenUrl", "scopes");

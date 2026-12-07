@@ -9,6 +9,10 @@ from urllib.parse import urlsplit
 
 LIMIT = 65536
 SAFE_INTEGER = 9007199254740991
+DNS_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?")
+SAFE_SEGMENT = re.compile(r"[A-Za-z0-9._~-]{1,128}")
+CREDENTIAL_FIELD = re.compile(r"authorization|credential|passcode|password|secret|token|cookie|api.?key|private.?key", re.IGNORECASE)
+PROTOTYPE_FIELDS = {"__proto__", "constructor", "prototype"}
 
 
 def resolve_origin(server):
@@ -20,23 +24,39 @@ def resolve_origin(server):
         scheme, host, port = match.groups()
         host = host.lower()
         local = scheme == "http" and host in ("localhost", "127.0.0.1")
-        dns = re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?", host)
+        dns = DNS_HOST.fullmatch(host)
         if (local or dns) and (port is None or int(port) <= 65535):
             return f"{scheme}://{host}" + (f":{port}" if port else "")
     raise ValueError("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin.")
 
 
+def upstream_key_headers(server, key_header):
+    if not key_header:
+        return {}
+    origin = urlsplit(server)
+    if origin.scheme != "https" or not DNS_HOST.fullmatch(origin.hostname or ""):
+        raise ValueError("A protected operation requires an HTTPS DNS origin.")
+    key = os.getenv("AGENT_UPSTREAM_API_KEY", "")
+    if not re.fullmatch(r"[!-~]{1,2048}", key):
+        raise ValueError("Set AGENT_UPSTREAM_API_KEY to a valid API key.")
+    return {key_header: key}
+
+
 def request_path(template, rules, arguments, allow_strings=False):
     if not isinstance(arguments, dict) or arguments.keys() != rules.keys():
         raise ValueError
-    for key, bounds in rules.items():
+    for key, rule in rules.items():
         value = arguments[key]
-        if allow_strings and isinstance(value, str) and re.fullmatch(r"-?(0|[1-9][0-9]{0,18})", value):
-            value = int(value)
-        elif type(value) is not int or abs(value) > SAFE_INTEGER:
-            raise ValueError
-        if not int(bounds["minimum"]) <= value <= int(bounds["maximum"]):
-            raise ValueError
+        if rule.get("type") == "string":
+            if not isinstance(value, str) or not SAFE_SEGMENT.fullmatch(value) or value in (".", ".."):
+                raise ValueError
+        else:
+            if allow_strings and isinstance(value, str) and re.fullmatch(r"-?(0|[1-9][0-9]{0,18})", value):
+                value = int(value)
+            elif type(value) is not int or abs(value) > SAFE_INTEGER:
+                raise ValueError
+            if not int(rule["minimum"]) <= value <= int(rule["maximum"]):
+                raise ValueError
         template = template.replace("{" + key + "}", str(value))
     return template
 
@@ -66,6 +86,14 @@ def matches(value, kind):
     return type(value) is {"string": str, "boolean": bool, "null": type(None)}.get(kind)
 
 
+def int32_map(value):
+    return {
+        key: item for key, item in value.items()
+        if SAFE_SEGMENT.fullmatch(key) and key not in PROTOTYPE_FIELDS and not CREDENTIAL_FIELD.search(key)
+        and type(item) is int and -2147483648 <= item <= 2147483647
+    }
+
+
 def project(response, outputs, local):
     status = response.status
     if not 200 <= status < 300 or str(status) not in outputs:
@@ -86,10 +114,12 @@ def project(response, outputs, local):
         return result
     if not isinstance(result, dict):
         raise ValueError
+    if fields == "int32-map":
+        return int32_map(result)
     return {key: result[key] for key, kind in fields.items() if key in result and matches(result[key], kind)}
 
 
-def read_api(method, server, path, outputs):
+def read_api(method, server, path, outputs, key_headers):
     origin = urlsplit(server)
     secure = origin.scheme == "https"
     if method not in ("GET", "HEAD") or origin.username is not None:
@@ -100,7 +130,8 @@ def read_api(method, server, path, outputs):
         if secure:
             context = ssl.create_default_context()
             connection.sock = context.wrap_socket(connection.sock, server_hostname=origin.hostname)
-        connection.request(method, path, headers={"Host": origin.netloc, "Accept": "application/json"})
+        headers = {"Host": origin.netloc, "Accept": "application/json", **key_headers}
+        connection.request(method, path, headers=headers)
         with connection.getresponse() as response:
             return project(response, outputs, loopback_http(origin))
     finally:

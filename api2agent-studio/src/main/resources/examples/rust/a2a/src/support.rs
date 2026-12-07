@@ -1,4 +1,4 @@
-use crate::{OPERATION, PATH, SERVER, invoke};
+use crate::{KEY_HEADER, OPERATION, PATH, SERVER, invoke};
 use a2a::{
     AgentCard, AgentInterface, AgentSkill, Message, Part, PartContent, Role, SendMessageRequest,
     SendMessageResponse,
@@ -7,14 +7,14 @@ use axum::{
     Json, Router,
     body::to_bytes,
     extract::{Request, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use reqwest::{Client, Url};
-use serde_json::{Value, json};
-use std::{env, io, net::Ipv4Addr, time::Duration};
+use serde_json::{Value, json, value::RawValue};
+use std::{collections::BTreeMap, env, hint::black_box, io, net::Ipv4Addr, sync::Arc, time::Duration};
 
 const ADDRESS: &str = "127.0.0.1:8080";
 const JSON: &str = "application/json";
@@ -27,10 +27,15 @@ const OUTPUTS: &str = @@OUTPUTS_TEXT@@;
 struct Upstream {
     client: Client,
     origin: String,
+    api_key: Option<HeaderValue>,
 }
 
 pub async fn serve(title: &str, skill: AgentSkill) -> io::Result<()> {
     let origin = upstream_origin()?;
+    let (api_key, authorization) = match protected_settings(&origin)? {
+        Some((api_key, authorization)) => (Some(api_key), Some(authorization)),
+        None => (None, None),
+    };
     let client = upstream_client(&origin).ok_or_else(|| {
         io::Error::other(
             "Use loopback HTTP or set AGENT_UPSTREAM_PEERS to approved public IPv4 addresses. Remote HTTP also requires AGENT_ALLOW_REMOTE_HTTP=true.",
@@ -39,6 +44,7 @@ pub async fn serve(title: &str, skill: AgentSkill) -> io::Result<()> {
     let upstream = Upstream {
         client,
         origin: origin.as_str().trim_end_matches('/').into(),
+        api_key,
     };
     let card = AgentCard {
         name: title.into(),
@@ -59,7 +65,7 @@ pub async fn serve(title: &str, skill: AgentSkill) -> io::Result<()> {
     let app = Router::new()
         .route("/.well-known/agent-card.json", get(async move || Json(card)))
         .route("/message:send", post(send_message))
-        .layer(middleware::from_fn(local))
+        .layer(middleware::from_fn_with_state(authorization, local))
         .with_state(upstream);
     axum::serve(tokio::net::TcpListener::bind(ADDRESS).await?, app).await
 }
@@ -74,14 +80,33 @@ fn single_header<'a>(headers: &'a HeaderMap, key: &str) -> Option<&'a str> {
     values.next().is_none().then_some(first)
 }
 
-async fn local(request: Request, next: Next) -> Response {
+async fn local(State(authorization): State<Option<Arc<str>>>, request: Request, next: Next) -> Response {
     if single_header(request.headers(), "host") != Some(ADDRESS)
         || request.headers().contains_key(header::ORIGIN)
         || request.uri().authority().is_some()
     {
         return error(StatusCode::FORBIDDEN, "PERMISSION_DENIED", "Use the local agent address.");
     }
+    if let Some(expected) = authorization.as_deref()
+        && !single_header(request.headers(), "authorization").is_some_and(|value| {
+            authorization_matches(value.as_bytes(), expected.as_bytes())
+        })
+    {
+        let mut response = error(StatusCode::UNAUTHORIZED, "UNAUTHENTICATED", "Supply the agent access token.");
+        response.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        return response;
+    }
     next.run(request).await
+}
+
+fn authorization_matches(value: &[u8], expected: &[u8]) -> bool {
+    if value.len() != expected.len() {
+        return false;
+    }
+    let difference = value.iter().zip(expected).fold(0, |diff, (actual, required)| {
+        black_box(diff | (actual ^ required))
+    });
+    difference == 0
 }
 
 fn media_type(headers: &HeaderMap) -> Option<&'static str> {
@@ -100,7 +125,7 @@ async fn send_message(State(upstream): State<Upstream>, request: Request) -> Res
     let Some((path, context)) = body.ok().and_then(Result::ok).and_then(|bytes| invocation(&bytes)) else {
         return error(StatusCode::BAD_REQUEST, "INVALID_ARGUMENT", "Send one user data part with valid arguments.");
     };
-    let Some(data) = invoke(&upstream.client, &upstream.origin, &path).await else {
+    let Some(data) = invoke(&upstream.client, &upstream.origin, &path, upstream.api_key.as_ref()).await else {
         return error(StatusCode::BAD_GATEWAY, "UNAVAILABLE", "The upstream API did not return an approved response.");
     };
     let mut reply = Message::new(Role::Agent, vec![Part::data(data)]);
@@ -132,23 +157,62 @@ fn invocation(bytes: &[u8]) -> Option<(String, String)> {
     }
     let mut path = PATH.to_string();
     for (key, rule) in rules.as_object()? {
-        let value = arguments.get(key)?;
-        let number = if let Some(text) = value.as_str() {
-            let n = text.parse::<i64>().ok()?;
-            if text != n.to_string() && text != "-0" { return None; }
-            n
-        } else {
-            safe_integer(value)?
-        };
-        let minimum = rule.get("minimum")?.as_str()?.parse::<i64>().ok()?;
-        let maximum = rule.get("maximum")?.as_str()?.parse::<i64>().ok()?;
-        if !(minimum..=maximum).contains(&number) {
-            return None;
-        }
-        path = path.replace(&format!("{{{key}}}"), &number.to_string());
+        let segment = path_value(arguments.get(key)?, rule)?;
+        path = path.replace(&format!("{{{key}}}"), &segment);
     }
     let context = message.context_id.filter(|id| !id.trim().is_empty()).unwrap_or_else(a2a::new_context_id);
     Some((path, context))
+}
+
+fn path_value(value: &Value, rule: &Value) -> Option<String> {
+    if let Some(kind) = rule.get("type") {
+        let text = value.as_str()?;
+        return (kind == "string" && safe_segment(text) && !matches!(text, "." | ".."))
+            .then(|| text.to_string());
+    }
+    let number = if let Some(text) = value.as_str() {
+        let n = text.parse::<i64>().ok()?;
+        if text != n.to_string() && text != "-0" {
+            return None;
+        }
+        n
+    } else {
+        safe_integer(value)?
+    };
+    let minimum = rule.get("minimum")?.as_str()?.parse::<i64>().ok()?;
+    let maximum = rule.get("maximum")?.as_str()?.parse::<i64>().ok()?;
+    (minimum..=maximum).contains(&number).then(|| number.to_string())
+}
+
+fn safe_segment(text: &str) -> bool {
+    (1..=128).contains(&text.len())
+        && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._~-".contains(&byte))
+}
+
+fn safe_map_key(key: &str) -> bool {
+    if !safe_segment(key) || matches!(key, "__proto__" | "constructor" | "prototype") {
+        return false;
+    }
+    let key = key.to_ascii_lowercase();
+    if ["authorization", "credential", "passcode", "password", "secret", "token", "cookie"]
+        .into_iter().any(|term| key.contains(term)) {
+        return false;
+    }
+    !["api", "private"].into_iter().any(|prefix| {
+        key.match_indices(prefix).any(|(index, _)| {
+            let tail = &key[index + prefix.len()..];
+            tail.starts_with("key") || tail.get(1..).is_some_and(|rest| rest.starts_with("key"))
+        })
+    })
+}
+
+fn project_integer_map(bytes: &[u8]) -> Option<Value> {
+    let entries: BTreeMap<String, &RawValue> = serde_json::from_slice(bytes).ok()?;
+    let selected = entries.into_iter().filter_map(|(key, value)| {
+        let number = value.get().parse::<i32>().ok()?;
+        safe_map_key(&key).then(|| (key, Value::from(number)))
+    });
+    Some(Value::Object(selected.collect()))
 }
 
 fn safe_integer(value: &Value) -> Option<i64> {
@@ -171,9 +235,10 @@ pub async fn project(mut response: reqwest::Response) -> Option<Value> {
     if !status.is_success() { return None; }
     let outputs: Value = serde_json::from_str(OUTPUTS).ok()?;
     let rule = outputs.get(status.as_str())?;
+    let integer_map = rule == "int32-map";
     let allow_body = rule == "undeclared" && is_loopback_http(response.url())
         && env::var("AGENT_ALLOW_UNDECLARED_RESPONSE").as_deref() == Ok("true");
-    if !allow_body && (rule == "undeclared" || rule.as_object()?.is_empty()) {
+    if !allow_body && !integer_map && (rule == "undeclared" || rule.as_object()?.is_empty()) {
         return Some(json!({"httpStatus": status.as_u16()}));
     }
     if media_type(response.headers()) != Some(JSON) || response.headers().contains_key(header::CONTENT_ENCODING) {
@@ -184,11 +249,35 @@ pub async fn project(mut response: reqwest::Response) -> Option<Value> {
         if bytes.len() + chunk.len() > LIMIT { return None; }
         bytes.extend_from_slice(&chunk);
     }
+    if integer_map { return project_integer_map(&bytes); }
     let body: Value = serde_json::from_slice(&bytes).ok()?;
     if allow_body { return Some(body); }
-    let mut data = body.as_object()?.clone();
+    let Value::Object(mut data) = body else { return None };
     data.retain(|key, value| rule.get(key).is_some_and(|kind| matches_type(value, kind)));
     Some(Value::Object(data))
+}
+
+fn protected_settings(origin: &Url) -> io::Result<Option<(HeaderValue, Arc<str>)>> {
+    if KEY_HEADER.is_empty() {
+        return Ok(None);
+    }
+    if origin.scheme() != "https" || parse_origin_setting(origin.as_str()).is_none() {
+        return Err(io::Error::other("Protected reads require an HTTPS origin with a DNS host."));
+    }
+    let mut api_key = env::var("AGENT_UPSTREAM_API_KEY")
+        .ok()
+        .filter(|value| (1..=2048).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_graphic()))
+        .and_then(|value| HeaderValue::from_str(&value).ok())
+        .ok_or_else(|| io::Error::other("Set AGENT_UPSTREAM_API_KEY to a printable API key without spaces."))?;
+    api_key.set_sensitive(true);
+    let token = env::var("AGENT_ACCESS_TOKEN")
+        .ok()
+        .filter(|value| {
+            (32..=256).contains(&value.len())
+                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._~+/-".contains(&byte))
+        })
+        .ok_or_else(|| io::Error::other("Set AGENT_ACCESS_TOKEN to a 32 to 256 character bearer token."))?;
+    Ok(Some((api_key, Arc::from(format!("Bearer {token}")))))
 }
 
 fn upstream_origin() -> io::Result<Url> {

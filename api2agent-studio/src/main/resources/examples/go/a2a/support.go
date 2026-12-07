@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -28,14 +29,19 @@ const jsonMedia = "application/json"
 const limit = 65536
 const safeInteger = 9007199254740991
 
-type integerRange struct {
+type parameterRule struct {
+	Type    string
 	Minimum string
 	Maximum string
 }
 
-var rules = settings[map[string]integerRange](@@RULES_TEXT@@)
+var rules = settings[map[string]parameterRule](@@RULES_TEXT@@)
 var outputs = settings[map[string]any](@@OUTPUTS_TEXT@@)
 var rejected = errors.New("invalid request or upstream response")
+var safeSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)
+var unsafeMapKey = regexp.MustCompile(`(?i:authorization|credential|passcode|password|secret|token|cookie|api.?key|private.?key)|^(?:__proto__|constructor|prototype)$`)
+var apiKeyPattern = regexp.MustCompile(`^[!-~]+$`)
+var accessTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/-]{32,256}$`)
 var dnsHost = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*$`)
 var originDNSHost = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 
@@ -49,6 +55,7 @@ func settings[T any](text string) T {
 
 func serve(title string, skill a2a.AgentSkill) {
 	origin := upstreamOrigin()
+	apiKey, authorization := protectedSettings(origin)
 	client := upstreamClient(origin)
 	base := strings.TrimSuffix(origin.String(), "/")
 	card := a2a.AgentCard{
@@ -66,6 +73,14 @@ func serve(title string, skill a2a.AgentSkill) {
 		if r.Host != address || len(r.Header.Values("Origin")) != 0 || r.URL.IsAbs() {
 			fail(403, "PERMISSION_DENIED", "Use the local agent address.")
 			return
+		}
+		if authorization != "" {
+			values := r.Header.Values("Authorization")
+			if len(values) != 1 || subtle.ConstantTimeCompare([]byte(values[0]), []byte(authorization)) != 1 {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				fail(401, "UNAUTHENTICATED", "Supply the agent access token.")
+				return
+			}
 		}
 		if r.Method == "GET" && r.RequestURI == "/.well-known/agent-card.json" {
 			json.NewEncoder(w).Encode(card)
@@ -89,7 +104,7 @@ func serve(title string, skill a2a.AgentSkill) {
 			fail(400, "INVALID_ARGUMENT", "Send one user data part with valid arguments.")
 			return
 		}
-		result, err := invoke(r.Context(), client, base, path)
+		result, err := invoke(r.Context(), client, base, path, apiKey)
 		if err != nil {
 			fail(502, "UNAVAILABLE", "The upstream API did not return an approved response.")
 			return
@@ -143,18 +158,34 @@ func invocation(input io.Reader, operation string) (string, string, error) {
 	}
 	path := pathTemplate
 	for key, rule := range rules {
-		number, err := integer(args[key])
-		minimum, minErr := strconv.ParseInt(rule.Minimum, 10, 64)
-		maximum, maxErr := strconv.ParseInt(rule.Maximum, 10, 64)
-		if err != nil || minErr != nil || maxErr != nil || number < minimum || number > maximum {
+		segment, err := pathValue(args[key], rule)
+		if err != nil {
 			return "", "", rejected
 		}
-		path = strings.ReplaceAll(path, "{"+key+"}", strconv.FormatInt(number, 10))
+		path = strings.ReplaceAll(path, "{"+key+"}", segment)
 	}
 	if strings.TrimSpace(m.ContextID) == "" {
 		m.ContextID = a2a.NewContextID()
 	}
 	return path, m.ContextID, nil
+}
+
+func pathValue(value any, rule parameterRule) (string, error) {
+	switch rule.Type {
+	case "string":
+		text, ok := value.(string)
+		if ok && text != "." && text != ".." && safeSegment.MatchString(text) {
+			return text, nil
+		}
+	case "":
+		number, err := integer(value)
+		minimum, minErr := strconv.ParseInt(rule.Minimum, 10, 64)
+		maximum, maxErr := strconv.ParseInt(rule.Maximum, 10, 64)
+		if err == nil && minErr == nil && maxErr == nil && number >= minimum && number <= maximum {
+			return strconv.FormatInt(number, 10), nil
+		}
+	}
+	return "", rejected
 }
 
 func integer(value any) (int64, error) {
@@ -180,9 +211,10 @@ func project(response *http.Response) (any, error) {
 		return nil, rejected
 	}
 	fields, _ := rule.(map[string]any)
+	integerMap := rule == "int32-map"
 	allowBody := rule == "undeclared" && isLoopbackHTTP(response.Request.URL) &&
 		os.Getenv("AGENT_ALLOW_UNDECLARED_RESPONSE") == "true"
-	if len(fields) == 0 && !allowBody {
+	if len(fields) == 0 && !integerMap && !allowBody {
 		return map[string]int{"httpStatus": status}, nil
 	}
 	media, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
@@ -202,6 +234,9 @@ func project(response *http.Response) (any, error) {
 	if decoder.Decode(&data) != nil || data == nil {
 		return nil, rejected
 	}
+	if integerMap {
+		return projectIntegerMap(data), nil
+	}
 	result := map[string]any{}
 	for field, kind := range fields {
 		if value, exists := data[field]; exists && matches(value, kind) {
@@ -209,6 +244,38 @@ func project(response *http.Response) (any, error) {
 		}
 	}
 	return result, nil
+}
+
+func projectIntegerMap(entries map[string]any) map[string]int32 {
+	result := map[string]int32{}
+	for key, value := range entries {
+		number, ok := value.(json.Number)
+		if !ok || !safeSegment.MatchString(key) || unsafeMapKey.MatchString(key) {
+			continue
+		}
+		if parsed, err := strconv.ParseInt(number.String(), 10, 32); err == nil {
+			result[key] = int32(parsed)
+		}
+	}
+	return result
+}
+
+func protectedSettings(origin *url.URL) (string, string) {
+	if keyHeader == "" {
+		return "", ""
+	}
+	if origin.Scheme != "https" || !validOriginSetting(origin.String(), origin) {
+		log.Fatal("Protected reads require an HTTPS origin with a DNS host.")
+	}
+	apiKey := os.Getenv("AGENT_UPSTREAM_API_KEY")
+	if len(apiKey) > 2048 || !apiKeyPattern.MatchString(apiKey) {
+		log.Fatal("Set AGENT_UPSTREAM_API_KEY to a printable API key without spaces.")
+	}
+	token := os.Getenv("AGENT_ACCESS_TOKEN")
+	if !accessTokenPattern.MatchString(token) {
+		log.Fatal("Set AGENT_ACCESS_TOKEN to a 32 to 256 character bearer token.")
+	}
+	return apiKey, "Bearer " + token
 }
 
 func matches(value, kind any) bool {

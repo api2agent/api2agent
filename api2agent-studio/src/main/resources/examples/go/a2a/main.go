@@ -10,6 +10,7 @@ import (
 const server = @@SERVER@@
 const method = @@METHOD@@
 const pathTemplate = @@PATH@@
+const keyHeader = @@KEY_HEADER@@
 
 func main() {
 	skill := a2a.AgentSkill{
@@ -20,12 +21,15 @@ func main() {
 	serve(@@TITLE@@, skill)
 }
 
-func invoke(ctx context.Context, client *http.Client, origin string, path string) (any, error) {
+func invoke(ctx context.Context, client *http.Client, origin, path, apiKey string) (any, error) {
 	request, err := http.NewRequestWithContext(ctx, method, origin+path, nil)
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
+	if keyHeader != "" {
+		request.Header.Set(keyHeader, apiKey)
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err

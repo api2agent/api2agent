@@ -352,3 +352,11 @@ The previous JAR reproduced a disabled download when the official Petstore 3 JSO
 
 - The new regression first failed against the earlier behavior. `mvn -o -B -ntp verify` with `StudioBrowserFixture` ran 145 JVM and 24 frontend tests. The packaged Studio integration exercises A2A and MCP generation without an origin. Chromium verified clipboard-style paste and project download at a narrow viewport using the official Petstore 3 document and an empty origin.
 - Native runtime checks covered missing and invalid origins, fixed-origin precedence, path preservation and the existing network controls against synthetic loopback services. The generator made no requests to Petstore endpoints. Dependency manifests were unchanged.
+
+## Petstore operation coverage on 7 December 2026
+
+The maintainer approved protected reads using a configured header API key over HTTPS. The homepage reports every HTTP operation and the specific reason when an operation is excluded. It now generates examples for bounded string path segments and declared int32 response maps. Protected A2A examples require a separate caller bearer token before discovery or invocation. Protected MCP examples use the local stdio connection. Credentials are supplied at runtime.
+
+- The new coverage test failed before the parameter and authentication changes. `mvn -o -B -ntp verify` passes with the added tests for full operation reporting, protected alternatives and rejection of an unsupported combined requirement. The Studio type check, production build, 24 frontend tests and npm runtime dependency audit passed.
+- The official Petstore 3 JSON produced 19 operations in all nine generator targets. Four were available and 15 were excluded. Chromium verified the counts and exclusion details at a narrow viewport and downloaded example projects for user lookup and inventory. The excluded operations comprised 11 writes, two OAuth-only searches and two session operations.
+- Native verification used synthetic services and credentials. It covered string path rejection, int32 map projection, caller authentication and HTTPS with pinned peers. No Petstore operations were called. Rust enabled the raw JSON feature of its existing pinned JSON parser to filter map values without floating-point rounding.

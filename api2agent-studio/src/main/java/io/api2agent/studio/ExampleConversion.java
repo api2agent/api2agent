@@ -50,7 +50,8 @@ final class ExampleConversion {
         String server = null;
         for (var operation : catalog.operations()) {
             String upstream = operation.serverOptions().size() == 1 ? operation.serverOptions().getFirst() : null;
-            String reason = exclusion(operation, upstream, legacy ? server : null, legacy ? selected.size() : 0, legacy, protocol);
+            String header = keyHeader(operation, legacy);
+            String reason = exclusion(operation, upstream, legacy ? server : null, legacy ? selected.size() : 0, legacy, protocol, header);
             if (reason == null && upstream.startsWith("/")) {
                 if (!result.has("relativeServer")) result.put("relativeServer", upstream);
                 if (origin == null && sourceOrigin != null) {
@@ -62,40 +63,50 @@ final class ExampleConversion {
                     upstream = origin + upstream;
                 }
             }
+            if (reason == null && !header.isEmpty() && upstream.startsWith("http://")) {
+                reason = "API key reads require HTTPS.";
+            }
             if (reason != null) {
-                excluded.addObject().put("operation", operation.operationId()).put("reason", reason);
+                var entry = excluded.addObject().put("operation", operation.operationId()).put("reason", reason);
+                if (!legacy) entry.put("method", operation.method()).put("path", operation.pathTemplate());
                 continue;
             }
             server = upstream;
             var path = URI.create(server).getRawPath().replaceFirst("/$", "") + operation.pathTemplate();
-            selected.add(new Route(operation, path, server, ranges(operation)));
-            mappings.addObject().put("operation", operation.operationId()).put("method", operation.method()).put("path", path);
+            selected.add(new Route(operation, path, server, ranges(operation), header));
+            var entry = mappings.addObject().put("operation", operation.operationId()).put("method", operation.method()).put("path", path);
+            if (!header.isEmpty()) entry.put("requiresApiKey", true);
         }
         if (requested != null) {
             selected.removeIf(route -> !route.operation().operationId().equals(requested));
             if (selected.isEmpty()) throw new IllegalArgumentException("Choose an eligible operation.");
         }
         if (selected.isEmpty()) return result;
-        var first = selected.getFirst();
+        var first = selected.stream().filter(route -> route.keyHeader().isEmpty()).findFirst().orElse(selected.getFirst());
         String base = first.server();
         String version = readable(catalog.version(), "1.0.0", 40);
-        var values = parameters(title, version, base, first);
-        if (target.language().equals("java")) addJava(values, legacy ? selected : List.of(first));
-        var sample = new LinkedHashMap<String, Long>();
+        var values = parameters(title, version, base, first, !legacy);
+        if (target.language().equals("java")) addJava(values, legacy ? selected : List.of(first), !legacy);
+        var sample = new LinkedHashMap<String, Object>();
         first.ranges().forEach((name, range) -> sample.put(name, Math.clamp(1L, range.minimum(), range.maximum())));
-        target.attach(result, values, first.operation(), base, sample);
+        first.operation().parameters().stream().filter(parameter -> !first.ranges().containsKey(parameter.name()))
+                .forEach(parameter -> sample.put(parameter.name(), "example"));
+        target.attach(result, values, first.operation(), base, sample, !first.keyHeader().isEmpty());
         if (legacy) result.put("javaSource", result.path("code").asText());
         return result;
     }
 
     private static String exclusion(Operation operation, String upstream, String selected, int count, boolean legacy,
-                                    String protocol) throws IOException {
+                                    String protocol, String header) throws IOException {
         if (!READS.contains(operation.method())) return "Write operation";
+        if (!legacy && operation.pathTemplate().matches("(?i).*/(?:log(?:in|out)|sign-?(?:in|out))/?")) {
+            return "Authentication and session endpoints require a separate integration.";
+        }
         if (operation.status() == Status.UNSUPPORTED) {
             return operation.diagnostics().stream().filter(diagnostic -> diagnostic.code().equals("UNSUPPORTED_OPERATION"))
                     .map(Diagnostic::message).findFirst().orElse("Unsupported OpenAPI mapping");
         }
-        if (!QuickConversion.allowsAnonymous(operation)) return "Credentials required";
+        if (header == null) return legacy ? "Credentials required" : "Requires a supported header API key or anonymous access.";
         if (upstream == null || !upstream.startsWith("/") && !supportedHost(URI.create(upstream))) {
             return "Choose one HTTP or HTTPS server";
         }
@@ -105,9 +116,13 @@ final class ExampleConversion {
         for (var parameter : operation.parameters()) {
             if (parameter.name().equals("__proto__")) return "Unsupported path argument name";
             var schema = JSON.readTree(parameter.schema().json());
-            if (!parameter.location().equals("path") || !"integer".equals(schema.path("type").textValue())) {
-                return "Only integer path arguments are supported";
+            if (!parameter.location().equals("path")) return "This parameter location is not supported in quick conversion.";
+            if (!legacy && "string".equals(schema.path("type").textValue())
+                    && schema.properties().stream().allMatch(field -> Set.of("type", "title", "description", "example", "examples")
+                        .contains(field.getKey()))) {
+                continue;
             }
+            if (!"integer".equals(schema.path("type").textValue())) return "Unsupported path parameter schema.";
             if (schema.properties().stream().anyMatch(field -> !supportedIntegerField(field, legacy))) {
                 return "Unsupported integer path constraints";
             }
@@ -118,6 +133,18 @@ final class ExampleConversion {
             }
         }
         return null;
+    }
+
+    private static String keyHeader(Operation operation, boolean legacy) {
+        if (QuickConversion.allowsAnonymous(operation)) return "";
+        if (legacy || operation.security() == null) return null;
+        var security = operation.security();
+        return security.alternatives().stream()
+                .filter(alternative -> alternative.size() == 1)
+                .map(alternative -> security.schemes().get(alternative.keySet().iterator().next()))
+                .filter(scheme -> "apiKey".equals(scheme.type()) && "header".equals(scheme.location()))
+                .map(scheme -> scheme.name())
+                .findFirst().orElse(null);
     }
 
     private static boolean supportedIntegerField(Map.Entry<String, JsonNode> field, boolean legacy) {
@@ -154,7 +181,8 @@ final class ExampleConversion {
     private static Map<String, IntegerRange> ranges(Operation operation) throws IOException {
         var ranges = new LinkedHashMap<String, IntegerRange>();
         for (var parameter : operation.parameters()) {
-            ranges.put(parameter.name(), range(JSON.readTree(parameter.schema().json())));
+            var schema = JSON.readTree(parameter.schema().json());
+            if ("integer".equals(schema.path("type").textValue())) ranges.put(parameter.name(), range(schema));
         }
         return ranges;
     }
@@ -179,7 +207,8 @@ final class ExampleConversion {
         return value.longValueExact();
     }
 
-    private static Map<String, String> parameters(String title, String version, String base, Route route) throws IOException {
+    private static Map<String, String> parameters(String title, String version, String base, Route route,
+                                                   boolean expanded) throws IOException {
         var operation = route.operation();
         var uri = URI.create(base);
         var values = new LinkedHashMap<String, String>();
@@ -193,6 +222,7 @@ final class ExampleConversion {
         values.put("PATH", JSON.writeValueAsString(route.path()));
         values.put("METHOD", JSON.writeValueAsString(operation.method()));
         values.put("VERB", operation.method().toLowerCase(Locale.ROOT));
+        values.put("KEY_HEADER", JSON.writeValueAsString(route.keyHeader()));
         var rules = JSON.createObjectNode();
         var schema = JSON.createObjectNode().put("type", "object").put("additionalProperties", false);
         var properties = schema.putObject("properties");
@@ -203,12 +233,21 @@ final class ExampleConversion {
             properties.putObject(name).put("type", "integer")
                     .put("minimum", Math.max(range.minimum(), -SAFE_INTEGER)).put("maximum", Math.min(range.maximum(), SAFE_INTEGER));
         });
+        operation.parameters().stream().filter(parameter -> !route.ranges().containsKey(parameter.name())).forEach(parameter -> {
+            String name = parameter.name();
+            required.add(name);
+            rules.putObject(name).put("type", "string");
+            properties.putObject(name).put("type", "string").put("minLength", 1).put("maxLength", 128)
+                    .put("pattern", "^(?!\\.{1,2}$)[A-Za-z0-9._~-]+$");
+        });
         var outputs = JSON.createObjectNode();
         for (var response : operation.responses()) {
             if (response.status() >= 300) continue;
             String status = Integer.toString(response.status());
             if (response.mediaType() != null && response.schema() == null) {
                 outputs.put(status, "undeclared");
+            } else if (expanded && int32Map(response)) {
+                outputs.put(status, "int32-map");
             } else {
                 fields(response).forEach(outputs.putObject(status)::put);
             }
@@ -221,14 +260,14 @@ final class ExampleConversion {
         return values;
     }
 
-    private static void addJava(Map<String, String> values, List<Route> routes) throws IOException {
+    private static void addJava(Map<String, String> values, List<Route> routes, boolean expanded) throws IOException {
         var arguments = new ArrayList<String>();
         var responses = new ArrayList<String>();
         for (var route : routes) {
             var rules = argumentRules(route);
             values.put("JAVA_RULES", rules);
             arguments.add("            case " + literal(route.operation().operationId()) + " -> " + rules + ";");
-            responses.add(responseCases(route.operation()));
+            responses.add(responseCases(route.operation(), expanded));
         }
         values.put("DEFAULT_OPERATION", literal(routes.size() == 1 ? routes.getFirst().operation().operationId() : ""));
         values.put("SKILLS", lines(routes, route -> ".addSkills(skill(" + literal(route.operation().operationId())
@@ -245,10 +284,12 @@ final class ExampleConversion {
         var rules = new ArrayList<String>();
         route.ranges().forEach((name, range) -> rules.add("Map.entry(" + literal(name) + ", new RestAccess.IntegerRange("
                 + range.minimum() + "L, " + range.maximum() + "L))"));
+        route.operation().parameters().stream().filter(parameter -> !route.ranges().containsKey(parameter.name()))
+                .forEach(parameter -> rules.add("Map.entry(" + literal(parameter.name()) + ", RestAccess.TextSegment.VALUE)"));
         return "Map.ofEntries(" + String.join(", ", rules) + ")";
     }
 
-    private static String responseCases(Operation operation) throws IOException {
+    private static String responseCases(Operation operation, boolean expanded) throws IOException {
         var result = new StringBuilder("            case ").append(literal(operation.operationId())).append(" -> switch (status) {\n");
         for (var response : operation.responses()) {
             if (response.status() >= 300) continue;
@@ -256,7 +297,8 @@ final class ExampleConversion {
             fields(response).forEach((name, type) -> fields.add("Map.entry(" + literal(name) + ", " + literal(type) + ")"));
             result.append("                case ").append(response.status()).append(" -> new Output(")
                     .append(response.mediaType() != null && response.schema() == null)
-                    .append(", Map.ofEntries(").append(String.join(", ", fields)).append("));\n");
+                    .append(", Map.ofEntries(").append(String.join(", ", fields)).append("), ")
+                    .append(expanded && int32Map(response)).append(");\n");
         }
         return result.append("                default -> throw new IOException();\n            };").toString();
     }
@@ -278,6 +320,15 @@ final class ExampleConversion {
         return fields;
     }
 
+    private static boolean int32Map(io.api2agent.core.OperationCatalog.Response response) throws IOException {
+        if (response.schema() == null) return false;
+        var schema = JSON.readTree(response.schema().json());
+        var values = schema.path("additionalProperties");
+        return "object".equals(schema.path("type").textValue()) && !schema.has("properties")
+                && values.size() == 2 && "integer".equals(values.path("type").textValue())
+                && "int32".equals(values.path("format").textValue());
+    }
+
     private static String readable(String value, String fallback, int limit) {
         if (value == null || value.isBlank()) return fallback;
         return value.codePoints().map(character -> Character.isISOControl(character) || character == 0x2028 || character == 0x2029 ? ' ' : character)
@@ -294,6 +345,6 @@ final class ExampleConversion {
         return literal.append('"').toString();
     }
 
-    private record Route(Operation operation, String path, String server, Map<String, IntegerRange> ranges) {}
+    private record Route(Operation operation, String path, String server, Map<String, IntegerRange> ranges, String keyHeader) {}
     private record IntegerRange(long minimum, long maximum) {}
 }

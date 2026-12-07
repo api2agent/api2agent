@@ -1,4 +1,7 @@
+import hmac
 import json
+import os
+import re
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -9,6 +12,15 @@ from support import LIMIT
 
 JSON = "application/json"
 A2A = "application/a2a+json"
+
+
+def required_authorization(protected):
+    if not protected:
+        return None
+    token = os.getenv("AGENT_ACCESS_TOKEN", "")
+    if not re.fullmatch(r"[A-Za-z0-9._~+/-]{32,256}", token):
+        raise ValueError("Set AGENT_ACCESS_TOKEN to a valid bearer token.")
+    return f"Bearer {token}".encode("ascii")
 
 
 def invocation(payload, skill):
@@ -50,15 +62,25 @@ class Handler(BaseHTTPRequestHandler):
         self.error(403, "PERMISSION_DENIED", "Use the local agent address.")
         return False
 
+    def authorized(self):
+        expected = self.server.authorization
+        if expected is None:
+            return True
+        supplied = self.headers.get_all("Authorization", [])
+        if len(supplied) == 1 and hmac.compare_digest(supplied[0].encode("latin-1"), expected):
+            return True
+        self.error(401, "UNAUTHENTICATED", "Supply the agent bearer token.")
+        return False
+
     def do_GET(self):
-        if self.local():
+        if self.local() and self.authorized():
             if self.path == "/.well-known/agent-card.json":
                 self.reply(200, MessageToDict(self.server.card))
             else:
                 self.error(404, "NOT_FOUND", "Unknown route.")
 
     def do_POST(self):
-        if not self.local():
+        if not self.local() or not self.authorized():
             return
         if self.path != "/message:send":
             return self.error(404, "NOT_FOUND", "Unknown route.")
@@ -87,8 +109,10 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, MessageToDict(response), media)
 
 
-def serve(card, invoke):
+def serve(card, invoke, protected):
+    authorization = required_authorization(protected)
     with HTTPServer(("127.0.0.1", 8080), Handler) as server:
         server.card = card
         server.invoke = invoke
+        server.authorization = authorization
         server.serve_forever()

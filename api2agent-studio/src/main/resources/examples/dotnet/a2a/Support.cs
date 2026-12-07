@@ -2,6 +2,8 @@ using A2A;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -13,9 +15,13 @@ static class Support
     static readonly JsonElement Rules = JsonElement.Parse(@@RULES_TEXT@@);
     static readonly JsonElement Outputs = JsonElement.Parse(@@OUTPUTS_TEXT@@);
     static readonly JsonDocumentOptions StrictJson = new() { AllowDuplicateProperties = false, MaxDepth = 32 };
+    static readonly Regex SegmentPattern = new(@"\A[A-Za-z0-9._~-]{1,128}\z");
+    static readonly Regex SensitiveMapKey = new("authorization|credential|passcode|password|secret|token|cookie|api.?key|private.?key",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public static WebApplication CreateAgent(string title, AgentSkill skill)
+    public static WebApplication CreateAgent(string title, AgentSkill skill, bool requiresAccessToken)
     {
+        var accessDigest = requiresAccessToken ? ReadAccessDigest() : null;
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options =>
@@ -29,6 +35,11 @@ static class Support
         {
             if (context.Request.Host.Value != "127.0.0.1:8080" || context.Request.Headers.ContainsKey("Origin"))
                 context.Response.StatusCode = 403;
+            else if (accessDigest != null && !HasAccess(context.Request, accessDigest))
+            {
+                context.Response.StatusCode = 401;
+                context.Response.Headers.WWWAuthenticate = "Bearer";
+            }
             else
                 await next();
         });
@@ -42,6 +53,23 @@ static class Support
         app.MapGet("/.well-known/agent-card.json", () => Results.Json(card, A2AJsonUtilities.DefaultOptions));
         return app;
     }
+
+    static byte[] ReadAccessDigest()
+    {
+        var token = Environment.GetEnvironmentVariable("AGENT_ACCESS_TOKEN");
+        if (token == null || !Regex.IsMatch(token, @"\A[A-Za-z0-9._~+/-]{32,256}\z"))
+            throw new InvalidOperationException("Set AGENT_ACCESS_TOKEN to a bearer token of 32 to 256 safe ASCII characters.");
+        return AuthorizationDigest("Bearer " + token);
+    }
+
+    static bool HasAccess(HttpRequest request, byte[] accessDigest)
+    {
+        var authorization = request.Headers.Authorization;
+        return authorization.Count == 1 && authorization[0] is { } value
+            && CryptographicOperations.FixedTimeEquals(accessDigest, AuthorizationDigest(value));
+    }
+
+    static byte[] AuthorizationDigest(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
 
     public static async Task<IResult> SendMessage(HttpRequest request, string operation,
         Func<JsonElement, CancellationToken, Task<JsonElement>> invoke)
@@ -111,18 +139,34 @@ static class Support
         foreach (var rule in Rules.EnumerateObject())
         {
             if (!arguments.TryGetProperty(rule.Name, out var value)) throw new ArgumentException();
-            var text = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
-            if (!Regex.IsMatch(text, @"\A-?(0|[1-9][0-9]{0,18})\z")
-                || !long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
-                || value.ValueKind == JsonValueKind.Number && number is < -SafeInteger or > SafeInteger)
-                throw new ArgumentException();
-            var minimum = long.Parse(rule.Value.GetProperty("minimum").GetString()!, CultureInfo.InvariantCulture);
-            var maximum = long.Parse(rule.Value.GetProperty("maximum").GetString()!, CultureInfo.InvariantCulture);
-            if (number < minimum || number > maximum)
-                throw new ArgumentException();
-            path = path.Replace("{" + rule.Name + "}", number.ToString(CultureInfo.InvariantCulture));
+            var segment = rule.Value.TryGetProperty("type", out var type) && type.ValueEquals("string")
+                ? BindString(value)
+                : BindInteger(rule.Value, value);
+            path = path.Replace("{" + rule.Name + "}", segment);
         }
         return path;
+    }
+
+    static string BindString(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String || value.GetString() is not { } text
+            || text is "." or ".." || !SegmentPattern.IsMatch(text))
+            throw new ArgumentException();
+        return text;
+    }
+
+    static string BindInteger(JsonElement rule, JsonElement value)
+    {
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+        if (!Regex.IsMatch(text, @"\A-?(0|[1-9][0-9]{0,18})\z")
+            || !long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
+            || value.ValueKind == JsonValueKind.Number && number is < -SafeInteger or > SafeInteger)
+            throw new ArgumentException();
+        var minimum = long.Parse(rule.GetProperty("minimum").GetString()!, CultureInfo.InvariantCulture);
+        var maximum = long.Parse(rule.GetProperty("maximum").GetString()!, CultureInfo.InvariantCulture);
+        if (number < minimum || number > maximum)
+            throw new ArgumentException();
+        return number.ToString(CultureInfo.InvariantCulture);
     }
 
     public static async Task<JsonElement> Project(HttpResponseMessage response, Uri server, CancellationToken token)
@@ -130,19 +174,32 @@ static class Support
         int httpStatus = (int)response.StatusCode;
         if (!response.IsSuccessStatusCode || !Outputs.TryGetProperty(httpStatus.ToString(CultureInfo.InvariantCulture), out var fields))
             throw new IOException();
-        bool undeclared = fields.ValueKind == JsonValueKind.String;
+        bool undeclared = fields.ValueKind == JsonValueKind.String && fields.ValueEquals("undeclared");
+        bool map = fields.ValueKind == JsonValueKind.String && fields.ValueEquals("int32-map");
         if (undeclared ? !IsHttpLoopback(server) || Environment.GetEnvironmentVariable("AGENT_ALLOW_UNDECLARED_RESPONSE") != "true"
-                       : fields.GetPropertyCount() == 0)
+                       : !map && fields.GetPropertyCount() == 0)
             return JsonSerializer.SerializeToElement(new { httpStatus });
         if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
             throw new IOException();
         var body = JsonElement.Parse(await response.Content.ReadAsByteArrayAsync(token), StrictJson);
         if (undeclared) return body;
         if (body.ValueKind != JsonValueKind.Object) throw new IOException();
+        if (map) return ProjectMap(body);
         var selected = new Dictionary<string, JsonElement>();
         foreach (var field in fields.EnumerateObject())
             if (body.TryGetProperty(field.Name, out var value) && Matches(value, field.Value.GetString()))
                 selected.Add(field.Name, value);
+        return JsonSerializer.SerializeToElement(selected);
+    }
+
+    static JsonElement ProjectMap(JsonElement body)
+    {
+        var selected = new Dictionary<string, int>();
+        foreach (var property in body.EnumerateObject())
+            if (SegmentPattern.IsMatch(property.Name) && property.Name is not ("__proto__" or "constructor" or "prototype")
+                && !SensitiveMapKey.IsMatch(property.Name) && property.Value.ValueKind == JsonValueKind.Number
+                && property.Value.TryGetInt32(out int value))
+                selected.Add(property.Name, value);
         return JsonSerializer.SerializeToElement(selected);
     }
 
@@ -173,12 +230,38 @@ static class Support
         throw new InvalidOperationException("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin with no path, query, credentials or fragment.");
     }
 
+    public static string? ReadUpstreamKey(Uri origin, string header)
+    {
+        if (header.Length == 0) return null;
+        if (origin.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Protected reads require an HTTPS upstream origin.");
+        var key = Environment.GetEnvironmentVariable("AGENT_UPSTREAM_API_KEY");
+        if (key == null || !Regex.IsMatch(key, @"\A[\x21-\x7e]{1,2048}\z"))
+            throw new InvalidOperationException("Set AGENT_UPSTREAM_API_KEY to 1 to 2048 printable non-space ASCII characters.");
+        return key;
+    }
+
+    public static HttpRequestMessage CreateRead(Uri origin, HttpMethod method, string path, string header, string? key)
+    {
+        if (!Uri.TryCreate(origin, path, out var target) || target.Scheme != origin.Scheme
+            || target.IdnHost != origin.IdnHost || target.Port != origin.Port || target.UserInfo.Length != 0)
+            throw new IOException();
+        var read = new HttpRequestMessage(method, target);
+        if (key != null && !read.Headers.TryAddWithoutValidation(header, key))
+        {
+            read.Dispose();
+            throw new IOException();
+        }
+        return read;
+    }
+
     public static HttpClient CreateClient(Uri origin)
     {
         var peers = ApprovedPeers(origin);
         var handler = new SocketsHttpHandler
         {
             UseProxy = false, UseCookies = false, AllowAutoRedirect = false,
+            ActivityHeadersPropagator = null,
             ConnectTimeout = TimeSpan.FromSeconds(3),
             ConnectCallback = async (context, token) =>
             {

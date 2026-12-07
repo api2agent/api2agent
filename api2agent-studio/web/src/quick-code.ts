@@ -5,8 +5,9 @@ export interface QuickConversion {
   originAtRuntime?: boolean
   relativeServer?: string
   originError?: string
-  mappings: { operation: string; method: string; path: string }[]
-  excluded: { operation: string; reason: string }[]
+  mappings: { operation: string; method: string; path: string; requiresApiKey?: boolean }[]
+  excluded: { operation: string; method: string; path: string; reason: string }[]
+  requiresApiKey?: boolean
   operation?: string
   code?: string
   project?: string

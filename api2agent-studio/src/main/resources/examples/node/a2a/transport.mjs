@@ -1,7 +1,23 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { AgentCard, Role, SendMessageRequest, SendMessageResponse } from "@a2a-js/sdk";
 import { isObject, parseInput, readBody } from "./support.mjs";
+
+function requiredAuthorization(protectedOperation) {
+  if (!protectedOperation) return null;
+  const token = process.env.AGENT_ACCESS_TOKEN ?? "";
+  if (!/^[A-Za-z0-9._~+/-]{32,256}$/.test(token)) {
+    throw new Error("Set AGENT_ACCESS_TOKEN to a valid bearer token.");
+  }
+  return Buffer.from("Bearer " + token);
+}
+
+function authorized(supplied, expected) {
+  if (!expected) return true;
+  if (supplied?.length !== 1) return false;
+  const value = Buffer.from(supplied[0], "latin1");
+  return value.length === expected.length && timingSafeEqual(value, expected);
+}
 
 function invocation(payload, skill) {
   const { message, configuration } = SendMessageRequest.fromJSON(payload);
@@ -19,7 +35,8 @@ function invocation(payload, skill) {
   return { contextId: message.contextId || randomUUID(), args: data.arguments };
 }
 
-export function serve(card, invoke) {
+export function serve(card, invoke, protectedOperation) {
+  const authorization = requiredAuthorization(protectedOperation);
   const server = createServer({ requestTimeout: 5000, headersTimeout: 5000 }, async (request, response) => {
     function reply(code, body, media = "application/json") {
       response.writeHead(code, { "Content-Type": media });
@@ -31,6 +48,9 @@ export function serve(card, invoke) {
 
     if (request.headersDistinct.host?.length !== 1 || request.headers.host !== "127.0.0.1:8080"
         || request.headers.origin !== undefined) return error(403, "PERMISSION_DENIED", "Use the local agent address.");
+    if (!authorized(request.headersDistinct.authorization, authorization)) {
+      return error(401, "UNAUTHENTICATED", "Supply the agent bearer token.");
+    }
     if (request.method === "GET" && request.url === "/.well-known/agent-card.json") {
       return reply(200, AgentCard.toJSON(card));
     }
