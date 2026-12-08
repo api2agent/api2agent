@@ -10,7 +10,6 @@ import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import tools.jackson.databind.DeserializationFeature;
@@ -30,7 +29,8 @@ public class Agent {
                 .toolCall(tool, (exchange, request) -> {
                     try {
                         var arguments = validate(request.arguments());
-                        var upstream = api.client.@@VERB@@().uri(@@PATH@@, arguments);
+                        var client = api.client;
+                        var upstream = @@JAVA_REQUEST@@;
                         var result = api.read(upstream, tool.name());
                         return reply(JsonFormat.printer().print(result), false);
                     } catch (IOException | RuntimeException failure) {
@@ -39,19 +39,10 @@ public class Agent {
                 }).build();
     }
 
-    private static Map<String, String> validate(Map<String, Object> values) {
+    private static RequestArguments validate(Map<String, Object> values) {
         Map<String, RestAccess.PathArgument> required = @@JAVA_RULES@@;
-        if (values == null) values = Map.of();
-        if (!required.keySet().equals(values.keySet())) throw new IllegalArgumentException();
-        var arguments = new HashMap<String, String>();
-        var gson = new Gson();
-        for (var entry : values.entrySet()) {
-            var name = entry.getKey();
-            var rule = required.get(name);
-            if (rule instanceof RestAccess.IntegerRange && !(entry.getValue() instanceof Number)) throw new IllegalArgumentException();
-            arguments.put(name, RestAccess.pathArgument(gson.toJsonTree(entry.getValue()), rule));
-        }
-        return arguments;
+        var raw = new Gson().toJsonTree(values == null ? Map.of() : values).getAsJsonObject();
+        return RequestArguments.bind(raw, required, false);
     }
 
     private static CallToolResult reply(String text, boolean error) {

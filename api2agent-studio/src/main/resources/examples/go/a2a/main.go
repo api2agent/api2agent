@@ -16,21 +16,17 @@ func main() {
 	skill := a2a.AgentSkill{
 		ID: @@ID@@, Name: @@SUMMARY@@,
 		Description: method + " " + pathTemplate,
-		Tags: []string{"rest-read"},
+		Tags:        []string{"rest-operation"},
 	}
 	serve(@@TITLE@@, skill)
 }
 
-func invoke(ctx context.Context, client *http.Client, origin, path, apiKey string) (any, error) {
-	request, err := http.NewRequestWithContext(ctx, method, origin+path, nil)
+func invoke(ctx context.Context, client *http.Client, origin string, outbound outboundRequest, headers http.Header) (any, error) {
+	request, err := outbound.create(method, origin, headers)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Accept", "application/json")
-	if keyHeader != "" {
-		request.Header.Set(keyHeader, apiKey)
-	}
-	response, err := client.Do(request)
+	response, err := client.Do(request.WithContext(ctx))
 	if err != nil {
 		return nil, err
 	}

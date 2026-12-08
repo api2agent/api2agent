@@ -38,6 +38,7 @@ record ExampleProject(String language, String protocol, String main, String run,
                 main = JAVA + "Agent.java";
                 files.put(main, agent ? "/native-java/Agent.java.template" : "/native-java/McpAgent.java.template");
                 files.put(JAVA + "RestAccess.java", "/native-java/RestAccess.java.template");
+                files.put(JAVA + "RequestArguments.java", "/native-java/RequestArguments.java.template");
                 files.put("pom.xml", agent ? "/native-java/pom.xml" : "/native-java/mcp-pom.xml");
                 if (agent) {
                     files.put(JAVA + "AgentProtocol.java", "/native-java/AgentProtocol.java.template");
@@ -61,6 +62,7 @@ record ExampleProject(String language, String protocol, String main, String run,
                 run = "go run .";
                 files.put(main, directory + main);
                 files.put("support.go", directory + "support.go");
+                files.put("request.go", directory + "request.go");
                 files.put("go.mod", directory + "go.mod");
                 files.put("go.sum", directory + "go.sum");
             }
@@ -69,6 +71,7 @@ record ExampleProject(String language, String protocol, String main, String run,
                 run = "dotnet run --project Agent.csproj";
                 files.put(main, directory + main);
                 files.put("Support.cs", directory + "Support.cs");
+                files.put("Request.cs", directory + "Request.cs");
                 files.put("Agent.csproj", directory + "Agent.csproj");
             }
             case "rust" -> {
@@ -76,6 +79,7 @@ record ExampleProject(String language, String protocol, String main, String run,
                 run = "cargo run";
                 files.put(main, directory + main);
                 files.put("src/support.rs", directory + "src/support.rs");
+                files.put("src/request.rs", directory + "src/request.rs");
                 files.put("Cargo.toml", directory + "Cargo.toml");
             }
             default -> throw new IllegalArgumentException("Unknown language.");
@@ -84,14 +88,16 @@ record ExampleProject(String language, String protocol, String main, String run,
     }
 
     void attach(ObjectNode result, Map<String, String> values, Operation operation, String server,
-                Map<String, Object> sample, boolean protectedRead) throws IOException {
+                Map<String, Object> sample, ExampleRequest requestProfile) throws IOException {
         if (server.startsWith("/")) {
             result.put("originAtRuntime", true);
         } else {
             result.put("server", server);
         }
         result.put("file", main).put("operation", operation.operationId()).put("run", run);
-        if (protectedRead) result.put("requiresApiKey", true);
+        if (!requestProfile.keyHeader().isEmpty()) result.put("requiresApiKey", true);
+        if (requestProfile.rules().path("sensitive").asBoolean()) result.put("sensitiveOperation", true);
+        if (requestProfile.rules().path("callerProtected").asBoolean()) result.put("requiresSetup", true);
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {
             for (var file : files.entrySet()) {
@@ -107,7 +113,7 @@ record ExampleProject(String language, String protocol, String main, String run,
                 entry(zip, file.getKey(), rendered);
             }
             entry(zip, "request.json", request(operation, sample));
-            entry(zip, "README.md", instructions(server, protectedRead));
+            entry(zip, "README.md", instructions(server, requestProfile));
         }
         result.put("project", Base64.getEncoder().encodeToString(bytes.toByteArray()));
     }
@@ -127,6 +133,8 @@ record ExampleProject(String language, String protocol, String main, String run,
             if (value instanceof Long number && number >= -ExampleConversion.SAFE_INTEGER
                     && number <= ExampleConversion.SAFE_INTEGER) {
                 arguments.put(name, number);
+            } else if (value instanceof com.fasterxml.jackson.databind.JsonNode structured) {
+                arguments.set(name, structured);
             } else {
                 arguments.put(name, value.toString());
             }
@@ -135,28 +143,50 @@ record ExampleProject(String language, String protocol, String main, String run,
                 : JSON.writeValueAsString(request)) + "\n";
     }
 
-    private String instructions(String server, boolean protectedRead) {
+    private String instructions(String server, ExampleRequest requestProfile) {
         var uri = URI.create(server);
         boolean http = "http".equals(uri.getScheme());
         boolean local = http && ("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
-        String setup = protectedRead
-                ? (uri.isAbsolute() ? "Use the HTTPS API at " + server + ". "
-                    : "Set AGENT_UPSTREAM_ORIGIN to an HTTPS origin. The example supplies " + server + " from the OpenAPI. ")
-                    + "Set AGENT_UPSTREAM_PEERS to the approved public IPv4 addresses and AGENT_UPSTREAM_API_KEY for this upstream."
-                : !uri.isAbsolute()
-                ? "Set AGENT_UPSTREAM_ORIGIN to the API's HTTP or HTTPS scheme, host and optional port. "
-                    + "The example supplies " + server + " from the OpenAPI. Remote origins require AGENT_UPSTREAM_PEERS with "
-                    + "approved public IPv4 addresses. Remote HTTP also requires AGENT_ALLOW_REMOTE_HTTP=true."
-                : local
-                ? "Start the REST service at " + server + ". For a response without a schema, set "
-                    + "AGENT_ALLOW_UNDECLARED_RESPONSE=true to include its local JSON body. The default returns the status."
-                : "Set AGENT_UPSTREAM_PEERS to the approved public IPv4 addresses for " + server + ", separated by commas.";
-        if (http && !local) {
-            setup += " Set AGENT_ALLOW_REMOTE_HTTP=true to allow a plain HTTP connection. Use public data only.";
+        boolean protectedCaller = requestProfile.rules().path("callerProtected").asBoolean() && protocol.equals("A2A");
+        boolean tls = requestProfile.rules().path("requiresHttps").asBoolean();
+        boolean sensitive = requestProfile.rules().path("sensitive").asBoolean();
+        String setup = !uri.isAbsolute()
+                ? "Set AGENT_UPSTREAM_ORIGIN to the API's " + (tls || sensitive ? "HTTPS" : "HTTP or HTTPS")
+                    + " origin for a remote API. The example supplies " + server + " from the OpenAPI."
+                : "Start with the configured API at " + server + ".";
+        if (!local) {
+            setup += " Remote origins require AGENT_UPSTREAM_PEERS with approved public IPv4 addresses.";
         }
-        if (protectedRead && protocol.equals("A2A")) {
-            setup += " Set a separate random AGENT_ACCESS_TOKEN of at least 32 bearer-safe characters. "
-                    + "Send it in the Authorization bearer header for discovery and invocation.";
+        if (!local && !tls && !sensitive && (!uri.isAbsolute() || http)) {
+            setup += " Remote HTTP requires AGENT_ALLOW_REMOTE_HTTP=true. Use public data only.";
+        }
+        if (local && !sensitive) {
+            setup += " For responses without a schema, the default is to return only the status. "
+                    + "Set AGENT_ALLOW_UNDECLARED_RESPONSE=true to include the loopback JSON body.";
+        }
+        if (sensitive) {
+            setup += " Use a test API and set AGENT_ALLOW_SENSITIVE_OPERATIONS=true to enable this operation.";
+        }
+        if (!requestProfile.settings().isEmpty()) {
+            setup += " Supply real values through local environment settings. The example rejects REPLACE_ME. "
+                    + "Use only the settings applicable to your request. Required credentials must be configured.";
+            for (String setting : new java.util.TreeSet<>(requestProfile.settings())) {
+                setup += "\n\n    " + setting + "=REPLACE_ME";
+            }
+        }
+        if (!requestProfile.scopes().isEmpty()) {
+            setup += "\n\nObtain the upstream OAuth access token with these scopes: "
+                    + String.join(", ", requestProfile.scopes()) + ".";
+        }
+        if (protectedCaller) {
+            setup += "\n\nSet a separate random AGENT_ACCESS_TOKEN of at least 32 bearer-safe characters. "
+                    + "Send it in the Authorization bearer header for local discovery and invocation.";
+        }
+        if (requestProfile.session()) {
+            setup += " Session operations return the upstream status only. The example does not persist cookies or tokens.";
+        }
+        if ("application/octet-stream".equals(requestProfile.rules().path("body").path("mediaType").asText())) {
+            setup += " Replace the sample body with the file bytes encoded as base64.";
         }
         String requirements = switch (language) {
             case "java" -> "Java 25 and Maven";
@@ -167,7 +197,7 @@ record ExampleProject(String language, String protocol, String main, String run,
             case "rust" -> "Rust 1.91+ and Cargo. On Linux, install the OpenSSL development headers and pkg-config";
             default -> throw new IllegalStateException();
         };
-        String caller = protectedRead ? " -H \"Authorization: Bearer YOUR_AGENT_ACCESS_TOKEN\"" : "";
+        String caller = protectedCaller ? " -H \"Authorization: Bearer YOUR_AGENT_ACCESS_TOKEN\"" : "";
         String test = protocol.equals("A2A") ? """
                 Fetch the Agent Card and send the sample request. Use curl.exe on Windows.
 

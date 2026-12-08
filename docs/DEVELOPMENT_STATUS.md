@@ -367,3 +367,12 @@ The maintainer approved using one checkout on `develop`. Start each feature bran
 
 - Removed 11 linked worktrees and pruned one stale registration. A verified local archive preserves 30 uncommitted files from six worktrees.
 - Confirmed all 55 existing feature branch tips were reachable from `develop` with `git for-each-ref --merged=develop` before deleting the branches using `git branch -d`.
+
+
+## Full Petstore native examples on 8 December 2026
+
+SPEC-010 now generates one native example for each selected operation, including writes, query arrays, JSON request objects and arrays, raw binary uploads, and session operations. Projects require explicit opt-in for sensitive operations. The README documents inert credential settings, separate A2A caller authentication, and HTTPS for remote sensitive operations. Studio Pro and the legacy launcher retain their reviewed execution policies.
+
+- The new regression first produced zero available operations for its synthetic fixture. The final `mvn -o -B -ntp verify` passed 147 JVM and 24 frontend tests, including the packaged Studio integration. The production frontend build, `npm audit --omit=dev --audit-level=moderate`, `git diff --cached --check`, and the staged Gitleaks scan passed.
+- The official Petstore 3.0.4 document generated 171 projects, covering all 19 operations in nine protocol and language combinations. Chromium showed 19 available and zero excluded, previewed a Java A2A binary upload and a Python MCP OAuth read, and downloaded both projects. Conversion made no source API calls.
+- Local native wire checks exercised representative JSON and binary writes, query serialization, argument validation, authorization and response projection. Java A2A and Java MCP exercised generated Petstore projects against a loopback service. Rust wire checks used `rustc` with precompiled dependencies after the local Cargo GNU linker configuration failed. No live Petstore operation was invoked.

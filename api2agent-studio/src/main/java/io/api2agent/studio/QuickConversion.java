@@ -141,6 +141,11 @@ final class QuickConversion {
                 .limit(32).toList();
     }
 
+    static boolean credentialName(String name) {
+        var words = name.replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(Locale.ROOT);
+        return CREDENTIAL_NAME.matcher(words).find();
+    }
+
     private static void collectFields(JsonNode node, String pointer, Set<String> scalars, Set<String> objects, Set<String> excluded) {
         if (node.path("writeOnly").asBoolean() || "password".equals(node.path("format").textValue())) {
             excluded.add(pointer);
@@ -151,8 +156,7 @@ final class QuickConversion {
             node.path("properties").properties().forEach(field -> {
                 var name = field.getKey();
                 var property = pointer + "/" + name.replace("~", "~0").replace("/", "~1");
-                var words = name.replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(Locale.ROOT);
-                if (CREDENTIAL_NAME.matcher(words).find() || property.length() > 2048) excluded.add(property);
+                if (credentialName(name) || property.length() > 2048) excluded.add(property);
                 else collectFields(field.getValue(), property, scalars, objects, excluded);
             });
         } else if (node.path("type").isTextual() && SCALARS.contains(node.path("type").textValue())) {

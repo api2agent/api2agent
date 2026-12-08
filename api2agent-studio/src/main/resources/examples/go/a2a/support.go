@@ -47,7 +47,9 @@ var originDNSHost = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Z
 
 func settings[T any](text string) T {
 	var values T
-	if json.Unmarshal([]byte(text), &values) != nil {
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	if decoder.Decode(&values) != nil {
 		log.Fatal("Invalid generated operation settings.")
 	}
 	return values
@@ -55,13 +57,13 @@ func settings[T any](text string) T {
 
 func serve(title string, skill a2a.AgentSkill) {
 	origin := upstreamOrigin()
-	apiKey, authorization := protectedSettings(origin)
+	headers, authorization := protectedSettings(origin)
 	client := upstreamClient(origin)
 	base := strings.TrimSuffix(origin.String(), "/")
 	card := a2a.AgentCard{
 		Name: title, Description: skill.Description, Version: "1.0.0",
 		SupportedInterfaces: []*a2a.AgentInterface{a2a.NewAgentInterface("http://"+address, a2a.TransportProtocolHTTPJSON)},
-		DefaultInputModes: []string{jsonMedia}, DefaultOutputModes: []string{jsonMedia},
+		DefaultInputModes:   []string{jsonMedia}, DefaultOutputModes: []string{jsonMedia},
 		Skills: []a2a.AgentSkill{skill},
 	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -99,12 +101,12 @@ func serve(title string, skill a2a.AgentSkill) {
 			fail(400, "INVALID_ARGUMENT", "Use A2A-Version 1.0.")
 			return
 		}
-		path, contextID, err := invocation(r.Body, skill.ID)
+		outbound, contextID, err := invocation(r.Body, skill.ID)
 		if err != nil {
 			fail(400, "INVALID_ARGUMENT", "Send one user data part with valid arguments.")
 			return
 		}
-		result, err := invoke(r.Context(), client, base, path, apiKey)
+		result, err := invoke(r.Context(), client, base, outbound, headers)
 		if err != nil {
 			fail(502, "UNAVAILABLE", "The upstream API did not return an approved response.")
 			return
@@ -114,7 +116,7 @@ func serve(title string, skill a2a.AgentSkill) {
 		w.Header().Set("Content-Type", media)
 		json.NewEncoder(w).Encode(map[string]any{"message": reply})
 	})
-	listener := &http.Server{Addr: address, Handler: handler, ReadTimeout: 5*time.Second, WriteTimeout: 12*time.Second, MaxHeaderBytes: limit}
+	listener := &http.Server{Addr: address, Handler: handler, ReadTimeout: 5 * time.Second, WriteTimeout: 12 * time.Second, MaxHeaderBytes: limit}
 	log.Fatal(listener.ListenAndServe())
 }
 
@@ -126,20 +128,20 @@ func bounded(input io.Reader) ([]byte, error) {
 	return body, nil
 }
 
-func invocation(input io.Reader, operation string) (string, string, error) {
+func invocation(input io.Reader, operation string) (outboundRequest, string, error) {
 	body, err := bounded(input)
 	var request a2a.SendMessageRequest
 	if err != nil || json.Unmarshal(body, &request) != nil {
-		return "", "", rejected
+		return outboundRequest{}, "", rejected
 	}
 	m := request.Message
 	if m == nil || m.Role != a2a.MessageRoleUser || strings.TrimSpace(m.ID) == "" || m.TaskID != "" ||
 		len(m.Parts) != 1 || m.Parts[0] == nil {
-		return "", "", rejected
+		return outboundRequest{}, "", rejected
 	}
 	if cfg := request.Config; cfg != nil && (cfg.PushConfig != nil ||
 		len(cfg.AcceptedOutputModes) > 0 && !slices.Contains(cfg.AcceptedOutputModes, jsonMedia)) {
-		return "", "", rejected
+		return outboundRequest{}, "", rejected
 	}
 	var raw struct {
 		Message struct {
@@ -149,25 +151,21 @@ func invocation(input io.Reader, operation string) (string, string, error) {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	if decoder.Decode(&raw) != nil || len(raw.Message.Parts) != 1 {
-		return "", "", rejected
+		return outboundRequest{}, "", rejected
 	}
 	data := raw.Message.Parts[0].Data
 	args, ok := data["arguments"].(map[string]any)
-	if !ok || len(data) != 2 || data["operation"] != operation || len(args) != len(rules) {
-		return "", "", rejected
+	if !ok || len(data) != 2 || data["operation"] != operation {
+		return outboundRequest{}, "", rejected
 	}
-	path := pathTemplate
-	for key, rule := range rules {
-		segment, err := pathValue(args[key], rule)
-		if err != nil {
-			return "", "", rejected
-		}
-		path = strings.ReplaceAll(path, "{"+key+"}", segment)
+	outbound, err := buildRequest(args)
+	if err != nil {
+		return outboundRequest{}, "", err
 	}
 	if strings.TrimSpace(m.ContextID) == "" {
 		m.ContextID = a2a.NewContextID()
 	}
-	return path, m.ContextID, nil
+	return outbound, m.ContextID, nil
 }
 
 func pathValue(value any, rule parameterRule) (string, error) {
@@ -228,22 +226,40 @@ func project(response *http.Response) (any, error) {
 	if allowBody {
 		return json.RawMessage(body), nil
 	}
-	var data map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
+	if itemFields, array := fields["$array"].(map[string]any); array {
+		var items []map[string]any
+		if decoder.Decode(&items) != nil || items == nil {
+			return nil, rejected
+		}
+		projected := make([]map[string]any, 0, len(items))
+		for _, item := range items {
+			if item == nil {
+				return nil, rejected
+			}
+			projected = append(projected, projectFields(item, itemFields))
+		}
+		return projected, nil
+	}
+	var data map[string]any
 	if decoder.Decode(&data) != nil || data == nil {
 		return nil, rejected
 	}
 	if integerMap {
 		return projectIntegerMap(data), nil
 	}
+	return projectFields(data, fields), nil
+}
+
+func projectFields(data, fields map[string]any) map[string]any {
 	result := map[string]any{}
 	for field, kind := range fields {
 		if value, exists := data[field]; exists && matches(value, kind) {
 			result[field] = value
 		}
 	}
-	return result, nil
+	return result
 }
 
 func projectIntegerMap(entries map[string]any) map[string]int32 {
@@ -258,24 +274,6 @@ func projectIntegerMap(entries map[string]any) map[string]int32 {
 		}
 	}
 	return result
-}
-
-func protectedSettings(origin *url.URL) (string, string) {
-	if keyHeader == "" {
-		return "", ""
-	}
-	if origin.Scheme != "https" || !validOriginSetting(origin.String(), origin) {
-		log.Fatal("Protected reads require an HTTPS origin with a DNS host.")
-	}
-	apiKey := os.Getenv("AGENT_UPSTREAM_API_KEY")
-	if len(apiKey) > 2048 || !apiKeyPattern.MatchString(apiKey) {
-		log.Fatal("Set AGENT_UPSTREAM_API_KEY to a printable API key without spaces.")
-	}
-	token := os.Getenv("AGENT_ACCESS_TOKEN")
-	if !accessTokenPattern.MatchString(token) {
-		log.Fatal("Set AGENT_ACCESS_TOKEN to a 32 to 256 character bearer token.")
-	}
-	return apiKey, "Bearer " + token
 }
 
 func matches(value, kind any) bool {
@@ -332,8 +330,8 @@ func validOriginSetting(configured string, origin *url.URL) bool {
 }
 
 func upstreamClient(origin *url.URL) *http.Client {
-	if method != "GET" && method != "HEAD" {
-		log.Fatal("Invalid generated read.")
+	if !slices.Contains([]string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}, method) {
+		log.Fatal("Invalid generated HTTP method.")
 	}
 	peer := "127.0.0.1"
 	if !isLoopbackHTTP(origin) {
@@ -361,8 +359,8 @@ func upstreamClient(origin *url.URL) *http.Client {
 		return dialer.DialContext(ctx, "tcp4", net.JoinHostPort(peer, port))
 	}
 	return &http.Client{
-		Timeout: 5 * time.Second,
-		Transport: &http.Transport{DialContext: dial, DisableCompression: true, DisableKeepAlives: true, MaxResponseHeaderBytes: limit},
+		Timeout:       5 * time.Second,
+		Transport:     &http.Transport{DialContext: dial, DisableCompression: true, DisableKeepAlives: true, MaxResponseHeaderBytes: limit},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }

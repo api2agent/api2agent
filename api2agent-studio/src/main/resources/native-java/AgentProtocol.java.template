@@ -6,7 +6,6 @@ import com.google.protobuf.util.JsonFormat;
 import com.google.gson.JsonParser;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,7 +26,7 @@ abstract class AgentProtocol {
     private static final MediaType A2A_JSON = MediaType.parseMediaType(A2A_MEDIA);
     static final String VERSION = "1.0";
     static final JsonFormat.Printer WIRE = JsonFormat.printer().omittingInsignificantWhitespace();
-    abstract Value invoke(String operation, Map<String, String> arguments) throws IOException;
+    abstract Value invoke(String operation, RequestArguments arguments) throws IOException;
 
     ResponseEntity<String> handle(HttpServletRequest request) throws IOException {
         if (!local(request)) return error(403, "PERMISSION_DENIED", "Use the local agent address.");
@@ -48,7 +47,7 @@ abstract class AgentProtocol {
                 return a2aError(404, "NOT_FOUND", "This agent has no tasks.", "TASK_NOT_FOUND");
             }
             invocation = invocation(input.getMessage(), json);
-        } catch (IllegalArgumentException | IOException invalid) {
+        } catch (IllegalArgumentException | IllegalStateException | IOException invalid) {
             return error(400, "INVALID_ARGUMENT", "Send one user data part with a valid operation and arguments.");
         }
         if (input.getConfiguration().hasTaskPushNotificationConfig()) {
@@ -62,6 +61,8 @@ abstract class AgentProtocol {
         Value result;
         try {
             result = invoke(invocation.operation(), invocation.arguments());
+        } catch (IllegalArgumentException invalid) {
+            return error(400, "INVALID_ARGUMENT", "The operation arguments were rejected.");
         } catch (IOException | RestClientException unavailable) {
             return error(502, "UNAVAILABLE", "The upstream API did not return an approved response.");
         }
@@ -90,20 +91,15 @@ abstract class AgentProtocol {
 @@ARGUMENTS@@
             default -> throw new IllegalArgumentException();
         };
-        if (!supplied.hasStructValue() || !required.keySet().equals(supplied.getStructValue().getFieldsMap().keySet())) {
-            throw new IllegalArgumentException();
-        }
-        var arguments = new HashMap<String, String>();
-        if (!required.isEmpty()) {
-            var raw = JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("message")
-                    .getAsJsonArray("parts").get(0).getAsJsonObject().getAsJsonObject("data").getAsJsonObject("arguments");
-            required.forEach((name, rule) -> arguments.put(name, RestAccess.pathArgument(raw.get(name), rule)));
-        }
-        return new Invocation(operation, arguments);
+        if (!supplied.hasStructValue()) throw new IllegalArgumentException();
+        var raw = JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("message")
+                .getAsJsonArray("parts").get(0).getAsJsonObject().getAsJsonObject("data").getAsJsonObject("arguments");
+        return new Invocation(operation, RequestArguments.bind(raw == null ? new com.google.gson.JsonObject() : raw,
+                required, true));
     }
 
     static AgentSkill skill(String id, String name, String description) {
-        return AgentSkill.newBuilder().setId(id).setName(name).setDescription(description).addTags("rest-read").build();
+        return AgentSkill.newBuilder().setId(id).setName(name).setDescription(description).addTags("rest").build();
     }
 
     static boolean local(HttpServletRequest request) {
@@ -142,5 +138,5 @@ abstract class AgentProtocol {
                 """.formatted(code, status, message));
     }
 
-    private record Invocation(String operation, Map<String, String> arguments) {}
+    private record Invocation(String operation, RequestArguments arguments) {}
 }

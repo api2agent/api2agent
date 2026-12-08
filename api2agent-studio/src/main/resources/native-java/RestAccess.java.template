@@ -1,5 +1,6 @@
 package example.agent;
 
+import com.google.protobuf.ListValue;
 import com.google.protobuf.Struct;
 import com.google.protobuf.Value;
 import com.google.protobuf.util.JsonFormat;
@@ -24,6 +25,7 @@ import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
@@ -34,29 +36,21 @@ final class RestAccess implements AutoCloseable {
     private final CloseableHttpClient http;
     private final String keyHeader;
     private final String apiKey;
+    private final String upstreamBearer;
     private final byte[] callerCredential;
     final RestClient client;
 
     RestAccess(String origin, String keyHeader, boolean a2a) {
         upstream = URI.create(origin);
         this.keyHeader = keyHeader;
-        if (keyHeader.isEmpty()) {
-            apiKey = null;
-            callerCredential = null;
-        } else {
-            if (!"https".equals(upstream.getScheme())) throw new IllegalStateException("API key reads require HTTPS.");
-            apiKey = setting("AGENT_UPSTREAM_API_KEY", "[!-~]{1,2048}");
-            callerCredential = a2a ? ("Bearer " + setting("AGENT_ACCESS_TOKEN", "[A-Za-z0-9._~+/-]{32,256}"))
+        RequestArguments.validateDestination(upstream, isLoopbackHttp());
+        apiKey = keyHeader.isEmpty() ? null : RequestArguments.credential("AGENT_UPSTREAM_API_KEY", true, Pattern.compile("[!-~]{1,2048}"));
+        upstreamBearer = RequestArguments.upstreamBearer();
+        callerCredential = a2a && RequestArguments.protectedCaller()
+                ? ("Bearer " + RequestArguments.credential("AGENT_ACCESS_TOKEN", true, Pattern.compile("[A-Za-z0-9._~+/-]{32,256}")))
                     .getBytes(StandardCharsets.US_ASCII) : null;
-        }
         http = upstreamClient();
         client = restClient(http);
-    }
-
-    private static String setting(String name, String pattern) {
-        String value = System.getenv().getOrDefault(name, "");
-        if (!value.matches(pattern)) throw new IllegalStateException("Configure " + name + " for this operation.");
-        return value;
     }
 
     boolean allowsCaller(Enumeration<String> headers) {
@@ -95,17 +89,32 @@ final class RestAccess implements AutoCloseable {
         return new IllegalStateException("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin without a path.");
     }
 
+    RestClient.RequestHeadersSpec<?> request(String method, String path, RequestArguments arguments) {
+        for (var parameter : arguments.path().entrySet()) {
+            path = path.replace("{" + parameter.getKey() + "}", parameter.getValue());
+        }
+        String target = path + arguments.query();
+        if (target.length() > 8192) throw new IllegalArgumentException();
+        var request = client.method(HttpMethod.valueOf(method)).uri(URI.create(upstream + target));
+        arguments.headers().forEach(request::header);
+        if (arguments.body() != null) request.contentType(MediaType.parseMediaType(arguments.mediaType())).body(arguments.body());
+        return request;
+    }
+
     Value read(RestClient.RequestHeadersSpec<?> requestSpec, String operation) throws IOException {
         if (apiKey != null) requestSpec.header(keyHeader, apiKey);
+        if (upstreamBearer != null) requestSpec.header("Authorization", upstreamBearer);
         return requestSpec.accept(MediaType.APPLICATION_JSON).exchange((request, response) -> {
             int status = response.getStatusCode().value();
             Output output = output(operation, status);
-            if (output.fields().isEmpty() && !output.int32Map() && !(output.undeclared() && allowUndeclared())) {
+            if (output.fields().isEmpty() && !output.int32Map() && !output.array()
+                    && !(output.undeclared() && allowUndeclared())) {
                 return Value.newBuilder().setStructValue(Struct.newBuilder().putFields("httpStatus",
                         Value.newBuilder().setNumberValue(status).build())).build();
             }
             var contentType = response.getHeaders().getContentType();
-            if (contentType == null || !MediaType.APPLICATION_JSON.equalsTypeAndSubtype(contentType)) {
+            if (contentType == null || !MediaType.APPLICATION_JSON.equalsTypeAndSubtype(contentType)
+                    || response.getHeaders().containsHeader("Content-Encoding")) {
                 throw new IOException();
             }
             String json = readUtf8(response.getBody());
@@ -113,14 +122,26 @@ final class RestAccess implements AutoCloseable {
             var value = Value.newBuilder();
             JsonFormat.parser().merge(json, value);
             if (output.undeclared()) return value.build();
-            if (!value.hasStructValue()) throw new IOException();
-            var selected = Struct.newBuilder();
-            output.fields().forEach((name, type) -> {
-                var field = value.getStructValue().getFieldsMap().get(name);
-                if (field != null && scalarMatches(field, type)) selected.putFields(name, field);
-            });
-            return Value.newBuilder().setStructValue(selected).build();
+            if (output.array()) {
+                if (!value.hasListValue()) throw new IOException();
+                var list = ListValue.newBuilder();
+                for (var item : value.getListValue().getValuesList()) {
+                    list.addValues(project(item, output.fields()));
+                }
+                return Value.newBuilder().setListValue(list).build();
+            }
+            return project(value.build(), output.fields());
         });
+    }
+
+    private static Value project(Value value, Map<String, String> fields) throws IOException {
+        if (!value.hasStructValue()) throw new IOException();
+        var selected = Struct.newBuilder();
+        fields.forEach((name, type) -> {
+            var field = value.getStructValue().getFieldsMap().get(name);
+            if (field != null && scalarMatches(field, type)) selected.putFields(name, field);
+        });
+        return Value.newBuilder().setStructValue(selected).build();
     }
 
     private static Value int32Map(String json) throws IOException {
@@ -279,5 +300,5 @@ final class RestAccess implements AutoCloseable {
     sealed interface PathArgument permits IntegerRange, TextSegment {}
     record IntegerRange(long minimum, long maximum) implements PathArgument {}
     enum TextSegment implements PathArgument { VALUE }
-    private record Output(boolean undeclared, Map<String, String> fields, boolean int32Map) {}
+    private record Output(boolean undeclared, Map<String, String> fields, boolean int32Map, boolean array) {}
 }

@@ -50,8 +50,15 @@ final class ExampleConversion {
         String server = null;
         for (var operation : catalog.operations()) {
             String upstream = operation.serverOptions().size() == 1 ? operation.serverOptions().getFirst() : null;
-            String header = keyHeader(operation, legacy);
-            String reason = exclusion(operation, upstream, legacy ? server : null, legacy ? selected.size() : 0, legacy, protocol, header);
+            String reason = exclusion(operation, upstream, legacy ? server : null, legacy ? selected.size() : 0, legacy, protocol);
+            ExampleRequest request = null;
+            if (reason == null) {
+                try {
+                    request = ExampleRequest.forOperation(operation, legacy);
+                } catch (IllegalArgumentException ineligible) {
+                    reason = ineligible.getMessage();
+                }
+            }
             if (reason == null && upstream.startsWith("/")) {
                 if (!result.has("relativeServer")) result.put("relativeServer", upstream);
                 if (origin == null && sourceOrigin != null) {
@@ -63,8 +70,12 @@ final class ExampleConversion {
                     upstream = origin + upstream;
                 }
             }
-            if (reason == null && !header.isEmpty() && upstream.startsWith("http://")) {
-                reason = "API key reads require HTTPS.";
+            if (reason == null && upstream.startsWith("http://")) {
+                if (request.rules().path("requiresHttps").asBoolean()) {
+                    reason = "Upstream credentials require HTTPS.";
+                } else if (request.rules().path("sensitive").asBoolean() && !loopback(URI.create(upstream))) {
+                    reason = "Remote sensitive operations require HTTPS.";
+                }
             }
             if (reason != null) {
                 var entry = excluded.addObject().put("operation", operation.operationId()).put("reason", reason);
@@ -73,50 +84,55 @@ final class ExampleConversion {
             }
             server = upstream;
             var path = URI.create(server).getRawPath().replaceFirst("/$", "") + operation.pathTemplate();
-            selected.add(new Route(operation, path, server, ranges(operation), header));
+            selected.add(new Route(operation, path, server, ranges(operation), request));
             var entry = mappings.addObject().put("operation", operation.operationId()).put("method", operation.method()).put("path", path);
-            if (!header.isEmpty()) entry.put("requiresApiKey", true);
+            if (!request.keyHeader().isEmpty()) entry.put("requiresApiKey", true);
+            if (request.rules().path("callerProtected").asBoolean()) entry.put("requiresSetup", true);
         }
         if (requested != null) {
             selected.removeIf(route -> !route.operation().operationId().equals(requested));
             if (selected.isEmpty()) throw new IllegalArgumentException("Choose an eligible operation.");
         }
         if (selected.isEmpty()) return result;
-        var first = selected.stream().filter(route -> route.keyHeader().isEmpty()).findFirst().orElse(selected.getFirst());
+        var first = selected.stream().filter(route -> !route.request().rules().path("callerProtected").asBoolean())
+                .findFirst().orElse(selected.getFirst());
         String base = first.server();
         String version = readable(catalog.version(), "1.0.0", 40);
         var values = parameters(title, version, base, first, !legacy);
         if (target.language().equals("java")) addJava(values, legacy ? selected : List.of(first), !legacy);
         var sample = new LinkedHashMap<String, Object>();
         first.ranges().forEach((name, range) -> sample.put(name, Math.clamp(1L, range.minimum(), range.maximum())));
-        first.operation().parameters().stream().filter(parameter -> !first.ranges().containsKey(parameter.name()))
+        pathParameters(first.operation()).stream().filter(parameter -> !first.ranges().containsKey(parameter.name()))
                 .forEach(parameter -> sample.put(parameter.name(), "example"));
-        target.attach(result, values, first.operation(), base, sample, !first.keyHeader().isEmpty());
+        sample.putAll(first.request().sample());
+        target.attach(result, values, first.operation(), base, sample, first.request());
         if (legacy) result.put("javaSource", result.path("code").asText());
         return result;
     }
 
     private static String exclusion(Operation operation, String upstream, String selected, int count, boolean legacy,
-                                    String protocol, String header) throws IOException {
-        if (!READS.contains(operation.method())) return "Write operation";
-        if (!legacy && operation.pathTemplate().matches("(?i).*/(?:log(?:in|out)|sign-?(?:in|out))/?")) {
-            return "Authentication and session endpoints require a separate integration.";
+                                    String protocol) throws IOException {
+        if (legacy && !READS.contains(operation.method())) return "Write operation";
+        if (!legacy && !Set.of("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH").contains(operation.method())) {
+            return "Unsupported HTTP method.";
         }
         if (operation.status() == Status.UNSUPPORTED) {
             return operation.diagnostics().stream().filter(diagnostic -> diagnostic.code().equals("UNSUPPORTED_OPERATION"))
                     .map(Diagnostic::message).findFirst().orElse("Unsupported OpenAPI mapping");
         }
-        if (header == null) return legacy ? "Credentials required" : "Requires a supported header API key or anonymous access.";
+        if (legacy && !QuickConversion.allowsAnonymous(operation)) return "Credentials required";
         if (upstream == null || !upstream.startsWith("/") && !supportedHost(URI.create(upstream))) {
             return "Choose one HTTP or HTTPS server";
         }
         if (selected != null && !selected.equals(upstream)) return "Different upstream destination";
         if (count >= 24) return "Quick conversion limit reached";
-        if (operation.requestBody() != null) return "Request bodies require review";
-        for (var parameter : operation.parameters()) {
+        if (legacy && operation.requestBody() != null) return "Request bodies require review";
+        if (legacy && pathParameters(operation).size() != operation.parameters().size()) {
+            return "This parameter location is not supported in quick conversion.";
+        }
+        for (var parameter : pathParameters(operation)) {
             if (parameter.name().equals("__proto__")) return "Unsupported path argument name";
             var schema = JSON.readTree(parameter.schema().json());
-            if (!parameter.location().equals("path")) return "This parameter location is not supported in quick conversion.";
             if (!legacy && "string".equals(schema.path("type").textValue())
                     && schema.properties().stream().allMatch(field -> Set.of("type", "title", "description", "example", "examples")
                         .contains(field.getKey()))) {
@@ -135,16 +151,12 @@ final class ExampleConversion {
         return null;
     }
 
-    private static String keyHeader(Operation operation, boolean legacy) {
-        if (QuickConversion.allowsAnonymous(operation)) return "";
-        if (legacy || operation.security() == null) return null;
-        var security = operation.security();
-        return security.alternatives().stream()
-                .filter(alternative -> alternative.size() == 1)
-                .map(alternative -> security.schemes().get(alternative.keySet().iterator().next()))
-                .filter(scheme -> "apiKey".equals(scheme.type()) && "header".equals(scheme.location()))
-                .map(scheme -> scheme.name())
-                .findFirst().orElse(null);
+    private static List<io.api2agent.core.OperationCatalog.Parameter> pathParameters(Operation operation) {
+        return operation.parameters().stream().filter(parameter -> parameter.location().equals("path")).toList();
+    }
+
+    private static boolean loopback(URI origin) {
+        return "localhost".equalsIgnoreCase(origin.getHost()) || "127.0.0.1".equals(origin.getHost());
     }
 
     private static boolean supportedIntegerField(Map.Entry<String, JsonNode> field, boolean legacy) {
@@ -155,7 +167,7 @@ final class ExampleConversion {
 
     private static boolean supportedHost(URI upstream) {
         return "http".equals(upstream.getScheme())
-                && ("localhost".equalsIgnoreCase(upstream.getHost()) || "127.0.0.1".equals(upstream.getHost()))
+                && loopback(upstream)
                 || upstream.getHost().matches("(?i)[a-z0-9][a-z0-9.-]*\\.[a-z][a-z0-9-]*");
     }
 
@@ -180,7 +192,7 @@ final class ExampleConversion {
 
     private static Map<String, IntegerRange> ranges(Operation operation) throws IOException {
         var ranges = new LinkedHashMap<String, IntegerRange>();
-        for (var parameter : operation.parameters()) {
+        for (var parameter : pathParameters(operation)) {
             var schema = JSON.readTree(parameter.schema().json());
             if ("integer".equals(schema.path("type").textValue())) ranges.put(parameter.name(), range(schema));
         }
@@ -222,10 +234,12 @@ final class ExampleConversion {
         values.put("PATH", JSON.writeValueAsString(route.path()));
         values.put("METHOD", JSON.writeValueAsString(operation.method()));
         values.put("VERB", operation.method().toLowerCase(Locale.ROOT));
-        values.put("KEY_HEADER", JSON.writeValueAsString(route.keyHeader()));
+        values.put("KEY_HEADER", JSON.writeValueAsString(route.request().keyHeader()));
+        values.put("REQUEST_TEXT", JSON.writeValueAsString(route.request().rules().toString()));
         var rules = JSON.createObjectNode();
         var schema = JSON.createObjectNode().put("type", "object").put("additionalProperties", false);
-        var properties = schema.putObject("properties");
+        var properties = route.request().properties().deepCopy();
+        schema.set("properties", properties);
         var required = schema.putArray("required");
         route.ranges().forEach((name, range) -> {
             rules.putObject(name).put("minimum", Long.toString(range.minimum())).put("maximum", Long.toString(range.maximum()));
@@ -233,23 +247,28 @@ final class ExampleConversion {
             properties.putObject(name).put("type", "integer")
                     .put("minimum", Math.max(range.minimum(), -SAFE_INTEGER)).put("maximum", Math.min(range.maximum(), SAFE_INTEGER));
         });
-        operation.parameters().stream().filter(parameter -> !route.ranges().containsKey(parameter.name())).forEach(parameter -> {
+        pathParameters(operation).stream().filter(parameter -> !route.ranges().containsKey(parameter.name())).forEach(parameter -> {
             String name = parameter.name();
             required.add(name);
             rules.putObject(name).put("type", "string");
             properties.putObject(name).put("type", "string").put("minLength", 1).put("maxLength", 128)
                     .put("pattern", "^(?!\\.{1,2}$)[A-Za-z0-9._~-]+$");
         });
+        route.request().required().forEach(required::add);
         var outputs = JSON.createObjectNode();
         for (var response : operation.responses()) {
             if (response.status() >= 300) continue;
             String status = Integer.toString(response.status());
-            if (response.mediaType() != null && response.schema() == null) {
+            if (route.request().session()) {
+                outputs.putObject(status);
+            } else if (response.mediaType() != null && response.schema() == null) {
                 outputs.put(status, "undeclared");
             } else if (expanded && int32Map(response)) {
                 outputs.put(status, "int32-map");
             } else {
-                fields(response).forEach(outputs.putObject(status)::put);
+                var projection = outputs.putObject(status);
+                if (expanded && arrayOutput(response)) projection = projection.putObject("$array");
+                fields(response).forEach(projection::put);
             }
         }
         values.put("RULES", rules.toString());
@@ -267,7 +286,7 @@ final class ExampleConversion {
             var rules = argumentRules(route);
             values.put("JAVA_RULES", rules);
             arguments.add("            case " + literal(route.operation().operationId()) + " -> " + rules + ";");
-            responses.add(responseCases(route.operation(), expanded));
+            responses.add(responseCases(route, expanded));
         }
         values.put("DEFAULT_OPERATION", literal(routes.size() == 1 ? routes.getFirst().operation().operationId() : ""));
         values.put("SKILLS", lines(routes, route -> ".addSkills(skill(" + literal(route.operation().operationId())
@@ -275,30 +294,41 @@ final class ExampleConversion {
                 + ", " + literal(readable(route.operation().description(), route.operation().method() + " " + route.path(), 600)) + "))", 16));
         values.put("ARGUMENTS", String.join("\n", arguments));
         values.put("REQUESTS", lines(routes, route -> "case " + literal(route.operation().operationId())
-                + " -> client." + route.operation().method().toLowerCase(Locale.ROOT) + "().uri("
-                + literal(route.path()) + ", arguments);", 12));
+                + " -> " + javaRequest(route) + ";", 12));
+        values.put("JAVA_REQUEST", javaRequest(routes.getFirst()));
         values.put("JAVA_OUTPUTS", String.join("\n", responses));
+    }
+
+    private static String javaRequest(Route route) {
+        var path = literal(route.path());
+        return route.request().rules().isEmpty()
+                ? "client." + route.operation().method().toLowerCase(Locale.ROOT) + "().uri(" + path + ", arguments.path())"
+                : "api.request(" + literal(route.operation().method()) + ", " + path + ", arguments)";
     }
 
     private static String argumentRules(Route route) {
         var rules = new ArrayList<String>();
         route.ranges().forEach((name, range) -> rules.add("Map.entry(" + literal(name) + ", new RestAccess.IntegerRange("
                 + range.minimum() + "L, " + range.maximum() + "L))"));
-        route.operation().parameters().stream().filter(parameter -> !route.ranges().containsKey(parameter.name()))
+        pathParameters(route.operation()).stream().filter(parameter -> !route.ranges().containsKey(parameter.name()))
                 .forEach(parameter -> rules.add("Map.entry(" + literal(parameter.name()) + ", RestAccess.TextSegment.VALUE)"));
         return "Map.ofEntries(" + String.join(", ", rules) + ")";
     }
 
-    private static String responseCases(Operation operation, boolean expanded) throws IOException {
+    private static String responseCases(Route route, boolean expanded) throws IOException {
+        var operation = route.operation();
         var result = new StringBuilder("            case ").append(literal(operation.operationId())).append(" -> switch (status) {\n");
         for (var response : operation.responses()) {
             if (response.status() >= 300) continue;
             var fields = new ArrayList<String>();
-            fields(response).forEach((name, type) -> fields.add("Map.entry(" + literal(name) + ", " + literal(type) + ")"));
+            if (!route.request().session()) {
+                fields(response).forEach((name, type) -> fields.add("Map.entry(" + literal(name) + ", " + literal(type) + ")"));
+            }
             result.append("                case ").append(response.status()).append(" -> new Output(")
-                    .append(response.mediaType() != null && response.schema() == null)
+                    .append(!route.request().session() && response.mediaType() != null && response.schema() == null)
                     .append(", Map.ofEntries(").append(String.join(", ", fields)).append("), ")
-                    .append(expanded && int32Map(response)).append(");\n");
+                    .append(expanded && !route.request().session() && int32Map(response)).append(", ")
+                    .append(expanded && !route.request().session() && arrayOutput(response)).append(");\n");
         }
         return result.append("                default -> throw new IOException();\n            };").toString();
     }
@@ -309,7 +339,8 @@ final class ExampleConversion {
 
     private static Map<String, String> fields(io.api2agent.core.OperationCatalog.Response response) throws IOException {
         if (response.schema() == null) return Map.of();
-        var properties = JSON.readTree(response.schema().json()).path("properties");
+        var schema = JSON.readTree(response.schema().json());
+        var properties = ("array".equals(schema.path("type").asText()) ? schema.path("items") : schema).path("properties");
         var fields = new LinkedHashMap<String, String>();
         for (String pointer : QuickConversion.projectedFields(List.of(response))) {
             if (!pointer.startsWith("/") || pointer.indexOf('/', 1) >= 0) continue;
@@ -318,6 +349,12 @@ final class ExampleConversion {
             if (SCALAR_TYPES.contains(type)) fields.put(name, type);
         }
         return fields;
+    }
+
+    private static boolean arrayOutput(io.api2agent.core.OperationCatalog.Response response) throws IOException {
+        if (response.schema() == null) return false;
+        var schema = JSON.readTree(response.schema().json());
+        return "array".equals(schema.path("type").asText()) && "object".equals(schema.path("items").path("type").asText());
     }
 
     private static boolean int32Map(io.api2agent.core.OperationCatalog.Response response) throws IOException {
@@ -345,6 +382,6 @@ final class ExampleConversion {
         return literal.append('"').toString();
     }
 
-    private record Route(Operation operation, String path, String server, Map<String, IntegerRange> ranges, String keyHeader) {}
+    private record Route(Operation operation, String path, String server, Map<String, IntegerRange> ranges, ExampleRequest request) {}
     private record IntegerRange(long minimum, long maximum) {}
 }

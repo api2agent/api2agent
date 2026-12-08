@@ -1,11 +1,11 @@
 import { AgentCard } from "@a2a-js/sdk";
-import { readApi, requestPath, resolveOrigin, upstreamKeyHeaders } from "./support.mjs";
+import { prepareRequest, readApi, resolveOrigin, upstreamHeaders } from "./support.mjs";
 import { serve } from "./transport.mjs";
 
 const upstream = resolveOrigin(@@SERVER@@);
-const keyHeader = @@KEY_HEADER@@;
-const keyHeaders = upstreamKeyHeaders(upstream, keyHeader);
-const skill = { id: @@ID@@, name: @@SUMMARY@@, description: @@SUMMARY@@, tags: ["rest-read"] };
+const profile = JSON.parse(@@REQUEST_TEXT@@);
+const credentialHeaders = upstreamHeaders(upstream, @@KEY_HEADER@@, profile);
+const skill = { id: @@ID@@, name: @@SUMMARY@@, description: @@SUMMARY@@, tags: ["rest"] };
 const card = AgentCard.fromJSON({
   name: @@TITLE@@,
   description: skill.description,
@@ -20,6 +20,6 @@ const card = AgentCard.fromJSON({
 });
 
 serve(card, args => {
-  const path = requestPath(@@PATH@@, JSON.parse(@@RULES_TEXT@@), args, true);
-  return readApi(@@METHOD@@, upstream, path, JSON.parse(@@OUTPUTS_TEXT@@), keyHeaders);
-}, Boolean(keyHeader));
+  const request = prepareRequest(@@PATH@@, JSON.parse(@@RULES_TEXT@@), profile, args, true);
+  return readApi(@@METHOD@@, upstream, request, JSON.parse(@@OUTPUTS_TEXT@@), credentialHeaders);
+}, Boolean(profile.callerProtected));

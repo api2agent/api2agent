@@ -6,10 +6,11 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
-from support import LIMIT, read_api, request_path, resolve_origin, upstream_key_headers
+from support import LIMIT, prepare_request, read_api, resolve_origin, upstream_headers
 
 upstream = resolve_origin(@@SERVER@@)
-key_headers = upstream_key_headers(upstream, @@KEY_HEADER@@)
+profile = json.loads(@@REQUEST_TEXT@@)
+credential_headers = upstream_headers(upstream, @@KEY_HEADER@@, profile)
 server = Server(@@TITLE@@)
 tool = Tool(name=@@ID@@, description=@@SUMMARY@@, inputSchema=json.loads(@@SCHEMA_TEXT@@))
 
@@ -24,11 +25,11 @@ async def call_tool(name, arguments):
     if name != tool.name:
         raise ValueError("Unknown tool.")
     try:
-        path = request_path(@@PATH@@, @@RULES@@, arguments)
+        request = prepare_request(@@PATH@@, @@RULES@@, profile, arguments)
     except ValueError:
         raise ValueError("Invalid tool arguments.") from None
     try:
-        result = await asyncio.to_thread(read_api, @@METHOD@@, upstream, path, @@OUTPUTS@@, key_headers)
+        result = await asyncio.to_thread(read_api, @@METHOD@@, upstream, request, @@OUTPUTS@@, credential_headers)
         return result if isinstance(result, dict) else [TextContent(type="text", text=json.dumps(result))]
     except Exception:
         raise ValueError("The upstream API did not return an approved response.") from None

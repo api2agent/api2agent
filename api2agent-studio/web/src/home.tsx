@@ -274,7 +274,7 @@ function Home() {
             {code ? <Code text={code} /> : <div className="code-empty">
               <span aria-hidden="true">{'</>'}</span>
               <strong>{conversion?.originError ? 'Check the API origin'
-                : conversion ? 'OpenAPI imported. No eligible reads.' : empty || result?.error ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
+                : conversion ? 'OpenAPI imported. No available operations.' : empty || result?.error ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
               {conversion && !conversion.relativeServer && <p>Check the operation details below.</p>}
             </div>}
           </div>
@@ -289,6 +289,7 @@ function Home() {
             {upstream && <span>{upstream.host}</span>}
             {conversion?.originAtRuntime && <span>Origin set at runtime</span>}
             {conversion?.requiresApiKey && <span>API key required</span>}
+            {conversion?.requiresSetup && !conversion.requiresApiKey && <span>Setup required</span>}
           </div>}
         </section>
       </div>
@@ -306,8 +307,9 @@ function Home() {
         {code && conversion?.run && <details>
           <summary>Run this project</summary>
           <p>Unzip the project. See README.md for upstream settings and the sample request.</p>
-          {conversion.requiresApiKey && <p>Use an HTTPS API origin and set <code>AGENT_UPSTREAM_API_KEY</code>.
-            {protocol === 'A2A' && <> Set a separate <code>AGENT_ACCESS_TOKEN</code> for local A2A clients.</>}</p>}
+          {conversion.requiresApiKey && <p>Use an HTTPS API origin and set <code>AGENT_UPSTREAM_API_KEY</code>.</p>}
+          {conversion.requiresSetup && protocol === 'A2A' && <p>Set a separate <code>AGENT_ACCESS_TOKEN</code> for local A2A clients.</p>}
+          {conversion.sensitiveOperation && <p>Set <code>AGENT_ALLOW_SENSITIVE_OPERATIONS=true</code> to enable this operation.</p>}
           {conversion.originAtRuntime && <p>Set <code>AGENT_UPSTREAM_ORIGIN</code> to the API origin before running.</p>}
           {remoteHttp && <p>Set <code>AGENT_ALLOW_REMOTE_HTTP=true</code> and <code>AGENT_UPSTREAM_PEERS</code> to run this remote HTTP example.</p>}
           <code className="run-command">{conversion.run}</code>

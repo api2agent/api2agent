@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from a2a.types import Role, SendMessageRequest, SendMessageResponse
 from google.protobuf.json_format import MessageToDict, ParseDict
 
-from support import LIMIT
+from support import LIMIT, REPLACE_ME
 
 JSON = "application/json"
 A2A = "application/a2a+json"
@@ -17,7 +17,7 @@ A2A = "application/a2a+json"
 def required_authorization(protected):
     if not protected:
         return None
-    token = os.getenv("AGENT_ACCESS_TOKEN", "")
+    token = os.getenv("AGENT_ACCESS_TOKEN", REPLACE_ME)
     if not re.fullmatch(r"[A-Za-z0-9._~+/-]{32,256}", token):
         raise ValueError("Set AGENT_ACCESS_TOKEN to a valid bearer token.")
     return f"Bearer {token}".encode("ascii")
