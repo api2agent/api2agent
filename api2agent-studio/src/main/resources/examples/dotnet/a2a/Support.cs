@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-static class Support
+static partial class Support
 {
     const string Address = "http://127.0.0.1:8080";
     const int Limit = 65536;
@@ -56,7 +56,7 @@ static class Support
 
     static byte[] ReadAccessDigest()
     {
-        var token = Environment.GetEnvironmentVariable("AGENT_ACCESS_TOKEN");
+        var token = Secret("AGENT_ACCESS_TOKEN");
         if (token == null || !Regex.IsMatch(token, @"\A[A-Za-z0-9._~+/-]{32,256}\z"))
             throw new InvalidOperationException("Set AGENT_ACCESS_TOKEN to a bearer token of 32 to 256 safe ASCII characters.");
         return AuthorizationDigest("Bearer " + token);
@@ -124,7 +124,7 @@ static class Support
         catch (ArgumentException) { return Invalid(); }
         catch (Exception error) when (error is HttpRequestException or IOException or JsonException or OperationCanceledException)
         {
-            return Results.Json(new { error = new { code = 502, status = "UNAVAILABLE", message = "Upstream read failed." } }, statusCode: 502);
+            return Results.Json(new { error = new { code = 502, status = "UNAVAILABLE", message = "The upstream API did not return an approved response." } }, statusCode: 502);
         }
     }
 
@@ -133,12 +133,11 @@ static class Support
         error = new { code = 400, status = "INVALID_ARGUMENT", message = "Send a valid A2A 1.0 invocation." }
     }, statusCode: 400);
 
-    public static string BindPath(string path, JsonElement arguments)
+    static string BindPath(string path, Dictionary<string, JsonElement> arguments)
     {
-        if (arguments.GetPropertyCount() != Rules.GetPropertyCount()) throw new ArgumentException();
         foreach (var rule in Rules.EnumerateObject())
         {
-            if (!arguments.TryGetProperty(rule.Name, out var value)) throw new ArgumentException();
+            if (!arguments.Remove(rule.Name, out var value)) throw new ArgumentException();
             var segment = rule.Value.TryGetProperty("type", out var type) && type.ValueEquals("string")
                 ? BindString(value)
                 : BindInteger(rule.Value, value);
@@ -179,12 +178,28 @@ static class Support
         if (undeclared ? !IsHttpLoopback(server) || Environment.GetEnvironmentVariable("AGENT_ALLOW_UNDECLARED_RESPONSE") != "true"
                        : !map && fields.GetPropertyCount() == 0)
             return JsonSerializer.SerializeToElement(new { httpStatus });
-        if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)
+            || response.Content.Headers.ContentEncoding.Count != 0)
             throw new IOException();
         var body = JsonElement.Parse(await response.Content.ReadAsByteArrayAsync(token), StrictJson);
         if (undeclared) return body;
+        if (fields.ValueKind == JsonValueKind.Object && fields.TryGetProperty("$array", out var itemFields)
+            && itemFields.ValueKind == JsonValueKind.Object)
+        {
+            if (body.ValueKind != JsonValueKind.Array) throw new IOException();
+            return JsonSerializer.SerializeToElement(body.EnumerateArray().Select(item => ProjectFields(item, itemFields)).ToArray());
+        }
+        if (map)
+        {
+            if (body.ValueKind != JsonValueKind.Object) throw new IOException();
+            return ProjectMap(body);
+        }
+        return ProjectFields(body, fields);
+    }
+
+    static JsonElement ProjectFields(JsonElement body, JsonElement fields)
+    {
         if (body.ValueKind != JsonValueKind.Object) throw new IOException();
-        if (map) return ProjectMap(body);
         var selected = new Dictionary<string, JsonElement>();
         foreach (var field in fields.EnumerateObject())
             if (body.TryGetProperty(field.Name, out var value) && Matches(value, field.Value.GetString()))
@@ -228,31 +243,6 @@ static class Support
                 return origin;
         }
         throw new InvalidOperationException("Set AGENT_UPSTREAM_ORIGIN to an HTTP or HTTPS origin with no path, query, credentials or fragment.");
-    }
-
-    public static string? ReadUpstreamKey(Uri origin, string header)
-    {
-        if (header.Length == 0) return null;
-        if (origin.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException("Protected reads require an HTTPS upstream origin.");
-        var key = Environment.GetEnvironmentVariable("AGENT_UPSTREAM_API_KEY");
-        if (key == null || !Regex.IsMatch(key, @"\A[\x21-\x7e]{1,2048}\z"))
-            throw new InvalidOperationException("Set AGENT_UPSTREAM_API_KEY to 1 to 2048 printable non-space ASCII characters.");
-        return key;
-    }
-
-    public static HttpRequestMessage CreateRead(Uri origin, HttpMethod method, string path, string header, string? key)
-    {
-        if (!Uri.TryCreate(origin, path, out var target) || target.Scheme != origin.Scheme
-            || target.IdnHost != origin.IdnHost || target.Port != origin.Port || target.UserInfo.Length != 0)
-            throw new IOException();
-        var read = new HttpRequestMessage(method, target);
-        if (key != null && !read.Headers.TryAddWithoutValidation(header, key))
-        {
-            read.Dispose();
-            throw new IOException();
-        }
-        return read;
     }
 
     public static HttpClient CreateClient(Uri origin)

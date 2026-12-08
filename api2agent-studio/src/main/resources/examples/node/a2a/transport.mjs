@@ -1,11 +1,11 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { AgentCard, Role, SendMessageRequest, SendMessageResponse } from "@a2a-js/sdk";
-import { isObject, parseInput, readBody } from "./support.mjs";
+import { isObject, parseInput, readBody, replaceMe } from "./support.mjs";
 
 function requiredAuthorization(protectedOperation) {
   if (!protectedOperation) return null;
-  const token = process.env.AGENT_ACCESS_TOKEN ?? "";
+  const token = process.env.AGENT_ACCESS_TOKEN ?? replaceMe;
   if (!/^[A-Za-z0-9._~+/-]{32,256}$/.test(token)) {
     throw new Error("Set AGENT_ACCESS_TOKEN to a valid bearer token.");
   }

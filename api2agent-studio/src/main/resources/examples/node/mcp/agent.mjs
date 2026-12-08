@@ -2,10 +2,11 @@ import { Readable } from "node:stream";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { isObject, limit, parseInput, readApi, requestPath, resolveOrigin, upstreamKeyHeaders } from "./support.mjs";
+import { isObject, limit, parseInput, prepareRequest, readApi, resolveOrigin, upstreamHeaders } from "./support.mjs";
 
 const upstream = resolveOrigin(@@SERVER@@);
-const keyHeaders = upstreamKeyHeaders(upstream, @@KEY_HEADER@@);
+const profile = JSON.parse(@@REQUEST_TEXT@@);
+const credentialHeaders = upstreamHeaders(upstream, @@KEY_HEADER@@, profile);
 const tool = { name: @@ID@@, description: @@SUMMARY@@, inputSchema: JSON.parse(@@SCHEMA_TEXT@@) };
 const server = new Server({ name: @@TITLE@@, version: "1.0.0" }, { capabilities: { tools: {} } });
 
@@ -13,8 +14,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [tool] })
 server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   try {
     if (params.name !== tool.name) throw new TypeError();
-    const path = requestPath(@@PATH@@, JSON.parse(@@RULES_TEXT@@), params.arguments ?? {});
-    const result = await readApi(@@METHOD@@, upstream, path, JSON.parse(@@OUTPUTS_TEXT@@), keyHeaders);
+    const request = prepareRequest(@@PATH@@, JSON.parse(@@RULES_TEXT@@), profile, params.arguments ?? {});
+    const result = await readApi(@@METHOD@@, upstream, request, JSON.parse(@@OUTPUTS_TEXT@@), credentialHeaders);
     const content = [{ type: "text", text: JSON.stringify(result) }];
     return isObject(result) && !Object.hasOwn(result, "__proto__") ? { content, structuredContent: result } : { content };
   } catch {

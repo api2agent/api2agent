@@ -200,13 +200,30 @@ final class CatalogNormalizer {
         return location + ":" + (location.equals("header") ? name.toLowerCase(Locale.ROOT) : name);
     }
 
-    private static RequestBody body(JsonNode body, String method, CatalogSchemas schemas) throws InvalidOpenApiException {
+    private RequestBody body(JsonNode body, String method, CatalogSchemas schemas) throws InvalidOpenApiException {
         if (body.isMissingNode()) {
             return null;
         }
         require(Set.of("POST", "PUT", "PATCH").contains(method), "Request body is unsupported for this HTTP method.");
         fields(body, "description", "required", "content");
-        return new RequestBody(flag(body, "required", false), "application/json", media(body.path("content"), schemas));
+        boolean required = flag(body, "required", false);
+        var content = body.path("content");
+        if (mode == Mode.QUICK_EXAMPLES) {
+            object(content);
+            if (content.has("application/json")) {
+                return new RequestBody(required, "application/json", jsonSchema(content.get("application/json"), schemas));
+            }
+            if (content.has("application/octet-stream")) {
+                var binary = content.get("application/octet-stream");
+                fields(binary, "schema", "example", "examples");
+                var schema = binary.path("schema");
+                fields(schema, "type", "format", "title", "description", "example", "examples");
+                require("string".equals(string(schema, "type")) && "binary".equals(string(schema, "format")),
+                        "Binary uploads must declare an octet-stream string with binary format.");
+                return new RequestBody(required, "application/octet-stream", null);
+            }
+        }
+        return new RequestBody(required, "application/json", media(content, schemas));
     }
 
     private List<Response> responses(JsonNode values, String method, CatalogSchemas schemas)
@@ -222,7 +239,12 @@ final class CatalogNormalizer {
             }
             require(key.matches("[2-5][0-9]{2}"), "Unsupported response status mapping.");
             var value = field.getValue();
-            fields(value, "description", "content");
+            if (mode == Mode.QUICK_EXAMPLES) {
+                fields(value, "description", "content", "headers");
+                if (value.has("headers")) object(value.get("headers"));
+            } else {
+                fields(value, "description", "content");
+            }
             String description = string(value, "description");
             int status = Integer.parseInt(key);
             var content = value.path("content");
@@ -232,14 +254,14 @@ final class CatalogNormalizer {
                 require(content.isMissingNode() || content.isObject() && content.isEmpty(),
                         "A bodyless HTTP response cannot declare content.");
                 responses.add(new Response(status, null, description, null));
+            } else if (hasDefault && content.isMissingNode()) {
+                responses.add(new Response(status, null, description, null));
             } else {
                 var schema = responseSchema(content, schemas);
                 responses.add(new Response(status, "application/json", description, schema));
             }
         }
         require(responses.stream().anyMatch(response -> response.status() < 300), "Expected a success response.");
-        require(!hasDefault || responses.stream().anyMatch(response -> response.status() < 300 && response.schema() != null),
-                "A default response requires an explicit JSON success schema in quick conversion.");
         responses.sort(Comparator.comparingInt(Response::status));
         return responses;
     }

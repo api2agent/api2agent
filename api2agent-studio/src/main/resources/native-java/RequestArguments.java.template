@@ -1,0 +1,225 @@
+package example.agent;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.math.BigDecimal;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+record RequestArguments(Map<String, String> path, String query, Map<String, String> headers, byte[] body, String mediaType) {
+    private static final JsonObject PROFILE = JsonParser.parseString(@@REQUEST_TEXT@@).getAsJsonObject();
+    private static final String PLACEHOLDER = "REPLACE_ME";
+    private static final int LIMIT = 65_536;
+    private static final Pattern BEARER = Pattern.compile("[A-Za-z0-9._~+/-]{1,2046}={0,2}");
+    private static final Pattern HEADER = Pattern.compile("[!-~]{1,2048}");
+    private static final BigDecimal MAX_INTEGER = BigDecimal.valueOf(9_007_199_254_740_991L);
+
+    static void validateDestination(URI upstream, boolean loopback) {
+        boolean secure = "https".equals(upstream.getScheme());
+        if (flag(PROFILE, "sensitive")) {
+            if (!"true".equals(System.getenv("AGENT_ALLOW_SENSITIVE_OPERATIONS"))) {
+                throw new IllegalStateException("Set AGENT_ALLOW_SENSITIVE_OPERATIONS=true to enable this operation.");
+            }
+            if (!secure && !loopback) throw new IllegalStateException("Remote sensitive operations require HTTPS.");
+        }
+        if (flag(PROFILE, "requiresHttps") && !secure) {
+            throw new IllegalStateException("Upstream credentials require HTTPS.");
+        }
+    }
+
+    static boolean protectedCaller() {
+        return flag(PROFILE, "callerProtected");
+    }
+
+    static String upstreamBearer() {
+        return flag(PROFILE, "bearer") ? "Bearer " + credential("AGENT_UPSTREAM_ACCESS_TOKEN", true, BEARER) : null;
+    }
+
+    static String credential(String name, boolean required, Pattern pattern) {
+        String value = System.getenv().getOrDefault(name, PLACEHOLDER);
+        if (!required && (value.isEmpty() || value.equals(PLACEHOLDER))) return null;
+        if (value.equals(PLACEHOLDER) || !pattern.matcher(value).matches()) {
+            throw new IllegalStateException("Configure " + name + " for this operation.");
+        }
+        return value;
+    }
+
+    static RequestArguments bind(JsonObject supplied, Map<String, RestAccess.PathArgument> pathRules, boolean allowStrings) {
+        var path = new HashMap<String, String>();
+        var input = supplied.deepCopy();
+        pathRules.forEach((name, rule) -> {
+            var value = input.remove(name);
+            require(value != null && (allowStrings || !(rule instanceof RestAccess.IntegerRange)
+                    || value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()));
+            path.put(name, RestAccess.pathArgument(value, rule));
+        });
+        var query = new ArrayList<String>();
+        object(PROFILE, "query").entrySet().forEach(entry -> {
+            String name = entry.getKey();
+            var rule = entry.getValue().getAsJsonObject();
+            var value = parameter(input, name, rule);
+            if (value == null) return;
+            var checked = validate(value, rule.getAsJsonObject("schema"));
+            if (checked.isJsonArray()) {
+                var values = checked.getAsJsonArray().asList().stream().map(JsonElement::getAsString)
+                        .map(RequestArguments::encode).toList();
+                if (flag(rule, "explode")) values.forEach(item -> query.add(encode(name) + "=" + item));
+                else query.add(encode(name) + "=" + String.join(",", values));
+            } else {
+                query.add(encode(name) + "=" + encode(checked.getAsString()));
+            }
+        });
+        var headers = new HashMap<String, String>();
+        object(PROFILE, "headers").entrySet().forEach(entry -> {
+            var rule = entry.getValue().getAsJsonObject();
+            var value = parameter(input, entry.getKey(), rule);
+            if (value != null) headers.put(entry.getKey(), validate(value, rule.getAsJsonObject("schema")).getAsString());
+        });
+        byte[] body = null;
+        String media = null;
+        if (PROFILE.has("body")) {
+            var rule = PROFILE.getAsJsonObject("body");
+            var value = input.remove("body");
+            require(value != null || !flag(rule, "required"));
+            if (value != null) {
+                media = rule.get("mediaType").getAsString();
+                if ("application/octet-stream".equals(media)) {
+                    String encoded = string(value);
+                    body = Base64.getDecoder().decode(encoded);
+                    require(encoded.equals(Base64.getEncoder().encodeToString(body)));
+                } else {
+                    body = validate(value, rule.getAsJsonObject("schema")).toString().getBytes(StandardCharsets.UTF_8);
+                }
+                require(body.length <= LIMIT);
+            }
+        }
+        require(input.isEmpty());
+        return new RequestArguments(Map.copyOf(path), query.isEmpty() ? "" : "?" + String.join("&", query),
+                Map.copyOf(headers), body, media);
+    }
+
+    private static JsonElement parameter(JsonObject input, String name, JsonObject rule) {
+        var supplied = input.remove(name);
+        boolean required = flag(rule, "required");
+        if (rule.has("setting")) {
+            require(supplied == null);
+            String configured = credential(rule.get("setting").getAsString(), required, HEADER);
+            return configured == null ? null : new com.google.gson.JsonPrimitive(configured);
+        }
+        require(supplied != null || !required);
+        return supplied;
+    }
+
+    private static JsonElement validate(JsonElement value, JsonObject schema) {
+        if (schema.has("enum")) require(schema.getAsJsonArray("enum").contains(value));
+        String type = schema.get("type").getAsString();
+        switch (type) {
+            case "object" -> {
+                require(value.isJsonObject());
+                var supplied = value.getAsJsonObject();
+                var properties = object(schema, "properties");
+                require(properties.keySet().containsAll(supplied.keySet()));
+                var result = new JsonObject();
+                var required = schema.has("required") ? schema.getAsJsonArray("required") : new JsonArray();
+                for (var entry : properties.entrySet()) {
+                    String name = entry.getKey();
+                    var property = entry.getValue().getAsJsonObject();
+                    var member = supplied.get(name);
+                    boolean mandatory = required.contains(new com.google.gson.JsonPrimitive(name));
+                    if (property.has("setting")) {
+                        require(member == null);
+                        String configured = credential(property.get("setting").getAsString(), mandatory, HEADER);
+                        if (configured != null) member = new com.google.gson.JsonPrimitive(configured);
+                    }
+                    require(member != null || !mandatory);
+                    if (member != null) result.add(name, validate(member, property));
+                }
+                return result;
+            }
+            case "array" -> {
+                require(value.isJsonArray());
+                var items = value.getAsJsonArray();
+                bounded(items.size(), schema, "minItems", "maxItems", 512);
+                var result = new JsonArray();
+                items.forEach(item -> result.add(validate(item, schema.getAsJsonObject("items"))));
+                return result;
+            }
+            case "string" -> {
+                String text = string(value);
+                bounded(text.codePointCount(0, text.length()), schema, "minLength", "maxLength", 16_384);
+                require(text.codePoints().noneMatch(Character::isISOControl));
+                if (schema.has("format")) validateFormat(text, schema.get("format").getAsString());
+            }
+            case "integer" -> {
+                require(value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber());
+                var number = value.getAsBigDecimal();
+                require(number.stripTrailingZeros().scale() <= 0 && number.abs().compareTo(MAX_INTEGER) <= 0);
+                if (schema.has("minimum")) require(number.compareTo(schema.get("minimum").getAsBigDecimal()) >= 0);
+                if (schema.has("maximum")) require(number.compareTo(schema.get("maximum").getAsBigDecimal()) <= 0);
+                if (schema.has("format") && "int32".equals(schema.get("format").getAsString())) {
+                    require(number.compareTo(BigDecimal.valueOf(Integer.MIN_VALUE)) >= 0
+                            && number.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) <= 0);
+                }
+            }
+            case "boolean" -> require(value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean());
+            default -> throw new IllegalArgumentException();
+        }
+        return value;
+    }
+
+    private static void validateFormat(String text, String format) {
+        try {
+            switch (format) {
+                case "date" -> {
+                    require(text.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"));
+                    LocalDate.parse(text);
+                }
+                case "date-time" -> {
+                    require(text.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})"));
+                    OffsetDateTime.parse(text);
+                }
+                case "uri" -> require(URI.create(text).isAbsolute());
+                default -> throw new IllegalArgumentException();
+            }
+        } catch (DateTimeParseException invalid) {
+            throw new IllegalArgumentException();
+        }
+    }
+
+    private static void bounded(int size, JsonObject schema, String minimum, String maximum, int limit) {
+        require(size <= limit && (!schema.has(minimum) || size >= schema.get(minimum).getAsInt())
+                && (!schema.has(maximum) || size <= schema.get(maximum).getAsInt()));
+    }
+
+    private static String string(JsonElement value) {
+        require(value.isJsonPrimitive() && value.getAsJsonPrimitive().isString());
+        return value.getAsString();
+    }
+
+    private static boolean flag(JsonObject object, String name) {
+        return object.has(name) && object.get(name).getAsBoolean();
+    }
+
+    private static JsonObject object(JsonObject object, String name) {
+        return object.has(name) ? object.getAsJsonObject(name) : new JsonObject();
+    }
+
+    private static String encode(String text) {
+        return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    private static void require(boolean valid) {
+        if (!valid) throw new IllegalArgumentException();
+    }
+}

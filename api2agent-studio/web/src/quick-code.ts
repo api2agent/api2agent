@@ -8,6 +8,8 @@ export interface QuickConversion {
   mappings: { operation: string; method: string; path: string; requiresApiKey?: boolean }[]
   excluded: { operation: string; method: string; path: string; reason: string }[]
   requiresApiKey?: boolean
+  requiresSetup?: boolean
+  sensitiveOperation?: boolean
   operation?: string
   code?: string
   project?: string

@@ -99,11 +99,13 @@ class NativeJavaConversionTest {
         input.put("sourceOrigin", "https://api.example.test/");
         for (var protocol : java.util.List.of("A2A", "MCP")) {
             var result = QuickConversion.preview(input.put("protocol", protocol));
-            assertEquals(1, result.path("mappings").size());
+            assertEquals(2, result.path("mappings").size());
             assertEquals("https://api.example.test/api/v3", result.path("server").asText());
             assertFalse(result.has("originAtRuntime"));
             assertEquals("/api/v3/customers/{id}", result.at("/mappings/0/path").asText());
-            assertEquals("logout", result.at("/excluded/0/operation").asText());
+            assertEquals("logout", result.at("/mappings/1/operation").asText());
+            assertTrue(result.at("/mappings/1/requiresSetup").asBoolean());
+            assertTrue(result.path("excluded").isEmpty());
             var rest = unzip(result.path("project").asText()).get("src/main/java/example/agent/RestAccess.java");
             assertTrue(rest.contains("case 200 -> new Output"));
             assertTrue(rest.contains("default -> throw new IOException()"));
@@ -206,7 +208,7 @@ class NativeJavaConversionTest {
                 .contains("import org.a2aproject.sdk.grpc.SendMessageRequest;"));
         assertTrue(code.contains("@GetMapping(value = \"/.well-known/agent-card.json\""));
         assertTrue(code.contains("@PostMapping(value = \"/message:send\""));
-        assertTrue(code.contains("case \"getCustomer\" -> client.get().uri(\"/customers/{id}\", arguments)"));
+        assertTrue(code.contains("case \"getCustomer\" -> client.get().uri(\"/customers/{id}\", arguments.path())"));
         assertTrue(code.contains("skill(\"getCustomer\", \"Get customer by ID\""));
         assertFalse(code.contains("ProcessBuilder"));
         assertFalse(code.contains("Base64"));

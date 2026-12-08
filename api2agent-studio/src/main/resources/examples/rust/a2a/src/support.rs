@@ -1,4 +1,7 @@
-use crate::{KEY_HEADER, OPERATION, PATH, SERVER, invoke};
+use crate::{
+    LIMIT, OPERATION, SAFE_INTEGER, SERVER, invoke,
+    request::{OperationRequest, PreparedRequest},
+};
 use a2a::{
     AgentCard, AgentInterface, AgentSkill, Message, Part, PartContent, Role, SendMessageRequest,
     SendMessageResponse,
@@ -18,24 +21,18 @@ use std::{collections::BTreeMap, env, hint::black_box, io, net::Ipv4Addr, sync::
 
 const ADDRESS: &str = "127.0.0.1:8080";
 const JSON: &str = "application/json";
-const LIMIT: usize = 65536;
-const SAFE_INTEGER: u64 = 9007199254740991;
 const RULES: &str = @@RULES_TEXT@@;
 const OUTPUTS: &str = @@OUTPUTS_TEXT@@;
 
 #[derive(Clone)]
 struct Upstream {
     client: Client,
-    origin: String,
-    api_key: Option<HeaderValue>,
+    operation: Arc<OperationRequest>,
 }
 
 pub async fn serve(title: &str, skill: AgentSkill) -> io::Result<()> {
     let origin = upstream_origin()?;
-    let (api_key, authorization) = match protected_settings(&origin)? {
-        Some((api_key, authorization)) => (Some(api_key), Some(authorization)),
-        None => (None, None),
-    };
+    let (operation, authorization) = OperationRequest::configure(origin.clone(), is_loopback_http(&origin))?;
     let client = upstream_client(&origin).ok_or_else(|| {
         io::Error::other(
             "Use loopback HTTP or set AGENT_UPSTREAM_PEERS to approved public IPv4 addresses. Remote HTTP also requires AGENT_ALLOW_REMOTE_HTTP=true.",
@@ -43,8 +40,7 @@ pub async fn serve(title: &str, skill: AgentSkill) -> io::Result<()> {
     })?;
     let upstream = Upstream {
         client,
-        origin: origin.as_str().trim_end_matches('/').into(),
-        api_key,
+        operation: Arc::new(operation),
     };
     let card = AgentCard {
         name: title.into(),
@@ -122,10 +118,10 @@ async fn send_message(State(upstream): State<Upstream>, request: Request) -> Res
         return error(StatusCode::BAD_REQUEST, "INVALID_ARGUMENT", "Use A2A-Version 1.0.");
     }
     let body = tokio::time::timeout(Duration::from_secs(5), to_bytes(request.into_body(), LIMIT)).await;
-    let Some((path, context)) = body.ok().and_then(Result::ok).and_then(|bytes| invocation(&bytes)) else {
+    let Some((prepared, context)) = body.ok().and_then(Result::ok).and_then(|bytes| invocation(&bytes, &upstream.operation)) else {
         return error(StatusCode::BAD_REQUEST, "INVALID_ARGUMENT", "Send one user data part with valid arguments.");
     };
-    let Some(data) = invoke(&upstream.client, &upstream.origin, &path, upstream.api_key.as_ref()).await else {
+    let Some(data) = invoke(&upstream.client, &upstream.operation, prepared).await else {
         return error(StatusCode::BAD_GATEWAY, "UNAVAILABLE", "The upstream API did not return an approved response.");
     };
     let mut reply = Message::new(Role::Agent, vec![Part::data(data)]);
@@ -133,7 +129,7 @@ async fn send_message(State(upstream): State<Upstream>, request: Request) -> Res
     ([(header::CONTENT_TYPE, media)], Json(SendMessageResponse::Message(reply))).into_response()
 }
 
-fn invocation(bytes: &[u8]) -> Option<(String, String)> {
+fn invocation(bytes: &[u8], operation: &OperationRequest) -> Option<(PreparedRequest, String)> {
     let request: SendMessageRequest = serde_json::from_slice(bytes).ok()?;
     let message = request.message;
     if message.role != Role::User || message.message_id.trim().is_empty() || message.task_id.is_some() {
@@ -150,18 +146,11 @@ fn invocation(bytes: &[u8]) -> Option<(String, String)> {
     if data.as_object()?.len() != 2 || data["operation"] != OPERATION {
         return None;
     }
-    let arguments = data["arguments"].as_object()?;
+    let arguments = data["arguments"].as_object()?.clone();
     let rules: Value = serde_json::from_str(RULES).ok()?;
-    if arguments.len() != rules.as_object()?.len() {
-        return None;
-    }
-    let mut path = PATH.to_string();
-    for (key, rule) in rules.as_object()? {
-        let segment = path_value(arguments.get(key)?, rule)?;
-        path = path.replace(&format!("{{{key}}}"), &segment);
-    }
+    let prepared = operation.prepare(arguments, rules.as_object()?, path_value)?;
     let context = message.context_id.filter(|id| !id.trim().is_empty()).unwrap_or_else(a2a::new_context_id);
-    Some((path, context))
+    Some((prepared, context))
 }
 
 fn path_value(value: &Value, rule: &Value) -> Option<String> {
@@ -252,37 +241,23 @@ pub async fn project(mut response: reqwest::Response) -> Option<Value> {
     if integer_map { return project_integer_map(&bytes); }
     let body: Value = serde_json::from_slice(&bytes).ok()?;
     if allow_body { return Some(body); }
+    if let Some(fields) = rule.get("$array").filter(|fields| fields.is_object()) {
+        let items = body.as_array()?.iter().cloned()
+            .map(|item| project_fields(item, fields)).collect::<Option<Vec<_>>>()?;
+        return Some(Value::Array(items));
+    }
+    project_fields(body, rule)
+}
+
+fn project_fields(body: Value, rule: &Value) -> Option<Value> {
     let Value::Object(mut data) = body else { return None };
     data.retain(|key, value| rule.get(key).is_some_and(|kind| matches_type(value, kind)));
     Some(Value::Object(data))
 }
 
-fn protected_settings(origin: &Url) -> io::Result<Option<(HeaderValue, Arc<str>)>> {
-    if KEY_HEADER.is_empty() {
-        return Ok(None);
-    }
-    if origin.scheme() != "https" || parse_origin_setting(origin.as_str()).is_none() {
-        return Err(io::Error::other("Protected reads require an HTTPS origin with a DNS host."));
-    }
-    let mut api_key = env::var("AGENT_UPSTREAM_API_KEY")
-        .ok()
-        .filter(|value| (1..=2048).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_graphic()))
-        .and_then(|value| HeaderValue::from_str(&value).ok())
-        .ok_or_else(|| io::Error::other("Set AGENT_UPSTREAM_API_KEY to a printable API key without spaces."))?;
-    api_key.set_sensitive(true);
-    let token = env::var("AGENT_ACCESS_TOKEN")
-        .ok()
-        .filter(|value| {
-            (32..=256).contains(&value.len())
-                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._~+/-".contains(&byte))
-        })
-        .ok_or_else(|| io::Error::other("Set AGENT_ACCESS_TOKEN to a 32 to 256 character bearer token."))?;
-    Ok(Some((api_key, Arc::from(format!("Bearer {token}")))))
-}
-
 fn upstream_origin() -> io::Result<Url> {
     if !SERVER.is_empty() {
-        return Url::parse(SERVER).map_err(|_| io::Error::other("Invalid generated read."));
+        return Url::parse(SERVER).map_err(|_| io::Error::other("Invalid generated REST operation."));
     }
     env::var("AGENT_UPSTREAM_ORIGIN")
         .ok()

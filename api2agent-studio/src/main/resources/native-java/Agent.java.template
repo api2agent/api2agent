@@ -4,7 +4,6 @@ import com.google.protobuf.Value;
 import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
-import java.util.Map;
 import org.a2aproject.sdk.grpc.AgentCapabilities;
 import org.a2aproject.sdk.grpc.AgentCard;
 import org.a2aproject.sdk.grpc.AgentInterface;
@@ -32,7 +31,7 @@ public class Agent extends AgentProtocol {
         if (denied != null) return denied;
         var card = AgentCard.newBuilder()
                 .setName(@@TITLE@@)
-                .setDescription("REST reads exposed through A2A")
+                .setDescription("REST operation exposed through A2A")
                 .setVersion(@@VERSION@@)
                 .addSupportedInterfaces(AgentInterface.newBuilder()
                         .setUrl("http://127.0.0.1:" + request.getLocalPort())
@@ -61,7 +60,7 @@ public class Agent extends AgentProtocol {
     }
 
     @Override
-    Value invoke(String operation, Map<String, String> arguments) throws IOException {
+    Value invoke(String operation, RequestArguments arguments) throws IOException {
         var client = api.client;
         RestClient.RequestHeadersSpec<?> request = switch (operation) {
 @@REQUESTS@@

@@ -34,7 +34,7 @@ class QuickReadCoverageTest {
         var input = JSON.createObjectNode().put("source", source).put("filename", "store.json")
                 .put("language", "java").put("protocol", "A2A");
         var report = QuickConversion.preview(input);
-        assertEquals(1, report.path("mappings").size());
+        assertEquals(4, report.path("mappings").size());
         var excluded = report.path("excluded").valueStream()
                 .filter(item -> item.path("operation").asText().equals("inventory")).findFirst().orElseThrow();
         assertTrue(excluded.path("reason").asText().contains("OAuth"));
@@ -45,12 +45,12 @@ class QuickReadCoverageTest {
         var input = JSON.createObjectNode().put("source", SPEC).put("filename", "store.json").put("language", "java");
         for (String protocol : List.of("A2A", "MCP")) {
             var report = QuickConversion.preview(input.put("protocol", protocol).put("operation", "findUser"));
-            assertEquals(2, report.path("mappings").size());
-            assertEquals(3, report.path("excluded").size());
-            assertEquals("GET", report.at("/excluded/1/method").asText());
-            assertTrue(report.at("/excluded/1/reason").asText().contains("OAuth"));
-            assertEquals("/user/logout", report.at("/excluded/2/path").asText());
-            assertTrue(report.at("/excluded/2/reason").asText().contains("session"));
+            assertEquals(5, report.path("mappings").size());
+            assertTrue(report.path("excluded").isEmpty());
+            assertTrue(report.path("mappings").valueStream().anyMatch(item ->
+                    item.path("operation").asText().equals("logout") && item.path("requiresSetup").asBoolean()));
+            assertTrue(report.path("mappings").valueStream().anyMatch(item ->
+                    item.path("operation").asText().equals("findPets") && item.path("requiresSetup").asBoolean()));
             assertTrue(report.path("code").asText().contains("/api/v3/users/{username}"));
             assertFalse(report.path("requiresApiKey").asBoolean());
             var protectedRead = QuickConversion.preview(input.put("operation", "inventory"));

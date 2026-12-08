@@ -1,13 +1,18 @@
+mod request;
 mod support;
 
 use a2a::AgentSkill;
-use reqwest::{Client, Method, header::HeaderValue};
+use reqwest::{Client, header};
 use serde_json::Value;
+
+use request::{OperationRequest, PreparedRequest};
 
 const SERVER: &str = @@SERVER@@;
 const METHOD: &str = @@METHOD@@;
 const PATH: &str = @@PATH@@;
 const OPERATION: &str = @@ID@@;
+const LIMIT: usize = 65536;
+const SAFE_INTEGER: u64 = 9007199254740991;
 const KEY_HEADER: &str = @@KEY_HEADER@@;
 
 #[tokio::main]
@@ -16,7 +21,7 @@ async fn main() -> std::io::Result<()> {
         id: OPERATION.into(),
         name: @@SUMMARY@@.into(),
         description: format!("{METHOD} {PATH}"),
-        tags: vec!["rest-read".into()],
+        tags: vec!["rest".into()],
         examples: None,
         input_modes: None,
         output_modes: None,
@@ -25,18 +30,13 @@ async fn main() -> std::io::Result<()> {
     support::serve(@@TITLE@@, skill).await
 }
 
-async fn invoke(client: &Client, origin: &str, path: &str, api_key: Option<&HeaderValue>) -> Option<Value> {
-    let method = match METHOD {
-        "GET" => Method::GET,
-        "HEAD" => Method::HEAD,
-        _ => return None,
-    };
+async fn invoke(client: &Client, operation: &OperationRequest, prepared: PreparedRequest) -> Option<Value> {
     let mut request = client
-        .request(method, format!("{origin}{path}"))
-        .header("Accept", "application/json");
-    if let Some(api_key) = api_key {
-        request = request.header(KEY_HEADER, api_key.clone());
+        .request(operation.method.clone(), prepared.url)
+        .headers(operation.headers.clone())
+        .header(header::ACCEPT, "application/json");
+    if let Some((media, body)) = prepared.body {
+        request = request.header(header::CONTENT_TYPE, media).body(body);
     }
-    let response = request.send().await.ok()?;
-    support::project(response).await
+    support::project(request.send().await.ok()?).await
 }

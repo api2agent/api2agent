@@ -90,6 +90,14 @@ final class CatalogSecurity {
     private SecurityScheme oauth(JsonNode definition, Set<String> requiredScopes) throws InvalidOpenApiException {
         fields(definition, "type", "description", "flows");
         var flows = definition.path("flows");
+        if (acceptSupportedAlternatives && flows.isObject() && flows.size() == 1 && flows.has("implicit")) {
+            var flow = flows.path("implicit");
+            fields(flow, "authorizationUrl", "refreshUrl", "scopes");
+            CatalogExporter.httpsUrl(string(flow, "authorizationUrl"));
+            if (flow.has("refreshUrl")) CatalogExporter.httpsUrl(string(flow, "refreshUrl"));
+            validateScopes(flow.path("scopes"), requiredScopes);
+            return new SecurityScheme("oauthBearer", null, null, null);
+        }
         if (acceptSupportedAlternatives) {
             require(flows.isObject() && flows.size() == 1 && flows.has("clientCredentials"),
                     "This OAuth 2.0 flow requires a separate integration.");
@@ -97,14 +105,17 @@ final class CatalogSecurity {
         fields(flows, "clientCredentials");
         var flow = flows.path("clientCredentials");
         fields(flow, "tokenUrl", "scopes");
-        var scopes = flow.path("scopes");
+        validateScopes(flow.path("scopes"), requiredScopes);
+        return new SecurityScheme("clientCredentials", null, null,
+                CatalogExporter.httpsUrl(string(flow, "tokenUrl")));
+    }
+
+    private static void validateScopes(JsonNode scopes, Set<String> requiredScopes) throws InvalidOpenApiException {
         object(scopes);
         for (var entry : scopes.properties()) {
             require(entry.getValue().isTextual(), "Invalid OAuth scope description.");
         }
         require(scopes.properties().stream().map(Map.Entry::getKey).toList().containsAll(requiredScopes),
                 "Unknown OAuth scope.");
-        return new SecurityScheme("clientCredentials", null, null,
-                CatalogExporter.httpsUrl(string(flow, "tokenUrl")));
     }
 }

@@ -1,12 +1,14 @@
+import json
+
 from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
 
-from support import read_api, request_path, resolve_origin, upstream_key_headers
+from support import prepare_request, read_api, resolve_origin, upstream_headers
 from transport import serve
 
 upstream = resolve_origin(@@SERVER@@)
-key_header = @@KEY_HEADER@@
-key_headers = upstream_key_headers(upstream, key_header)
-skill = AgentSkill(id=@@ID@@, name=@@SUMMARY@@, description=@@SUMMARY@@, tags=["rest-read"])
+profile = json.loads(@@REQUEST_TEXT@@)
+credential_headers = upstream_headers(upstream, @@KEY_HEADER@@, profile)
+skill = AgentSkill(id=@@ID@@, name=@@SUMMARY@@, description=@@SUMMARY@@, tags=["rest"])
 card = AgentCard(
     name=@@TITLE@@,
     description=skill.description,
@@ -22,12 +24,12 @@ card = AgentCard(
 
 
 def invoke(arguments):
-    path = request_path(@@PATH@@, @@RULES@@, arguments, allow_strings=True)
+    request = prepare_request(@@PATH@@, @@RULES@@, profile, arguments, allow_strings=True)
     try:
-        return read_api(@@METHOD@@, upstream, path, @@OUTPUTS@@, key_headers)
+        return read_api(@@METHOD@@, upstream, request, @@OUTPUTS@@, credential_headers)
     except Exception:
         raise RuntimeError("The upstream API did not return an approved response.") from None
 
 
 if __name__ == "__main__":
-    serve(card, invoke, bool(key_header))
+    serve(card, invoke, profile.get("callerProtected", False))
