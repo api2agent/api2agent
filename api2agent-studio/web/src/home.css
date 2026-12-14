@@ -36,7 +36,7 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
   display: flex;
   justify-content: space-between;
   align-items: center;
-  min-height: 82px;
+  min-height: 56px;
   border-bottom: 1px solid #ddd4eb;
 }
 .home-brand {
@@ -52,8 +52,8 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 .home-mark {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 9px;
   background: #24163d;
   color: #e0c3ff;
@@ -63,7 +63,7 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  min-height: 40px;
+  min-height: 34px;
   border: 1px solid #503567;
   border-radius: 8px;
   padding: 6px 12px 6px 15px;
@@ -73,6 +73,53 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
   font-weight: 650;
   box-shadow: 0 3px 0 #dbcaee;
 }
+.home-actions, .cookie-actions { display: flex; align-items: center; gap: 8px; }
+.star-button, .cookie-reject {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  border: 1px solid #cdbfdd;
+  border-radius: 8px;
+  padding: 5px 10px;
+  background: #fffcff;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+  font-size: .84rem;
+  font-weight: 650;
+}
+.star-button:hover, .cookie-reject:hover { background: #efe6f7; }
+.home-text-button {
+  margin-inline-start: 6px;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: #55329b;
+  text-decoration: underline;
+}
+.cookie-notice {
+  position: fixed;
+  z-index: 3;
+  inset: auto 16px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 14px 16px;
+  border: 1px solid #cdbfdd;
+  border-radius: 12px;
+  background: #fffcff;
+  box-shadow: 0 8px 28px #24163d24;
+  color: var(--ink);
+  text-align: left;
+}
+.cookie-notice h2 { margin: 0; font-size: .93rem; }
+.cookie-notice p { margin: 3px 0 0; font-size: .82rem; color: var(--muted); }
 .pro-button:hover { background: #432968; }
 .pro-button svg { width: 16px; height: 16px; }
 .home-hero {
@@ -313,20 +360,7 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 .code-empty p { margin: 0; color: #d9c7eb; font-size: .85rem; }
 .pane-hint { min-height: 21px; margin: 8px 0 0; color: var(--muted); font-size: .79rem; }
 .pane-hint[role="alert"] { color: #a3214f; }
-.source-origin { display: grid; gap: 5px; margin-top: 12px; }
-.source-origin label { font-size: .85rem; font-weight: 650; }
-.source-origin input {
-  min-width: 0;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-  color: var(--ink);
-  font: inherit;
-}
-.source-origin input:focus-visible { outline: 2px solid #8648dc; outline-offset: 2px; }
-.source-origin .pane-hint { margin: 0; overflow-wrap: anywhere; }
+
 .mapping-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .mapping-status > span:first-child { width: 7px; height: 7px; background: #3b8974; border-radius: 50%; }
 .operation-choice {
@@ -366,7 +400,6 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 .home-footer { text-align: center; padding: 15px 0 26px; font-size: .78rem; color: #645875; }
 
 @media (max-width: 800px) {
-  .home-header { min-height: 66px; }
   .home-hero { padding-block: 32px 38px; }
   .bridge-art { right: 0; opacity: .76; }
   .bench-columns { grid-template-columns: 1fr; }
@@ -384,6 +417,13 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
   .source-area, .code-surface, .code-empty { min-height: 220px; padding: 11px; }
 }
 
+@media (max-width: 375px) {
+  .home-brand { gap: 5px; font-size: 1.02rem; }
+  .home-mark { width: 26px; height: 26px; }
+  .home-actions { gap: 5px; }
+  .home-actions .pro-button { padding-inline: 6px; gap: 3px; font-size: .79rem; }
+  .star-button { padding-inline: 5px; font-size: .79rem; }
+}
 @media (prefers-reduced-motion: reduce) {
   .editor { transition: none; }
 }

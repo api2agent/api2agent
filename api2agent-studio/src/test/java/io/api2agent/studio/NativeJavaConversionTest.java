@@ -38,10 +38,6 @@ class NativeJavaConversionTest {
         for (var protocol : java.util.List.of("A2A", "MCP")) {
             for (var language : java.util.List.of("python", "java", "node", "go", "dotnet", "rust")) {
                 input.put("language", language).put("protocol", protocol);
-                if (protocol.equals("MCP") && java.util.Set.of("go", "dotnet", "rust").contains(language)) {
-                    assertThrows(IllegalArgumentException.class, () -> QuickConversion.preview(input));
-                    continue;
-                }
                 var result = QuickConversion.preview(input);
                 assertEquals(2, result.path("mappings").size());
                 assertFalse(result.has("plan"));
@@ -82,7 +78,6 @@ class NativeJavaConversionTest {
                 .put("language", "java").put("protocol", "A2A");
         for (var protocol : java.util.List.of("A2A", "MCP")) {
             for (var language : java.util.List.of("java", "python", "node", "go", "dotnet", "rust")) {
-                if (protocol.equals("MCP") && java.util.Set.of("go", "dotnet", "rust").contains(language)) continue;
                 var deferred = QuickConversion.preview(input.put("protocol", protocol).put("language", language));
                 assertEquals("/api/v3", deferred.path("relativeServer").asText());
                 assertFalse(deferred.has("server"));

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { studioRequest, takeBootstrap } from './api'
-import { primaryLanguages, a2aLanguages, isA2aLanguage } from './quick-code'
+import { StudioError, studioRequest, takeBootstrap } from './api'
+import { primaryLanguages, additionalLanguages, isAdditionalLanguage } from './quick-code'
 import type { Language, QuickConversion, QuickProtocol } from './quick-code'
+import { CookiePreferences } from './home-preferences'
 import { StudioIcon } from './studio-icons'
 import swaggerIcon from './swagger.png?no-inline'
 import './home.css'
@@ -52,8 +53,9 @@ const example = {
 }
 
 const maxBytes = 65_536
+const publicRepository = document.querySelector<HTMLMetaElement>('meta[name="api2agent-repository-visibility"]')?.content === 'public'
 type Source = typeof example
-type Result = { input: Source; protocol: QuickProtocol; language: Language; origin: string; operation?: string; data?: QuickConversion; error?: string }
+type Result = { input: Source; protocol: QuickProtocol; language: Language; operation?: string; data?: QuickConversion; error?: string; rateLimited?: boolean }
 const languageKeys = Object.keys(primaryLanguages) as (keyof typeof primaryLanguages)[]
 const codeTokens = /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:import|from|const|function|class|static|private|public|void|var|if|else|throw|new|return|throws|try|def|raise|as)\b)/g
 
@@ -78,8 +80,8 @@ function Home() {
   const [protocol, setProtocol] = useState<QuickProtocol>('A2A')
   const [language, setLanguage] = useState<Language>('java')
   const [response, setResponse] = useState<Result>()
-  const [available, setAvailable] = useState<{ input: Source; protocol: QuickProtocol; origin: string; data: QuickConversion }>()
-  const [sourceOrigin, setSourceOrigin] = useState('')
+  const [available, setAvailable] = useState<{ input: Source; protocol: QuickProtocol; data: QuickConversion }>()
+  const [attempt, setAttempt] = useState(0)
   const [uploadError, setUploadError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [notice, setNotice] = useState('')
@@ -87,12 +89,10 @@ function Home() {
   const bootstrap = useRef<string | null>(null)
   const uploadVersion = useRef(0)
   const [operation, setOperation] = useState<string>()
-  const origin = sourceOrigin.trim()
   const result = response?.input === input && response.protocol === protocol &&
-    response.language === language && response.origin === origin && response.operation === operation ? response : undefined
+    response.language === language && response.operation === operation ? response : undefined
   const conversion = result?.data
-  const relativeServer = available?.input === input ? available.data.relativeServer : undefined
-  const options = available?.input === input && available.protocol === protocol && available.origin === origin ? available.data : undefined
+  const options = available?.input === input && available.protocol === protocol ? available.data : undefined
   const code = conversion?.code ?? ''
   const upstream = conversion?.server ? new URL(conversion.server) : undefined
   const remoteHttp = upstream?.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(upstream.hostname)
@@ -106,18 +106,21 @@ function Home() {
     const timer = window.setTimeout(async () => {
       try {
         if (new TextEncoder().encode(input.source).length > maxBytes) throw new Error('Use an OpenAPI document up to 64 KiB.')
-        const body = { ...input, protocol, language, operation, sourceOrigin: origin || undefined }
+        const body = { ...input, protocol, language, operation }
         const data = await studioRequest<QuickConversion>('/quick-convert', { method: 'POST', body })
         if (active) {
-          setAvailable({ input, protocol, origin, data })
-          setResponse({ input, protocol, language, origin, operation, data })
+          setAvailable({ input, protocol, data })
+          setResponse({ input, protocol, language, operation, data })
         }
       } catch (failure) {
-        if (active) setResponse({ input, protocol, language, origin, operation, error: (failure as Error).message })
+        if (active) setResponse({
+          input, protocol, language, operation, error: (failure as Error).message,
+          rateLimited: failure instanceof StudioError && failure.code === 'CONVERSION_LIMIT',
+        })
       }
-    }, 240)
+    }, 350)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [input, protocol, language, origin, operation])
+  }, [input, protocol, language, operation, attempt])
 
   async function upload(file?: File) {
     if (!file) return
@@ -128,7 +131,6 @@ function Home() {
       const source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
       if (version === uploadVersion.current) {
         setOperation(undefined)
-        setSourceOrigin('')
         setInput({ filename: file.name, source })
         setUploadError('')
         setNotice('')
@@ -140,8 +142,11 @@ function Home() {
 
   function changeSource(value: Source) {
     uploadVersion.current++
+    if (value.source.length > maxBytes || new TextEncoder().encode(value.source).length > maxBytes) {
+      setUploadError('Use an OpenAPI document up to 64 KiB.')
+      return
+    }
     setOperation(undefined)
-    setSourceOrigin('')
     setInput(value)
     setUploadError('')
     setNotice('')
@@ -156,7 +161,6 @@ function Home() {
   function changeProtocol(next: QuickProtocol) {
     setProtocol(next)
     setOperation(undefined)
-    if (next === 'MCP' && isA2aLanguage(language)) setLanguage('python')
     setNotice('')
   }
 
@@ -183,7 +187,11 @@ function Home() {
   return <main className="home">
     <header className="home-header">
       <a className="home-brand" href="/" aria-label="API2Agent home"><span className="home-mark"><StudioIcon name="a2a" /></span>API2Agent</a>
-      <button className="pro-button" type="button" onClick={openStudio}>Studio Pro <StudioIcon name="chevron" /></button>
+      <div className="home-actions">
+        {publicRepository && <a className="star-button" href="https://github.com/api2agent/api2agent"
+          target="_blank" rel="noopener noreferrer" aria-label="Star API2Agent on GitHub"><span aria-hidden="true">★</span> Star</a>}
+        <button className="pro-button" type="button" onClick={openStudio}>Studio Pro <StudioIcon name="chevron" /></button>
+      </div>
     </header>
     <section className="home-hero" aria-labelledby="home-title">
       <h1 id="home-title">Turn an API into an agent</h1>
@@ -227,18 +235,12 @@ function Home() {
               placeholder="Paste an OpenAPI document here…" value={input.source}
               onChange={event => changeSource({ ...input, source: event.target.value })} />
           </div>
-          {relativeServer && <div className="source-origin">
-            <label htmlFor="source-origin">API origin (optional)</label>
-            <input id="source-origin" type="text" inputMode="url" autoCapitalize="off" autoComplete="off" spellCheck={false}
-              placeholder="https://api.example.com" maxLength={512} value={sourceOrigin}
-              aria-describedby="source-origin-hint" aria-invalid={Boolean(conversion?.originError)}
-              onChange={event => { setSourceOrigin(event.target.value); setOperation(undefined); setNotice('') }} />
-            <p id="source-origin-hint" className="pane-hint" role={conversion?.originError ? 'alert' : undefined}>
-              {conversion?.originError ?? 'Leave blank to set the origin when running the project.'}
-            </p>
-          </div>}
           <p className="pane-hint" role={uploadError || result?.error ? 'alert' : 'status'}>
-            {uploadError || result?.error || (!relativeServer && (empty ? 'Paste JSON or upload a file.' : !result ? 'Converting…' : 'JSON or YAML · 64 KiB max'))}
+            {uploadError || result?.error || (empty ? 'Paste JSON or upload a file.' : !result ? 'Converting…' : 'JSON or YAML · 64 KiB max')}
+            {result?.rateLimited && <button className="home-text-button" type="button" onClick={() => {
+              setResponse(undefined)
+              setAttempt(value => value + 1)
+            }}>Try again</button>}
           </p>
         </section>
         <section className="bench-pane output-pane" aria-labelledby="output-title" aria-busy={!empty && !result}>
@@ -252,14 +254,14 @@ function Home() {
                   <span>{primaryLanguages[key]}</span>
                 </label>)}
               </fieldset>
-              {protocol === 'A2A' && <select className="more-languages" aria-label="More languages"
-                value={isA2aLanguage(language) ? language : ''} onChange={event => {
+              <select className="more-languages" aria-label="More languages"
+                value={isAdditionalLanguage(language) ? language : ''} onChange={event => {
                   const key = event.target.value
-                  if (isA2aLanguage(key)) { setLanguage(key); setNotice('') }
+                  if (isAdditionalLanguage(key)) { setLanguage(key); setNotice('') }
                 }}>
                 <option value="" disabled>More languages</option>
-                {Object.entries(a2aLanguages).map(([key, value]) => <option value={key} key={key}>{value}</option>)}
-              </select>}
+                {Object.entries(additionalLanguages).map(([key, value]) => <option value={key} key={key}>{value}</option>)}
+              </select>
             </div>
           </div>
           <div className="editor">
@@ -273,9 +275,8 @@ function Home() {
             </div>
             {code ? <Code text={code} /> : <div className="code-empty">
               <span aria-hidden="true">{'</>'}</span>
-              <strong>{conversion?.originError ? 'Check the API origin'
-                : conversion ? 'OpenAPI imported. No available operations.' : empty || result?.error ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
-              {conversion && !conversion.relativeServer && <p>Check the operation details below.</p>}
+              <strong>{conversion ? 'OpenAPI imported. No available operations.'
+                : result?.error ? 'Conversion unavailable' : empty ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
             </div>}
           </div>
           {options?.operation && <div className="pane-hint mapping-status">
@@ -317,7 +318,7 @@ function Home() {
         </details>}
       </div>
     </section>
-    <footer className="home-footer">Copyright © 2026 Api2Agent. All rights reserved.</footer>
+    <footer className="home-footer">Copyright © 2026 Api2Agent. All rights reserved. <CookiePreferences /></footer>
   </main>
 }
 

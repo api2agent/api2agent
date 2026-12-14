@@ -30,6 +30,7 @@ record ExampleRequest(ObjectNode rules, ObjectNode properties, List<String> requ
         var properties = JSON.createObjectNode();
         var required = new ArrayList<String>();
         var sample = new java.util.LinkedHashMap<String, Object>();
+        var sampleBudget = new SampleBudget();
         var settings = new java.util.TreeSet<String>();
         var security = legacy ? new Security("", false, List.of()) : security(operation);
         boolean session = !legacy && operation.pathTemplate().matches("(?i).*/(?:log(?:in|out)|sign-?(?:in|out))/?");
@@ -63,7 +64,10 @@ record ExampleRequest(ObjectNode rules, ObjectNode properties, List<String> requ
                 } else {
                     properties.set(name, schema);
                     if (input.required()) required.add(name);
-                    if (input.required() || session) sample.put(name, sample(schema));
+                    if (input.required() || session) {
+                        sampleBudget.field(name);
+                        sample.put(name, sample(schema, sampleBudget));
+                    }
                 }
             }
             if (operation.requestBody() != null) {
@@ -76,7 +80,13 @@ record ExampleRequest(ObjectNode rules, ObjectNode properties, List<String> requ
                 var exposed = publicSchema(schema);
                 properties.set("body", exposed);
                 if (definition.required()) required.add("body");
-                sample.put("body", definition.schema() == null ? JSON.getNodeFactory().textNode("ZXhhbXBsZQ==") : sample(exposed));
+                try {
+                    sampleBudget.field("body");
+                    sample.put("body", definition.schema() == null
+                            ? JSON.getNodeFactory().textNode("ZXhhbXBsZQ==") : sample(exposed, sampleBudget));
+                } catch (SampleLimit exceeded) {
+                    if (definition.required()) throw exceeded;
+                }
             }
         }
         if (!security.key().isEmpty()) settings.add(API_KEY);
@@ -133,9 +143,13 @@ record ExampleRequest(ObjectNode rules, ObjectNode properties, List<String> requ
             boolean int32 = "int32".equals(schema.path("format").asText());
             var lower = int32 ? BigDecimal.valueOf(Integer.MIN_VALUE) : MAX_INTEGER.negate();
             var upper = int32 ? BigDecimal.valueOf(Integer.MAX_VALUE) : MAX_INTEGER;
-            if (schema.has("minimum")) lower = lower.max(schema.get("minimum").decimalValue().setScale(0, RoundingMode.CEILING));
-            if (schema.has("maximum")) upper = upper.min(schema.get("maximum").decimalValue().setScale(0, RoundingMode.FLOOR));
-            require(lower.compareTo(upper) <= 0, "Request integer bounds must include a safely representable integer.");
+            if (schema.has("minimum")) lower = lower.max(schema.get("minimum").decimalValue());
+            if (schema.has("maximum")) upper = upper.min(schema.get("maximum").decimalValue());
+            String invalidRange = "Request integer bounds must include a safely representable integer.";
+            require(lower.compareTo(upper) <= 0, invalidRange);
+            lower = integerBound(lower, true);
+            upper = integerBound(upper, false);
+            require(lower.compareTo(upper) <= 0, invalidRange);
             schema.put("minimum", lower.longValueExact()).put("maximum", upper.longValueExact());
         }
         if ("array".equals(type)) {
@@ -168,6 +182,14 @@ record ExampleRequest(ObjectNode rules, ObjectNode properties, List<String> requ
         return schema;
     }
 
+    private static BigDecimal integerBound(BigDecimal value, boolean ceiling) {
+        if (value.abs().compareTo(BigDecimal.ONE) < 0) {
+            int sign = value.signum();
+            return BigDecimal.valueOf(ceiling ? Math.max(sign, 0) : Math.min(sign, 0));
+        }
+        return value.setScale(0, ceiling ? RoundingMode.CEILING : RoundingMode.FLOOR);
+    }
+
     private static ObjectNode publicSchema(JsonNode source) {
         var schema = (ObjectNode) source.deepCopy();
         if (schema.has("items")) schema.set("items", publicSchema(schema.get("items")));
@@ -183,20 +205,37 @@ record ExampleRequest(ObjectNode rules, ObjectNode properties, List<String> requ
         return schema;
     }
 
-    private static JsonNode sample(JsonNode schema) {
-        if (schema.path("enum").isArray()) return schema.path("enum").get(0);
+    private static JsonNode sample(JsonNode schema, SampleBudget budget) {
+        budget.reserve(24);
+        if (schema.path("enum").isArray()) {
+            var value = schema.path("enum").get(0);
+            budget.reserve(value.toString().length() * 3);
+            return value;
+        }
         var factory = JSON.getNodeFactory();
         return switch (schema.path("type").asText()) {
             case "array" -> {
-                int count = Math.clamp(1, schema.path("minItems").asInt(0), schema.path("maxItems").asInt(512));
+                int minimum = schema.path("minItems").asInt(0);
+                int count = Math.clamp(1, minimum, schema.path("maxItems").asInt(512));
                 var result = factory.arrayNode();
-                var item = sample(schema.path("items"));
-                for (int index = 0; index < count; index++) result.add(item);
-                yield result;
+                int available = budget.available;
+                try {
+                    for (int index = 0; index < count; index++) {
+                        result.add(sample(schema.path("items"), budget));
+                    }
+                    yield result;
+                } catch (SampleLimit exceeded) {
+                    if (minimum > 0) throw exceeded;
+                    budget.available = available;
+                    yield factory.arrayNode();
+                }
             }
             case "object" -> {
                 var result = factory.objectNode();
-                schema.path("required").forEach(name -> result.set(name.asText(), sample(schema.path("properties").path(name.asText()))));
+                schema.path("required").forEach(name -> {
+                    budget.field(name.asText());
+                    result.set(name.asText(), sample(schema.path("properties").path(name.asText()), budget));
+                });
                 yield result;
             }
             case "integer" -> factory.numberNode(Math.clamp(1L, schema.path("minimum").asLong(-ExampleConversion.SAFE_INTEGER),
@@ -220,6 +259,25 @@ record ExampleRequest(ObjectNode rules, ObjectNode properties, List<String> requ
 
     private static void require(boolean valid, String reason) {
         if (!valid) throw new IllegalArgumentException(reason);
+    }
+
+    private static final class SampleBudget {
+        private int available = 16_384;
+
+        void reserve(int size) {
+            available -= size;
+            if (available < 0) throw new SampleLimit();
+        }
+
+        void field(String name) {
+            reserve(4 + JSON.getNodeFactory().textNode(name).toString().length() * 3);
+        }
+    }
+
+    private static final class SampleLimit extends IllegalArgumentException {
+        SampleLimit() {
+            super("The generated request sample exceeds the size limit.");
+        }
     }
 
     private record Security(String key, boolean bearer, List<String> scopes) {}
