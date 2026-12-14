@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -37,7 +38,6 @@ final class StudioEndpoint extends HttpServlet {
     private static final String CSRF = "X-Studio-CSRF";
     private static final String LOCAL_PACKAGE = "/api/local-package";
     private static final String QUICK_CONVERSION = "/api/quick-convert";
-    private static final String REPOSITORY_VISIBILITY = "<meta name=\"api2agent-repository-visibility\" content=\"private\">";
     private static final int MAX_BODY = 400_000;
     private static final int MAX_SESSIONS = 8;
     private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -78,6 +78,7 @@ final class StudioEndpoint extends HttpServlet {
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final Semaphore admission = new Semaphore(4);
     private final ConversionQuota quickQuota = new ConversionQuota();
+    private final HomepageSettings homepage = HomepageSettings.fromEnvironment();
     private final ScheduledThreadPoolExecutor cleanup = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().factory());
 
     StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections) {
@@ -488,11 +489,9 @@ final class StudioEndpoint extends HttpServlet {
                     : path.endsWith(".js") ? "text/javascript;charset=UTF-8"
                     : path.endsWith(".png") ? "image/png" : "text/css;charset=UTF-8");
             if (admin.method().equals("GET")) {
-                if (path.equals("/home.html") && "true".equals(System.getenv("API2AGENT_GITHUB_PUBLIC"))) {
-                    var page = new String(content.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-                    var enabled = REPOSITORY_VISIBILITY.replace("private", "public");
-                    response.getOutputStream().write(page.replace(REPOSITORY_VISIBILITY, enabled)
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (path.equals("/home.html")) {
+                    var page = new String(content.readAllBytes(), StandardCharsets.UTF_8);
+                    response.getOutputStream().write(homepage.render(page).getBytes(StandardCharsets.UTF_8));
                 } else {
                     content.transferTo(response.getOutputStream());
                 }

@@ -54,6 +54,7 @@ const example = {
 
 const maxBytes = 65_536
 const publicRepository = document.querySelector<HTMLMetaElement>('meta[name="api2agent-repository-visibility"]')?.content === 'public'
+const donationLink = document.querySelector<HTMLMetaElement>('meta[name="api2agent-donation-link"]')?.content
 type Source = typeof example
 type Result = { input: Source; protocol: QuickProtocol; language: Language; operation?: string; data?: QuickConversion; error?: string; rateLimited?: boolean }
 const languageKeys = Object.keys(primaryLanguages) as (keyof typeof primaryLanguages)[]
@@ -318,7 +319,11 @@ function Home() {
         </details>}
       </div>
     </section>
-    <footer className="home-footer">Copyright © 2026 Api2Agent. All rights reserved. <CookiePreferences /></footer>
+    <footer className="home-footer">
+      Copyright © 2026 Api2Agent. All rights reserved.
+      {donationLink && <a className="home-text-button" href={donationLink} target="_blank" rel="noopener noreferrer">Support API2Agent</a>}
+      <CookiePreferences />
+    </footer>
   </main>
 }
 
