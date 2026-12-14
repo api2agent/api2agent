@@ -40,10 +40,41 @@ class QuickOperationCoverageTest {
             """;
 
     @Test
+    void rejectsExcessiveSampleExpansionFromASmallSchema() throws Exception {
+        var requestSchema = """
+                {"type":"array","minItems":64,"items":{
+                  "type":"array","minItems":64,"items":{"type":"string"}}}
+                """;
+        var document = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(SPEC);
+        var media = document.withObject("/paths/~1pets/post/requestBody/content/application~1json");
+        media.set("schema", JSON.readTree(requestSchema));
+        var input = JSON.createObjectNode().put("source", document.toString())
+                .put("filename", "store.json").put("protocol", "MCP").put("language", "java");
+        var report = QuickConversion.preview(input);
+        assertEquals(5, report.path("mappings").size());
+        assertEquals("addPet", report.at("/excluded/0/operation").asText());
+        assertTrue(report.at("/excluded/0/reason").asText().contains("sample"));
+
+        var body = document.withObject("/paths/~1pets/post/requestBody");
+        body.put("required", false);
+        var optionalBody = QuickConversion.preview(input.put("source", document.toString()).put("operation", "addPet"));
+        assertEquals(6, optionalBody.path("mappings").size());
+        assertEquals("addPet", optionalBody.path("operation").asText());
+
+        body.put("required", true);
+        media.withObjectProperty("schema").put("minItems", 0);
+        media.withObject("/schema/items").put("minItems", 512)
+                .putObject("items").put("type", "array").put("minItems", 512)
+                .putObject("items").put("type", "string");
+        var optionalItems = QuickConversion.preview(input.put("source", document.toString()));
+        assertEquals(6, optionalItems.path("mappings").size());
+    }
+
+    @Test
     void generatesEveryMappedOperationInEachNativeTarget() throws Exception {
         var input = JSON.createObjectNode().put("source", SPEC).put("filename", "store.json");
         var targets = Map.of("A2A", List.of("java", "python", "node", "go", "dotnet", "rust"),
-                "MCP", List.of("java", "python", "node"));
+                "MCP", List.of("java", "python", "node", "go", "dotnet", "rust"));
         for (var target : targets.entrySet()) {
             input.put("protocol", target.getKey());
             for (var language : target.getValue()) {

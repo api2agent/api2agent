@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,11 +19,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/a2aproject/a2a-go/v2/a2a"
 )
 
-const address = "127.0.0.1:8080"
 const jsonMedia = "application/json"
 const limit = 65536
 const safeInteger = 9007199254740991
@@ -41,7 +37,6 @@ var rejected = errors.New("invalid request or upstream response")
 var safeSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)
 var unsafeMapKey = regexp.MustCompile(`(?i:authorization|credential|passcode|password|secret|token|cookie|api.?key|private.?key)|^(?:__proto__|constructor|prototype)$`)
 var apiKeyPattern = regexp.MustCompile(`^[!-~]+$`)
-var accessTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/-]{32,256}$`)
 var dnsHost = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*$`)
 var originDNSHost = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 
@@ -55,117 +50,12 @@ func settings[T any](text string) T {
 	return values
 }
 
-func serve(title string, skill a2a.AgentSkill) {
-	origin := upstreamOrigin()
-	headers, authorization := protectedSettings(origin)
-	client := upstreamClient(origin)
-	base := strings.TrimSuffix(origin.String(), "/")
-	card := a2a.AgentCard{
-		Name: title, Description: skill.Description, Version: "1.0.0",
-		SupportedInterfaces: []*a2a.AgentInterface{a2a.NewAgentInterface("http://"+address, a2a.TransportProtocolHTTPJSON)},
-		DefaultInputModes:   []string{jsonMedia}, DefaultOutputModes: []string{jsonMedia},
-		Skills: []a2a.AgentSkill{skill},
-	}
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", jsonMedia)
-		fail := func(code int, status, message string) {
-			w.WriteHeader(code)
-			json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "status": status, "message": message}})
-		}
-		if r.Host != address || len(r.Header.Values("Origin")) != 0 || r.URL.IsAbs() {
-			fail(403, "PERMISSION_DENIED", "Use the local agent address.")
-			return
-		}
-		if authorization != "" {
-			values := r.Header.Values("Authorization")
-			if len(values) != 1 || subtle.ConstantTimeCompare([]byte(values[0]), []byte(authorization)) != 1 {
-				w.Header().Set("WWW-Authenticate", "Bearer")
-				fail(401, "UNAUTHENTICATED", "Supply the agent access token.")
-				return
-			}
-		}
-		if r.Method == "GET" && r.RequestURI == "/.well-known/agent-card.json" {
-			json.NewEncoder(w).Encode(card)
-			return
-		}
-		if r.Method != "POST" || r.RequestURI != "/message:send" {
-			fail(404, "NOT_FOUND", "Unknown route.")
-			return
-		}
-		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || len(r.Header.Values("Content-Type")) != 1 || (media != jsonMedia && media != "application/a2a+json") {
-			fail(415, "INVALID_ARGUMENT", "Send JSON.")
-			return
-		}
-		if !slices.Equal(r.Header.Values("A2A-Version"), []string{"1.0"}) {
-			fail(400, "INVALID_ARGUMENT", "Use A2A-Version 1.0.")
-			return
-		}
-		outbound, contextID, err := invocation(r.Body, skill.ID)
-		if err != nil {
-			fail(400, "INVALID_ARGUMENT", "Send one user data part with valid arguments.")
-			return
-		}
-		result, err := invoke(r.Context(), client, base, outbound, headers)
-		if err != nil {
-			fail(502, "UNAVAILABLE", "The upstream API did not return an approved response.")
-			return
-		}
-		reply := a2a.NewMessage(a2a.MessageRoleAgent, a2a.NewDataPart(result))
-		reply.ContextID = contextID
-		w.Header().Set("Content-Type", media)
-		json.NewEncoder(w).Encode(map[string]any{"message": reply})
-	})
-	listener := &http.Server{Addr: address, Handler: handler, ReadTimeout: 5 * time.Second, WriteTimeout: 12 * time.Second, MaxHeaderBytes: limit}
-	log.Fatal(listener.ListenAndServe())
-}
-
 func bounded(input io.Reader) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(input, limit+1))
 	if err != nil || len(body) > limit || !utf8.Valid(body) || !json.Valid(body) {
 		return nil, rejected
 	}
 	return body, nil
-}
-
-func invocation(input io.Reader, operation string) (outboundRequest, string, error) {
-	body, err := bounded(input)
-	var request a2a.SendMessageRequest
-	if err != nil || json.Unmarshal(body, &request) != nil {
-		return outboundRequest{}, "", rejected
-	}
-	m := request.Message
-	if m == nil || m.Role != a2a.MessageRoleUser || strings.TrimSpace(m.ID) == "" || m.TaskID != "" ||
-		len(m.Parts) != 1 || m.Parts[0] == nil {
-		return outboundRequest{}, "", rejected
-	}
-	if cfg := request.Config; cfg != nil && (cfg.PushConfig != nil ||
-		len(cfg.AcceptedOutputModes) > 0 && !slices.Contains(cfg.AcceptedOutputModes, jsonMedia)) {
-		return outboundRequest{}, "", rejected
-	}
-	var raw struct {
-		Message struct {
-			Parts []struct{ Data map[string]any }
-		}
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if decoder.Decode(&raw) != nil || len(raw.Message.Parts) != 1 {
-		return outboundRequest{}, "", rejected
-	}
-	data := raw.Message.Parts[0].Data
-	args, ok := data["arguments"].(map[string]any)
-	if !ok || len(data) != 2 || data["operation"] != operation {
-		return outboundRequest{}, "", rejected
-	}
-	outbound, err := buildRequest(args)
-	if err != nil {
-		return outboundRequest{}, "", err
-	}
-	if strings.TrimSpace(m.ContextID) == "" {
-		m.ContextID = a2a.NewContextID()
-	}
-	return outbound, m.ContextID, nil
 }
 
 func pathValue(value any, rule parameterRule) (string, error) {
@@ -381,4 +271,17 @@ func publicPeer(ip netip.Addr) bool {
 		}
 	}
 	return true
+}
+
+func invoke(ctx context.Context, client *http.Client, origin string, outbound outboundRequest, headers http.Header) (any, error) {
+	request, err := outbound.create(method, origin, headers)
+	if err != nil {
+		return nil, err
+	}
+	response, err := client.Do(request.WithContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	return project(response)
 }

@@ -51,6 +51,13 @@ try {
   await page.goto(new URL('/' + new URL(launch).hash, origin).href)
   const generated = page.getByLabel('Generated source code', { exact: true })
   await generated.waitFor()
+  assert.equal(Math.round((await page.locator('.home-header').boundingBox()).height), 56)
+  assert.equal(await page.getByRole('link', { name: 'Star API2Agent on GitHub' }).count(), 0)
+  await page.getByRole('button', { name: 'Reject optional', exact: true }).click()
+  assert.equal((await context.cookies()).find(cookie => cookie.name === 'api2agent_cookie_preference')?.value, 'rejected')
+  await page.getByRole('button', { name: 'Cookie settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Accept cookies', exact: true }).click()
+  assert.equal((await context.cookies()).find(cookie => cookie.name === 'api2agent_cookie_preference')?.value, 'accepted')
   await screen('00-converter', 'Turn an API into an agent', false)
   assert.equal(await page.getByText('Paste your OpenAPI, pick a protocol and get code you can run.', { exact: true }).count(), 0)
   await page.getByText('Copyright © 2026 Api2Agent. All rights reserved.', { exact: true }).waitFor()
@@ -66,7 +73,7 @@ try {
   await page.route('**/studio/api/quick-convert', route =>
     route.fulfill({ status: 503, json: { message: 'Fixture conversion interruption.' } }), { times: 1 })
   await operation.selectOption('getVersion')
-  await page.getByText('Waiting for an OpenAPI document', { exact: true }).waitFor()
+  await page.getByText('Conversion unavailable', { exact: true }).waitFor()
   await operation.selectOption('getHealth')
   await generated.filter({ hasText: '/health' }).waitFor()
   await operation.selectOption('getVersion')
@@ -76,13 +83,8 @@ try {
   const moreLanguages = page.getByRole('combobox', { name: 'More languages' })
   for (const protocol of ['A2A', 'MCP']) {
     await page.getByRole('radio', { name: protocol, exact: true }).check()
-    const targets = protocol === 'A2A'
-      ? ['Java', 'Python', 'Node.js', 'go', 'dotnet', 'rust']
-      : ['Java', 'Python', 'Node.js']
-    if (protocol === 'MCP') {
-      assert.equal(await moreLanguages.count(), 0)
-      assert.equal(await page.getByRole('radio', { name: 'Python', exact: true }).isChecked(), true)
-    }
+    const targets = ['Java', 'Python', 'Node.js', 'go', 'dotnet', 'rust']
+    await moreLanguages.waitFor()
     for (const language of targets) {
       if (['go', 'dotnet', 'rust'].includes(language)) await moreLanguages.selectOption(language)
       else await page.getByRole('radio', { name: language, exact: true }).check()
@@ -148,29 +150,23 @@ paths:
   orderSpec.paths['/orders/{id}'].get.responses.default = { description: 'Unexpected error' }
   await source.fill(JSON.stringify(orderSpec))
   const apiOrigin = page.getByRole('textbox', { name: 'API origin' })
-  await apiOrigin.waitFor()
   await generated.filter({ hasText: '/v2/orders/{id}' }).waitFor()
-  assert.equal(await apiOrigin.inputValue(), '')
+  assert.equal(await apiOrigin.count(), 0)
+  await page.getByText('Origin set at runtime', { exact: true }).waitFor()
   const deferredDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download project', exact: true }).click()
   await (await deferredDownload).saveAs(join(directory, 'orders-origin-at-runtime.zip'))
-  await apiOrigin.fill('https://orders.example.test/other')
-  await page.getByText('Enter an HTTP or HTTPS origin with no path, query, credentials or fragment.', { exact: true }).waitFor()
-  await apiOrigin.fill('https://orders.example.test')
-  await generated.filter({ hasText: '/v2/orders/{id}' }).waitFor()
-  await page.getByText('orders.example.test', { exact: true }).waitFor()
-  assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isEnabled(), true)
   delete orderSpec.paths['/orders/{id}'].get.responses['200'].content['application/json']
   await source.fill(JSON.stringify(orderSpec))
-  await page.getByText('OpenAPI imported. No eligible reads.', { exact: true }).waitFor()
+  await page.getByText('OpenAPI imported. No available operations.', { exact: true }).waitFor()
   await page.getByText('Response content must offer application/json.', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isDisabled(), true)
   await page.getByRole('button', { name: 'Studio Pro', exact: true }).click()
   await screen('01-import', 'Import your OpenAPI', false)
   assert.equal(new URL(page.url()).hash, '')
   const cookies = await context.cookies()
-  assert.equal(cookies.length, 1)
-  assert.ok(cookies[0].httpOnly && cookies[0].sameSite === 'Strict')
+  const sessionCookie = cookies.find(cookie => cookie.name === 'API2AGENT_STUDIO')
+  assert.ok(sessionCookie?.httpOnly && sessionCookie.sameSite === 'Strict')
   const progress = page.getByRole('navigation', { name: 'Setup steps' })
   assert.deepEqual(await progress.getByRole('button').allTextContents(), ['Import', 'Connection', 'Agent', 'Security', 'Test'])
   assert.equal(await progress.getByRole('button', { name: 'Test' }).isDisabled(), true)

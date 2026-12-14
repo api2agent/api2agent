@@ -11,7 +11,6 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -25,9 +24,6 @@ record ExampleProject(String language, String protocol, String main, String run,
 
     static ExampleProject target(String language, String protocol) {
         boolean agent = protocol.equals("A2A");
-        if (!agent && !Set.of("python", "node", "java").contains(language)) {
-            throw new IllegalArgumentException("Unsupported MCP language.");
-        }
         var files = new LinkedHashMap<String, String>();
         String root = "/examples/" + language + "/";
         String directory = root + protocol.toLowerCase(Locale.ROOT) + "/";
@@ -61,25 +57,33 @@ record ExampleProject(String language, String protocol, String main, String run,
                 main = "main.go";
                 run = "go run .";
                 files.put(main, directory + main);
-                files.put("support.go", directory + "support.go");
-                files.put("request.go", directory + "request.go");
+                files.put("support.go", root + "shared/support.go");
+                files.put("request.go", root + "shared/request.go");
+                if (agent) files.put("transport.go", directory + "transport.go");
                 files.put("go.mod", directory + "go.mod");
                 files.put("go.sum", directory + "go.sum");
             }
             case "dotnet" -> {
                 main = "Program.cs";
-                run = "dotnet run --project Agent.csproj";
+                run = agent ? "dotnet run --project Agent.csproj"
+                        : "dotnet build Agent.csproj -c Release\ndotnet bin/Release/net10.0/Agent.dll";
                 files.put(main, directory + main);
-                files.put("Support.cs", directory + "Support.cs");
-                files.put("Request.cs", directory + "Request.cs");
+                files.put("Support.cs", root + "shared/Support.cs");
+                files.put("Request.cs", root + "shared/Request.cs");
+                if (agent) {
+                    files.put("A2ATransport.cs", directory + "A2ATransport.cs");
+                } else {
+                    files.put("BoundedStdioInput.cs", directory + "BoundedStdioInput.cs");
+                }
                 files.put("Agent.csproj", directory + "Agent.csproj");
             }
             case "rust" -> {
                 main = "src/main.rs";
                 run = "cargo run";
                 files.put(main, directory + main);
-                files.put("src/support.rs", directory + "src/support.rs");
-                files.put("src/request.rs", directory + "src/request.rs");
+                if (agent) files.put("src/support.rs", directory + "src/support.rs");
+                files.put("src/request.rs", root + "a2a/src/request.rs");
+                files.put("src/upstream.rs", root + "shared/upstream.rs");
                 files.put("Cargo.toml", directory + "Cargo.toml");
             }
             default -> throw new IllegalArgumentException("Unknown language.");

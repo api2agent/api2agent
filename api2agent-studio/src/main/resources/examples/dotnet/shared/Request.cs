@@ -8,10 +8,6 @@ static partial class Support
 {
     static readonly JsonElement RequestRules = JsonElement.Parse(@@REQUEST_TEXT@@, StrictJson);
 
-    public static bool CallerProtected(string keyHeader) =>
-        Flag(RequestRules, "callerProtected") || Flag(RequestRules, "sensitive")
-        || Flag(RequestRules, "bearer") || keyHeader.Length != 0;
-
     public static Dictionary<string, string> UpstreamHeaders(Uri origin, string keyHeader)
     {
         bool sensitive = Flag(RequestRules, "sensitive");
@@ -62,12 +58,12 @@ static partial class Support
     }
 
     public static HttpRequestMessage BindRequest(Uri origin, HttpMethod method, string path, JsonElement arguments,
-        Dictionary<string, string> headers)
+        Dictionary<string, string> headers, bool integerStrings = true)
     {
         if (method.Method is not ("GET" or "HEAD" or "POST" or "PUT" or "PATCH" or "DELETE" or "OPTIONS"))
             throw new ArgumentException();
         var remaining = arguments.EnumerateObject().ToDictionary(property => property.Name, property => property.Value);
-        path = BindPath(path, remaining);
+        path = BindPath(path, remaining, integerStrings);
 
         var query = new List<string>();
         foreach (var field in Entries(RequestRules, "query"))

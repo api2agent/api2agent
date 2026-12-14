@@ -25,7 +25,7 @@ pub struct PreparedRequest {
 }
 
 impl OperationRequest {
-    pub fn configure(origin: Url, loopback: bool) -> io::Result<(Self, Option<Arc<str>>)> {
+    pub fn configure(origin: Url, loopback: bool, check_caller: bool) -> io::Result<(Self, Option<Arc<str>>)> {
         let config: Value = serde_json::from_str(CONFIG).map_err(|_| invalid_configuration())?;
         let sensitive = config["sensitive"] == true;
         let bearer = config["bearer"] == true;
@@ -75,7 +75,7 @@ impl OperationRequest {
                 }
             }
         }
-        let caller = if config["callerProtected"] == true || sensitive || bearer || !KEY_HEADER.is_empty() {
+        let caller = if check_caller && (config["callerProtected"] == true || sensitive || bearer || !KEY_HEADER.is_empty()) {
             let token = required_setting("AGENT_ACCESS_TOKEN")?;
             if !(32..=256).contains(&token.len()) || !bearer_token(&token) {
                 return Err(setting_error("AGENT_ACCESS_TOKEN"));

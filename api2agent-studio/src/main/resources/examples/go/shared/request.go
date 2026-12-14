@@ -66,7 +66,7 @@ type outboundRequest struct {
 var requestRules = settings[requestBindings](@@REQUEST_TEXT@@)
 var bearerPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
-func protectedSettings(origin *url.URL) (http.Header, string) {
+func upstreamHeaders(origin *url.URL) http.Header {
 	if requestRules.Sensitive && os.Getenv("AGENT_ALLOW_SENSITIVE_OPERATIONS") != "true" {
 		log.Fatal("Set AGENT_ALLOW_SENSITIVE_OPERATIONS=true to enable the generated action.")
 	}
@@ -100,14 +100,7 @@ func protectedSettings(origin *url.URL) (http.Header, string) {
 		}
 		headers.Set(name, value)
 	}
-	if !(requestRules.CallerProtected || requestRules.Sensitive || keyHeader != "" || requestRules.Bearer) {
-		return headers, ""
-	}
-	token := configuredSecret("AGENT_ACCESS_TOKEN")
-	if !accessTokenPattern.MatchString(token) {
-		log.Fatal("Set AGENT_ACCESS_TOKEN to a 32 to 256 character bearer token.")
-	}
-	return headers, "Bearer " + token
+	return headers
 }
 
 func configuredSecret(name string) string {

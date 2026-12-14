@@ -1,11 +1,8 @@
 mod request;
 mod support;
+mod upstream;
 
 use a2a::AgentSkill;
-use reqwest::{Client, header};
-use serde_json::Value;
-
-use request::{OperationRequest, PreparedRequest};
 
 const SERVER: &str = @@SERVER@@;
 const METHOD: &str = @@METHOD@@;
@@ -28,15 +25,4 @@ async fn main() -> std::io::Result<()> {
         security_requirements: None,
     };
     support::serve(@@TITLE@@, skill).await
-}
-
-async fn invoke(client: &Client, operation: &OperationRequest, prepared: PreparedRequest) -> Option<Value> {
-    let mut request = client
-        .request(operation.method.clone(), prepared.url)
-        .headers(operation.headers.clone())
-        .header(header::ACCEPT, "application/json");
-    if let Some((media, body)) = prepared.body {
-        request = request.header(header::CONTENT_TYPE, media).body(body);
-    }
-    support::project(request.send().await.ok()?).await
 }

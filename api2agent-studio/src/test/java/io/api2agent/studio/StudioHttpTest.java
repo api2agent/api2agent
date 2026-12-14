@@ -139,6 +139,28 @@ class StudioHttpTest {
     }
 
     @Test
+    void limitsRepeatedConversionAttemptsBeforeParsingAndKeepsTheHomepageAvailable() throws Exception {
+        try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new Browser(studio)) {
+            var request = "not a JSON body";
+            assertEquals(400, browser.request("POST", "/quick-convert", request, false).statusCode());
+            HttpResponse<String> limited = null;
+            for (int index = 0; index < 60; index++) {
+                var response = browser.request("POST", "/quick-convert", request, false);
+                if (response.statusCode() == 429) {
+                    limited = response;
+                    break;
+                }
+                assertEquals(400, response.statusCode());
+            }
+            assertNotNull(limited);
+            assertEquals("1", limited.headers().firstValue("Retry-After").orElseThrow());
+            assertEquals("CONVERSION_LIMIT", JSON.readTree(limited.body()).path("code").asText());
+            assertEquals(200, browser.http.send(HttpRequest.newBuilder(studio.origin()).GET().build(),
+                    HttpResponse.BodyHandlers.discarding()).statusCode());
+        }
+    }
+
+    @Test
     void readAttemptReturnsTheSameResultAndCannotReplayAfterInvalidation() throws Exception {
         try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new Browser(studio)) {
             browser.login();
