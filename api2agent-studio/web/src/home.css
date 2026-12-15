@@ -92,6 +92,7 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
   font-weight: 650;
 }
 .star-button:hover, .cookie-reject:hover { background: #efe6f7; }
+.star-button svg { width: 16px; height: 16px; flex: none; }
 .home-text-button {
   margin-inline-start: 6px;
   padding: 2px;
@@ -444,8 +445,8 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 .source-tools .pane-hint:empty, .json-status:empty { display: none; }
 .json-actions button { padding-inline: 12px; font-size: .83rem; }
 .json-actions button:disabled { opacity: .55; }
-.validate-button { color: white; background: #145fd8; }
-.validate-button:enabled:hover { background: #0e4fb9; }
+.validate-button { color: #fff; background: #55328a; }
+.validate-button:enabled:hover { background: #43266e; }
 .json-status { color: #11684f; font-size: .84rem; font-weight: 650; gap: 4px; }
 .json-status svg { stroke-width: 2.5; }
 .json-status span { color: #a3214f; }
@@ -661,7 +662,6 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 @media (max-width: 375px) {
   .home-mark { width: 26px; height: 26px; }
   .home-actions:has(.support-button) .star-button { padding-inline: 5px; font-size: 0; gap: 0; }
-  .home-actions .star-button span { font-size: .8rem; }
 }
 @media (max-width: 350px) {
   .support-button svg, .home-actions .pro-button svg { display: none; }

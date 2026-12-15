@@ -56,7 +56,6 @@ const example = {
 }
 
 const maxBytes = 65_536
-const publicRepository = document.querySelector<HTMLMetaElement>('meta[name="api2agent-repository-visibility"]')?.content === 'public'
 const donationLink = document.querySelector<HTMLMetaElement>('meta[name="api2agent-donation-link"]')?.content
 const layouts = { columns: 'Side by side', rows: 'Stacked' }
 type Layout = keyof typeof layouts
@@ -238,8 +237,10 @@ function Home() {
     <header className="home-header">
       <a className="home-brand" href="/" aria-label="API2Agent home"><span className="home-mark"><StudioIcon name="a2a" /></span><span className="home-wordmark">API2Agent</span></a>
       <div className="home-actions">
-        {publicRepository && <a className="star-button" href="https://github.com/api2agent/api2agent"
-          target="_blank" rel="noopener noreferrer" aria-label="Star API2Agent on GitHub"><span aria-hidden="true">★</span> Star</a>}
+        <a className="star-button" href="https://github.com/api2agent/api2agent"
+          target="_blank" rel="noopener noreferrer" aria-label="Star API2Agent on GitHub">
+          <StudioIcon name="github" /> Star
+        </a>
         {donationLink && <a className="support-button" href={donationLink} target="_blank" rel="noopener noreferrer">
           <StudioIcon name="heart" />Support API2Agent
         </a>}
