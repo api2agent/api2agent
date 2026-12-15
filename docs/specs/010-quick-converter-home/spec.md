@@ -43,7 +43,7 @@ The cookie controls record a first-party preference and allow it to be changed f
 
 Same-origin conversion requests share a bounded server-local request budget and return HTTP 429 with `Retry-After` when depleted. Parsing retains the 64 KiB source limit, rejects external references, and bounds expanded schemas and generated sample requests.
 
-The homepage footer shows **Support API2Agent** when `API2AGENT_DONATION_URL` contains a valid HTTPS checkout link. Set it before starting Studio. The link opens the provider's checkout in a new tab. Use the provider's test link for verification and the live link after the receiving account is ready. Contributions are optional and do not unlock Studio features.
+The homepage header shows **Support API2Agent** beside **Studio Pro** when `API2AGENT_DONATION_URL` contains a valid HTTPS checkout link. Set it before starting Studio. The link opens the provider's checkout in a new tab. Use the provider's test link for verification and the live link after the receiving account is ready. Contributions are optional and do not unlock Studio features.
 
 ## Run an example
 
