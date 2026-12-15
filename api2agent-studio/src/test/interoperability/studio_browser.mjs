@@ -59,8 +59,26 @@ try {
   await page.getByRole('button', { name: 'Accept cookies', exact: true }).click()
   assert.equal((await context.cookies()).find(cookie => cookie.name === 'api2agent_cookie_preference')?.value, 'accepted')
   await screen('00-converter', 'Turn an API into an agent', false)
+  const source = page.getByRole('textbox', { name: 'OpenAPI document' })
+  const originalSource = await source.inputValue()
+  const originalCode = await generated.textContent()
+  for (const layout of ['Stacked', 'Side by side']) {
+    await page.getByRole('radio', { name: layout, exact: true }).check()
+    const inputBox = await source.boundingBox()
+    const outputBox = await generated.boundingBox()
+    if (layout === 'Stacked') {
+      assert.ok(inputBox.y + inputBox.height <= outputBox.y && inputBox.x === outputBox.x)
+    } else {
+      assert.ok(inputBox.x + inputBox.width <= outputBox.x && inputBox.y === outputBox.y)
+    }
+    for (const editor of await page.locator('.editor').all()) {
+      assert.ok((await editor.boundingBox()).height > 480)
+    }
+    assert.equal(await source.inputValue(), originalSource)
+    assert.equal(await generated.textContent(), originalCode)
+  }
   assert.equal(await page.getByText('Paste your OpenAPI, pick a protocol and get code you can run.', { exact: true }).count(), 0)
-  await page.getByText('Copyright © 2026 Api2Agent. All rights reserved.', { exact: true }).waitFor()
+  await page.locator('footer').filter({ hasText: 'Copyright © 2026 Api2Agent. All rights reserved.' }).waitFor()
   for (const tile of ['OpenAPI', 'Swagger', 'A2A', 'MCP']) {
     assert.equal(await page.locator('.bridge-port').getByText(tile, { exact: true }).isVisible(), true)
   }
@@ -102,7 +120,6 @@ try {
       await file.saveAs(join(directory, file.suggestedFilename()))
     }
   }
-  const source = page.getByRole('textbox', { name: 'OpenAPI document' })
   await source.fill('{')
   await page.getByRole('alert').getByText(/valid OpenAPI/).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Download project', exact: true }).isDisabled(), true)
@@ -111,7 +128,7 @@ try {
     mimeType: 'application/yaml',
     buffer: Buffer.from(`openapi: 3.1.0
 info: {title: Warehouse, version: '1'}
-servers: [{url: 'https://warehouse.example.test/v1'}]
+servers: [{url: 'http://warehouse.example.test/v1'}]
 paths:
   /count:
     get:
@@ -127,7 +144,7 @@ paths:
   await page.getByText('2 discovered · 1 available · 1 excluded', { exact: true }).waitFor()
   await page.getByText('1 operation needs review', { exact: true }).click()
   await page.getByText('POST /update', { exact: true }).waitFor()
-  await page.getByText('Write operation', { exact: true }).waitFor()
+  await page.getByText('Remote sensitive operations require HTTPS.', { exact: true }).waitFor()
   const orderSpec = {
     openapi: '3.0.0',
     info: { title: 'Orders', version: '1' },
