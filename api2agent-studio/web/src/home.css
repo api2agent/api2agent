@@ -143,18 +143,18 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 .support-button:hover { border-color: #bca6d1; background: #eee6f7; }
 .home-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 1fr clamp(200px, 26vw, 320px) 1fr;
   align-items: center;
-  gap: 24px;
+  gap: clamp(8px, 1.3vw, 24px);
   margin: 8px 0 12px;
-  padding: 14px clamp(18px, 3.2vw, 48px);
+  padding: 0 clamp(18px, 3.2vw, 48px);
   overflow: hidden;
   border: 1px solid #433657;
   border-radius: 16px;
   color: #faf6ff;
   background:
-    radial-gradient(ellipse at 71% 110%, #7342ba66, transparent 54%),
-    linear-gradient(103deg, #211733, #322352 60%, #19182e);
+    radial-gradient(ellipse at 80% 110%, #7342ba66, transparent 45%),
+    linear-gradient(103deg, #211733, #282046 30%, #102b33 50%, #292042 70%, #19182e);
 }
 .home-hero h1 {
   max-width: 19ch;
@@ -164,6 +164,64 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
   line-height: 1.08;
   letter-spacing: -.045em;
   text-wrap: balance;
+}
+.agent-scene {
+  position: relative;
+  width: 100%;
+  height: 126px;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, black 17% 83%, transparent);
+}
+.agent-scene img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  transform-origin: 50% 20%;
+}
+.agent-scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #211933bf, transparent 42%), #42367738;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-scene img { animation: agent-closeup 4.5s cubic-bezier(.2,.7,.3,1) both; }
+  .agent-streams {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    mix-blend-mode: screen;
+    background: linear-gradient(105deg, transparent 40%, #90ffde29 48%, #dbfff950 50%, transparent 54%) 0 0 / 250% 100%;
+    animation: agent-scan 2.4s ease-in-out both;
+  }
+  .agent-streams::before, .agent-streams::after {
+    content: "01101001101001";
+    position: absolute;
+    top: 0;
+    left: 7%;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    font: 600 9px/1 var(--mono);
+    color: #9effdf;
+    text-shadow: 11px -26px #66ffcf85, -11px -55px #79d7ef90;
+    mask-image: linear-gradient(transparent, #0009 85%, black);
+    animation: agent-stream 3s linear both;
+  }
+  .agent-streams::after { content: "100101101100"; left: 90%; animation-delay: .5s; }
+  @keyframes agent-closeup {
+    from { transform: scale(1.09); filter: brightness(.66); }
+    to { transform: scale(1); filter: brightness(1); }
+  }
+  @keyframes agent-scan {
+    from { background-position: 100% 0; }
+    to { background-position: 0 0; }
+  }
+  @keyframes agent-stream {
+    from { transform: translateY(-100%); }
+    to { transform: translateY(210%); }
+  }
 }
 .bridge-art {
   --port-width: clamp(81px, 7vw, 100px);
@@ -472,7 +530,6 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
   font: .78rem var(--mono);
   cursor: pointer;
 }
-.mapping-status > span:last-child { overflow-wrap: anywhere; }
 .run-command { white-space: pre-wrap; }
 .bench-bottom {
   display: flex;
@@ -523,10 +580,16 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
   .source-area, .code-surface, .code-empty { height: clamp(340px, 56dvh, 600px); }
 }
 
-@media (max-width: 680px) {
-  .home-hero { grid-template-columns: 1fr; padding: 13px 14px 8px; gap: 4px; }
-  .home-hero h1 { max-width: none; text-align: center; font-size: clamp(1.3rem, 5vw, 1.6rem); }
-  .bridge-art { height: 68px; justify-self: center; }
+@media (max-width: 1120px) {
+  .home-hero { grid-template-columns: .85fr 27vw 1.15fr; }
+  .agent-scene { height: auto; min-height: 98px; aspect-ratio: 300 / 124; }
+}
+@media (max-width: 800px) {
+  .home-hero { grid-template-columns: 1fr min(50%, 254px); padding: 0 14px 8px; gap: 4px; }
+  .home-hero h1 { font-size: clamp(1.25rem, 4vw, 1.6rem); }
+  .agent-scene { min-height: 0; }
+  .agent-scene img { mask-image: linear-gradient(black 68%, transparent); }
+  .bridge-art { grid-column: 1 / -1; height: 68px; justify-self: center; }
   .bridge-core { width: 34px; height: 34px; border-radius: 8px; }
   .bridge-core svg { width: 22px; height: 22px; }
   .bridge-port { height: 25px; gap: 4px; }

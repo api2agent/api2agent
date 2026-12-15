@@ -5,6 +5,7 @@ import { primaryLanguages, additionalLanguages, isAdditionalLanguage } from './q
 import type { Language, QuickConversion, QuickProtocol } from './quick-code'
 import { CookiePreferences } from './home-preferences'
 import { StudioIcon } from './studio-icons'
+import agents from './agents.png?no-inline'
 import swaggerIcon from './swagger.png?no-inline'
 import './home.css'
 
@@ -220,6 +221,10 @@ function Home() {
     </header>
     <section className="home-hero" aria-labelledby="home-title">
       <h1 id="home-title">Turn an API into an agent</h1>
+      <div className="agent-scene" key={protocol} aria-hidden="true">
+        <img src={agents} alt="" width="300" height="124" />
+        <span className="agent-streams" />
+      </div>
       <HeroArt protocol={protocol} />
     </section>
     <section className="workbench" aria-label="Quick converter">
@@ -329,7 +334,6 @@ function Home() {
                 {route.method} {route.path} · {route.operation}
               </option>)}
             </select>
-            {upstream && <span>{upstream.host}</span>}
             {conversion?.originAtRuntime && <span>Origin set at runtime</span>}
             {conversion?.requiresApiKey && <span>API key required</span>}
             {conversion?.requiresSetup && !conversion.requiresApiKey && <span>Setup required</span>}
