@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { StudioError, studioRequest, takeBootstrap } from './api'
+import { downloadExample, StudioError, studioRequest, takeBootstrap } from './api'
 import { primaryLanguages, additionalLanguages, isAdditionalLanguage } from './quick-code'
 import type { Language, QuickConversion, QuickProtocol } from './quick-code'
 import { CookiePreferences } from './home-preferences'
@@ -224,13 +224,7 @@ function Home() {
 
   function download() {
     if (!conversion?.project) return
-    const bytes = Uint8Array.from(atob(conversion.project), character => character.charCodeAt(0))
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = protocol.toLowerCase() + '-' + language + '-agent.zip'
-    anchor.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    downloadExample(conversion.project, protocol.toLowerCase() + '-' + language + '-agent.zip')
   }
 
   return <main className="home">

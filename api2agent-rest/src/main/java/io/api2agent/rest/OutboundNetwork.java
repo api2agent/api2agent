@@ -177,8 +177,22 @@ public final class OutboundNetwork {
         if (!fixture && Arrays.stream(answers).anyMatch(address -> !route.peers().contains(address))) {
             throw new UnreviewedPeers();
         }
-        var selected = answers[0];
         int port = base.getPort() == -1 ? 443 : base.getPort();
+        return connectPeer(host, answers[0], port, fixtureHttp, deadline, connectMillis);
+    }
+
+    Socket connectPublicSource(URI source, Deadline deadline) throws IOException, Failure {
+        String host = source.getHost();
+        var answers = resolver.resolve(host);
+        if (answers.length == 0 || answers.length > 32 || Arrays.stream(answers).anyMatch(OutboundNetwork::notPublic)) {
+            throw new SpecificationSource.NonPublicSourceException();
+        }
+        boolean http = "http".equalsIgnoreCase(source.getScheme());
+        return connectPeer(host, answers[0], http ? 80 : 443, http, deadline, 3000);
+    }
+
+    private Socket connectPeer(String host, InetAddress selected, int port, boolean plainHttp,
+                               Deadline deadline, int connectMillis) throws IOException, Failure {
         var socket = new Socket(Proxy.NO_PROXY);
         deadline.register(socket);
         socket.connect(new InetSocketAddress(selected, port), Math.min(connectMillis, deadline.millis()));
@@ -186,7 +200,7 @@ public final class OutboundNetwork {
             throw new Failure(RestExecutor.Code.ACCESS_DENIED);
         }
         socket.setSoTimeout(deadline.millis());
-        if (fixtureHttp) {
+        if (plainHttp) {
             return socket;
         }
         var secured = (SSLSocket) tls.getSocketFactory().createSocket(socket, host, port, true);
@@ -259,5 +273,22 @@ public final class OutboundNetwork {
                 || address instanceof Inet6Address ipv6 && (ipv6.isIPv4CompatibleAddress()
                     || bytes[10] == (byte) 0xff && bytes[11] == (byte) 0xff
                     && Arrays.equals(bytes, 0, 10, new byte[10], 0, 10));
+    }
+
+    private static boolean notPublic(InetAddress address) {
+        if (blocked(address) || address.isSiteLocalAddress()) return true;
+        byte[] bytes = address.getAddress();
+        int first = bytes[0] & 255;
+        int second = bytes[1] & 255;
+        int third = bytes[2] & 255;
+        if (bytes.length == 4) {
+            return first == 100 && second >= 64 && second <= 127
+                    || first == 192 && (second == 0 && (third == 0 || third == 2) || second == 88 && third == 99)
+                    || first == 198 && (second == 18 || second == 19 || second == 51 && third == 100)
+                    || first == 203 && second == 0 && third == 113;
+        }
+        // Only global unicast, excluding protocol assignments and documentation space.
+        return (first & 0xe0) != 0x20 || first == 0x20 && second == 0x01 && (third < 2
+                || third == 0x0d && (bytes[3] & 255) == 0xb8) || first == 0x3f && (second & 0xf0) == 0xf0;
     }
 }

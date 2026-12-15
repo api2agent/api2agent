@@ -75,7 +75,7 @@ class StudioCorrectiveContractTest {
     }
 
     @Test
-    void importRejectsNonProvisionedSourceAndPreservesCurrentState() throws Exception {
+    void importRejectsNonPublicSourceAndPreservesCurrentState() throws Exception {
         try (var studio = StudioServer.start(0, Set.of(), Set.of()); var browser = new StudioHttpTest.Browser(studio)) {
             browser.login();
             var state = imported(browser);
@@ -84,8 +84,8 @@ class StudioCorrectiveContractTest {
                     """, true);
             assertEquals(400, denied.statusCode());
             var error = JSON.readTree(denied.body());
-            assertEquals("IMPORT_URL_NOT_APPROVED", error.path("code").asText());
-            assertTrue(error.path("message").asText().contains("Upload a file"));
+            assertEquals("IMPORT_URL_NOT_PUBLIC", error.path("code").asText());
+            assertTrue(error.path("message").asText().contains("upload a file"));
             assertFalse(denied.body().contains("127.0.0.1"));
             var current = browser.json("GET", "/state", null);
             assertEquals(state.path("source"), current.path("source"));

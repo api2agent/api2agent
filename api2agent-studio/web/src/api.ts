@@ -117,6 +117,11 @@ export function downloadLocalConnection(connection: unknown) {
 export function downloadA2aClient(source: string) {
   download(new Blob([source], { type: 'text/javascript;charset=UTF-8' }), 'call-a2a.mjs')
 }
+
+export function downloadExample(project: string, filename: string) {
+  const bytes = Uint8Array.from(atob(project), character => character.charCodeAt(0))
+  download(new Blob([bytes], { type: 'application/zip' }), filename)
+}
 export function takeBootstrap(): string | null {
   const fragment = new URLSearchParams(window.location.hash.slice(1))
   if (!fragment.has('bootstrap')) return null

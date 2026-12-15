@@ -68,6 +68,10 @@ final class StudioWorkspace implements AutoCloseable {
     private CatalogReview review;
     private CatalogArtifact artifact;
     private Source source;
+    private String exampleFilename;
+    private String exampleDocument;
+    private String exampleOrigin;
+    private ObjectNode exampleCoverage;
     private boolean demo;
     private boolean wizardActive;
     private ObjectNode wizard = initialWizard("");
@@ -90,6 +94,7 @@ final class StudioWorkspace implements AutoCloseable {
             counts.put("supported", count("SUPPORTED"));
             counts.put("requiresConfiguration", count("REQUIRES_CONFIGURATION"));
             counts.put("unsupported", count("UNSUPPORTED"));
+            if (exampleCoverage != null) summary.set("examples", exampleCoverage);
             state.set("source", summary);
         }
         var credentials = state.putObject("credentialStatus");
@@ -182,16 +187,49 @@ final class StudioWorkspace implements AutoCloseable {
             fields(request, "url");
             var uri = URI.create(text(request, "url").trim());
             var document = new SpecificationSource(connections.sources(), SSLContext.getDefault()).read(uri);
-            replace(converter.inspectUpload(document.filename(), document.bytes()), uri.toASCIIString(), document.bytes(), "URL");
+            var origin = uri.getScheme().toLowerCase(java.util.Locale.ROOT) + "://" + uri.getRawAuthority();
+            importDocument(document.filename(), document.bytes(), origin + uri.getRawPath(), "URL", origin);
             return;
         }
+        var upload = upload(request);
+        importDocument(upload.filename(), upload.bytes(), upload.filename(), "FILE", null);
+    }
+
+    void importLegacyFile(ObjectNode request) throws IOException {
+        var upload = upload(request);
+        var bytes = upload.bytes();
+        replace(converter.inspectUpload(upload.filename(), bytes), upload.filename(), bytes, "FILE");
+    }
+
+    private static SpecificationSource.Document upload(ObjectNode request) {
         fields(request, "filename", "source");
         var name = text(request, "filename");
         if (name.length() > 255 || name.codePoints().anyMatch(Character::isISOControl) || name.contains("/") || name.contains("\\")) {
             throw new IllegalArgumentException("Expected a local filename.");
         }
         var bytes = text(request, "source").getBytes(StandardCharsets.UTF_8);
-        replace(converter.inspectUpload(name, bytes), name, bytes, "FILE");
+        return new SpecificationSource.Document(name, bytes);
+    }
+
+    private void importDocument(String filename, byte[] bytes, String label, String kind, String origin) throws IOException {
+        var candidate = converter.inspectStudioImport(filename, bytes, origin);
+        var document = new String(bytes, StandardCharsets.UTF_8);
+        var coverage = ExampleConversion.coverage(filename, document, origin);
+        replace(candidate, label, bytes, kind);
+        exampleFilename = filename;
+        exampleDocument = document;
+        exampleOrigin = origin;
+        exampleCoverage = coverage;
+    }
+
+    ObjectNode generateExample(ObjectNode input) throws IOException {
+        fields(input, "protocol", "language", "operation");
+        var protocol = text(input, "protocol");
+        if (exampleDocument == null || !PROTOCOLS.contains(protocol)) {
+            throw new IllegalArgumentException("Import an OpenAPI document and select a supported protocol.");
+        }
+        return ExampleConversion.preview(exampleFilename, exampleDocument, protocol,
+                text(input, "language"), text(input, "operation"), exampleOrigin);
     }
 
     CatalogReview importedCatalog() {
@@ -965,6 +1003,10 @@ final class StudioWorkspace implements AutoCloseable {
         secrets.close();
         demo = false;
         source = null;
+        exampleFilename = null;
+        exampleDocument = null;
+        exampleOrigin = null;
+        exampleCoverage = null;
         wizard = initialWizard("");
         wizardActive = false;
         review = null;

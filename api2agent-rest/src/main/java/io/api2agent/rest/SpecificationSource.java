@@ -23,9 +23,9 @@ public final class SpecificationSource {
     private final OutboundNetwork network;
     private final Set<URI> approved;
 
-    public static final class UnapprovedUrlException extends IOException {
-        private UnapprovedUrlException() {
-            super("The OpenAPI URL was not provisioned.");
+    public static final class NonPublicSourceException extends IOException {
+        NonPublicSourceException() {
+            super("Enter a public HTTP or HTTPS OpenAPI URL, or upload the document.");
         }
     }
 
@@ -52,21 +52,25 @@ public final class SpecificationSource {
     }
 
     public Document read(URI source) throws IOException {
-        if (source == null || !approved.contains(source)) {
-            throw new UnapprovedUrlException();
+        boolean provisioned = source != null && approved.contains(source);
+        if (!provisioned && !validPublicUrl(source)) {
+            throw new NonPublicSourceException();
         }
         if (!SLOTS.tryAcquire()) {
             throw new IOException("OpenAPI import capacity exceeded.");
         }
         try (var deadline = new Deadline(TIMEOUT)) {
             var transfer = new FutureTask<>(() -> {
-                var request = new BasicClassicHttpRequest("GET", source.getRawPath().isEmpty() ? "/" : source.getRawPath());
+                String path = source.getRawPath().isEmpty() ? "/" : source.getRawPath();
+                var request = new BasicClassicHttpRequest("GET", path
+                        + (source.getRawQuery() == null ? "" : "?" + source.getRawQuery()));
                 request.setHeader("Host", source.getRawAuthority());
                 request.setHeader("Connection", "close");
                 request.setHeader("Accept", "application/json, application/yaml, text/yaml, application/vnd.oai.openapi+json, application/vnd.oai.openapi+yaml");
                 request.setHeader("Accept-Encoding", "identity");
-                var socket = network.connect(source, source, false, deadline, 3_000);
-                return DirectTransport.exchange(socket, request, deadline, SpecificationSource::document);
+                var socket = provisioned ? network.connect(source, source, false, deadline, 3_000)
+                        : network.connectPublicSource(source, deadline);
+                return DirectTransport.exchange(socket, request, deadline, response -> document(response, source.getPath()));
             });
             start(transfer);
             try {
@@ -82,9 +86,18 @@ public final class SpecificationSource {
                 if (failure.getCause() instanceof OutboundNetwork.UnreviewedPeers) {
                     throw new UnreviewedPeersException();
                 }
-                throw new IOException("The provisioned OpenAPI URL did not return an accepted document.");
+                if (failure.getCause() instanceof NonPublicSourceException denied) throw denied;
+                throw new IOException("The OpenAPI URL did not return an accepted document.");
             }
         }
+    }
+
+    private static boolean validPublicUrl(URI uri) {
+        if (uri == null || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null
+                || uri.toASCIIString().length() > 2048) return false;
+        int port = uri.getPort();
+        return ("https".equalsIgnoreCase(uri.getScheme()) && (port == -1 || port == 443))
+                || ("http".equalsIgnoreCase(uri.getScheme()) && (port == -1 || port == 80));
     }
 
     private static void start(FutureTask<Document> transfer) {
@@ -102,7 +115,7 @@ public final class SpecificationSource {
         }
     }
 
-    private static Document document(ClassicHttpResponse response) throws IOException {
+    private static Document document(ClassicHttpResponse response, String path) throws IOException {
         var entity = response.getEntity();
         var media = response.getHeaders("Content-Type");
         var coding = response.getHeaders("Content-Encoding");
@@ -116,6 +129,7 @@ public final class SpecificationSource {
             case "application/json", "application/vnd.oai.openapi+json" -> "openapi.json";
             case "application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml",
                     "application/vnd.oai.openapi+yaml" -> "openapi.yaml";
+            case "text/plain", "application/octet-stream" -> filenameFromPath(path);
             default -> throw new IOException("Unsupported OpenAPI media type.");
         };
         try (var stream = entity.getContent()) {
@@ -125,5 +139,12 @@ public final class SpecificationSource {
             }
             return new Document(filename, bytes);
         }
+    }
+
+    private static String filenameFromPath(String path) throws IOException {
+        String lower = path.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".json")) return "openapi.json";
+        if (lower.endsWith(".yaml") || lower.endsWith(".yml")) return "openapi.yaml";
+        throw new IOException("Download must identify an OpenAPI JSON or YAML file.");
     }
 }

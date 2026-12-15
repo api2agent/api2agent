@@ -38,7 +38,7 @@ final class CatalogSchemas {
     }
 
     private JsonNode normalize(JsonNode schema) throws InvalidOpenApiException {
-        if (mode == CatalogNormalizer.Mode.QUICK_EXAMPLES && schema.has("xml")) {
+        if ((mode == CatalogNormalizer.Mode.QUICK_EXAMPLES || mode == CatalogNormalizer.Mode.STUDIO_IMPORT) && schema.has("xml")) {
             object(schema.get("xml"));
             var json = (ObjectNode) schema.deepCopy();
             json.remove("xml");

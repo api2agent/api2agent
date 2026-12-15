@@ -1,4 +1,5 @@
 import type { Mode, Protocol } from './model'
+import type { QuickConversion } from './quick-code'
 
 export interface SourceSummary {
   title: string
@@ -7,6 +8,7 @@ export interface SourceSummary {
   label: string
   sha256: string
   kind: 'FILE' | 'URL' | 'DEMO'
+  examples?: Pick<QuickConversion, 'mappings' | 'excluded'>
   counts: { discovered: number; supported: number; requiresConfiguration: number; unsupported: number }
 }
 
