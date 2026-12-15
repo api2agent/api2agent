@@ -4,6 +4,8 @@ import { StudioError, studioRequest, takeBootstrap } from './api'
 import { primaryLanguages, additionalLanguages, isAdditionalLanguage } from './quick-code'
 import type { Language, QuickConversion, QuickProtocol } from './quick-code'
 import { CookiePreferences } from './home-preferences'
+import { Highlight, SourceEditor } from './editor-syntax'
+import { formatJson, maxEditorBytes } from './json-format'
 import { StudioIcon } from './studio-icons'
 import agents from './agents.png?no-inline'
 import swaggerIcon from './swagger.png?no-inline'
@@ -62,12 +64,6 @@ const narrowScreen = window.matchMedia('(max-width: 800px)')
 type Source = typeof example
 type Result = { input: Source; protocol: QuickProtocol; language: Language; operation?: string; data?: QuickConversion; error?: string; rateLimited?: boolean }
 const languageKeys = Object.keys(primaryLanguages) as (keyof typeof primaryLanguages)[]
-const codeTokens = /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:import|from|const|function|class|static|private|public|void|var|if|else|throw|new|return|throws|try|def|raise|as)\b)/g
-
-function Code({ text }: { text: string }) {
-  return <pre className="code-surface" aria-label="Generated source code" tabIndex={0}><code>{text.split(codeTokens)
-    .map((part, index) => index % 2 ? <span key={index} className={/^["']/.test(part) ? 'token-string' : 'token-keyword'}>{part}</span> : part)}</code></pre>
-}
 
 function HeroArt({ protocol }: { protocol: QuickProtocol }) {
   const inputs = 'M0 21 H21 L32 50 H50 M0 79 H21 L32 50'
@@ -91,6 +87,10 @@ function HeroArt({ protocol }: { protocol: QuickProtocol }) {
 
 function Home() {
   const [input, setInput] = useState(example)
+  const [validation, setValidation] = useState<'idle' | 'valid' | 'invalid'>('idle')
+  const [formatted, setFormatted] = useState<string>()
+  const [numbered, setNumbered] = useState(false)
+  const editorText = formatted ?? input.source
   const [layout, setLayout] = useState<Layout>()
   const [narrow, setNarrow] = useState(narrowScreen.matches)
   const activeLayout = layout ?? (narrow ? 'rows' : 'columns')
@@ -152,27 +152,54 @@ function Home() {
       if (!/\.(?:json|ya?ml)$/i.test(file.name)) throw new Error('Choose a JSON or YAML file.')
       if (file.size > maxBytes || file.size === 0) throw new Error('Choose a file up to 64 KiB with OpenAPI content.')
       const source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
-      if (version === uploadVersion.current) {
-        setOperation(undefined)
-        setInput({ filename: file.name, source })
-        setUploadError('')
-        setNotice('')
-      }
+      if (version === uploadVersion.current) changeSource({ filename: file.name, source })
     } catch (error) {
       if (version === uploadVersion.current) setUploadError(error instanceof TypeError ? 'Use a UTF-8 file.' : (error as Error).message)
     }
   }
 
-  function changeSource(value: Source) {
+  function changeSource(value: Source, editing = false) {
     uploadVersion.current++
-    if (value.source.length > maxBytes || new TextEncoder().encode(value.source).length > maxBytes) {
+    // Allow edits to a view that grew past the transfer limit only through indentation.
+    const expanded = editing && numbered && new TextEncoder().encode(editorText).length > maxBytes
+    const limit = expanded ? maxEditorBytes : maxBytes
+    if (value.source.length > limit || new TextEncoder().encode(value.source).length > limit) {
       setUploadError('Use an OpenAPI document up to 64 KiB.')
       return
     }
+    setFormatted(undefined)
+    setValidation('idle')
+    if (!editing || !value.source.includes('\n')) setNumbered(false)
     setOperation(undefined)
     setInput(value)
     setUploadError('')
     setNotice('')
+  }
+
+  function validateJson() {
+    setUploadError('')
+    try {
+      JSON.parse(editorText)
+      setValidation('valid')
+    } catch {
+      setValidation('invalid')
+    }
+  }
+
+  function toggleFormat() {
+    if (validation !== 'valid') return
+    try {
+      const text = formatJson(editorText, !numbered)
+      // Whitespace-only changes keep the selected operation and generated project.
+      if (new TextEncoder().encode(input.source).length > maxBytes && numbered) {
+        setInput({ ...input, source: text })
+      }
+      setFormatted(text)
+      setNumbered(!numbered)
+      setUploadError('')
+    } catch {
+      setUploadError('This document is too large or deeply nested to prettify.')
+    }
   }
 
   function openStudio() {
@@ -269,21 +296,34 @@ function Home() {
           <div className="editor">
             <div className="editor-bar">
               <span className="editor-file"><StudioIcon name="file" /><span>{input.filename}</span></span>
-              <button type="button" className="clear-button" disabled={empty} onClick={() => changeSource({ filename: 'openapi.json', source: '' })}>
-                <StudioIcon name="x" /> Clear
+              <span className="source-limit">JSON or YAML · 64 KiB max</span>
+            </div>
+            <SourceEditor text={editorText} numbered={numbered}
+              onEdit={source => changeSource({ ...input, source }, true)} />
+          </div>
+          <div className="source-tools">
+            <div className="json-actions">
+              <button type="button" className="validate-button" disabled={empty} onClick={validateJson}>
+                <StudioIcon name="check" /> Validate
+              </button>
+              <button type="button" className="utility-button" disabled={!editorText}
+                onClick={() => changeSource({ filename: 'openapi.json', source: '' })}>Clear</button>
+              <button type="button" className="utility-button" disabled={validation !== 'valid'} onClick={toggleFormat}>
+                {numbered ? 'Compress' : 'Prettify'}
               </button>
             </div>
-            <textarea className="source-area" aria-label="OpenAPI document" autoCapitalize="off" autoComplete="off" spellCheck={false}
-              placeholder="Paste an OpenAPI document here…" value={input.source}
-              onChange={event => changeSource({ ...input, source: event.target.value })} />
+            <span className="json-status" role="status">
+              {validation === 'valid' && <><StudioIcon name="check" /> Valid JSON</>}
+              {validation === 'invalid' && <span>Invalid JSON</span>}
+            </span>
+            <p className="pane-hint" role={uploadError || result?.error ? 'alert' : 'status'}>
+              {uploadError || result?.error || (empty ? 'Paste JSON or upload a file.' : !result ? 'Converting…' : '')}
+              {result?.rateLimited && <button className="home-text-button" type="button" onClick={() => {
+                setResponse(undefined)
+                setAttempt(value => value + 1)
+              }}>Try again</button>}
+            </p>
           </div>
-          <p className="pane-hint" role={uploadError || result?.error ? 'alert' : 'status'}>
-            {uploadError || result?.error || (empty ? 'Paste JSON or upload a file.' : !result ? 'Converting…' : 'JSON or YAML · 64 KiB max')}
-            {result?.rateLimited && <button className="home-text-button" type="button" onClick={() => {
-              setResponse(undefined)
-              setAttempt(value => value + 1)
-            }}>Try again</button>}
-          </p>
         </section>
         <section className="bench-pane output-pane" aria-labelledby="output-title" aria-busy={!empty && !result}>
           <div className="pane-heading">
@@ -320,7 +360,9 @@ function Home() {
                 </button>
               </div>
             </div>
-            {code ? <Code text={code} /> : <div className="code-empty">
+            {code ? <pre className="code-surface" aria-label="Generated source code" tabIndex={0}>
+              <code><Highlight text={code} language={language} /></code>
+            </pre> : <div className="code-empty">
               <span aria-hidden="true">{'</>'}</span>
               <strong>{conversion ? 'OpenAPI imported. No available operations.'
                 : result?.error ? 'Conversion unavailable' : empty ? 'Waiting for an OpenAPI document' : 'Generating code…'}</strong>
