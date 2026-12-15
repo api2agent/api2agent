@@ -122,6 +122,11 @@ export function downloadExample(project: string, filename: string) {
   const bytes = Uint8Array.from(atob(project), character => character.charCodeAt(0))
   download(new Blob([bytes], { type: 'application/zip' }), filename)
 }
+
+export async function downloadExamples(protocol: string, language: string, csrf: string) {
+  const response = await studioResponse('/examples.zip', { method: 'POST', csrf, body: { protocol, language } }, 'application/zip')
+  download(await response.blob(), 'api2agent-' + protocol.toLowerCase() + '-' + language + '-projects.zip')
+}
 export function takeBootstrap(): string | null {
   const fragment = new URLSearchParams(window.location.hash.slice(1))
   if (!fragment.has('bootstrap')) return null

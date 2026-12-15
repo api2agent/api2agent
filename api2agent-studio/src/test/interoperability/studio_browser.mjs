@@ -590,6 +590,7 @@ paths:
     page.once('dialog', dialog => dialog.accept())
     await page.getByRole('button', { name: 'Import API', exact: true }).click()
     await page.getByRole('heading', { name: 'Warehouse' }).waitFor()
+    await page.getByText('Studio verification compatibility', { exact: true }).click()
     await page.getByText('1 unsupported operation', { exact: true }).click()
     await page.locator('details[open]').getByText('/documents', { exact: true }).waitFor()
     for (let index = 0; index < 3; index++) await page.getByRole('button', { name: 'Continue', exact: true }).click()

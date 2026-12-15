@@ -104,22 +104,46 @@ record ExampleProject(String language, String protocol, String main, String run,
         if (requestProfile.rules().path("callerProtected").asBoolean()) result.put("requiresSetup", true);
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {
-            for (var file : files.entrySet()) {
-                String template = resource(file.getValue());
-                String rendered = SLOT.matcher(template).replaceAll(match -> {
-                    String value = values.get(match.group(1));
-                    if (language.equals("dotnet")) {
-                        value = value.replace("\u0085", "\\u0085").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
-                    }
-                    return Matcher.quoteReplacement(value);
-                });
-                if (file.getKey().equals(main)) result.put("code", rendered);
-                entry(zip, file.getKey(), rendered);
-            }
-            entry(zip, "request.json", request(operation, sample));
-            entry(zip, "README.md", instructions(server, requestProfile));
+            write(zip, "", result, values, operation, server, sample, requestProfile);
         }
         result.put("project", Base64.getEncoder().encodeToString(bytes.toByteArray()));
+    }
+
+    void write(ZipOutputStream zip, String directory, ObjectNode preview, Map<String, String> values, Operation operation,
+               String server, Map<String, Object> sample, ExampleRequest requestProfile) throws IOException {
+        for (var file : files.entrySet()) {
+            String template = resource(file.getValue());
+            String rendered = SLOT.matcher(template).replaceAll(match -> {
+                String value = values.get(match.group(1));
+                if (language.equals("dotnet")) {
+                    value = value.replace("\u0085", "\\u0085").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+                }
+                return Matcher.quoteReplacement(value);
+            });
+            if (preview != null && file.getKey().equals(main)) preview.put("code", rendered);
+            entry(zip, directory + file.getKey(), rendered);
+        }
+        var environment = environment(server, requestProfile);
+        if (!environment.isEmpty()) entry(zip, directory + ".env.example", environment);
+        entry(zip, directory + "request.json", request(operation, sample));
+        entry(zip, directory + "README.md", instructions(server, requestProfile, !environment.isEmpty()));
+    }
+
+    private String environment(String server, ExampleRequest request) {
+        var uri = URI.create(server);
+        boolean loopback = "http".equals(uri.getScheme())
+                && ("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
+        var variables = new java.util.TreeMap<String, String>();
+        if (!uri.isAbsolute()) variables.put("AGENT_UPSTREAM_ORIGIN", "REPLACE_ME");
+        if (!loopback) variables.put("AGENT_UPSTREAM_PEERS", "REPLACE_ME");
+        if ("A2A".equals(protocol) && request.rules().path("callerProtected").asBoolean()) {
+            variables.put("AGENT_ACCESS_TOKEN", "REPLACE_ME");
+        }
+        if (request.rules().path("sensitive").asBoolean()) variables.put("AGENT_ALLOW_SENSITIVE_OPERATIONS", "false");
+        request.settings().forEach(setting -> variables.put(setting, "REPLACE_ME"));
+        var output = new StringBuilder();
+        variables.forEach((name, value) -> output.append(name).append('=').append(value).append('\n'));
+        return output.toString();
     }
 
     private String request(Operation operation, Map<String, Object> sample) throws IOException {
@@ -147,7 +171,7 @@ record ExampleProject(String language, String protocol, String main, String run,
                 : JSON.writeValueAsString(request)) + "\n";
     }
 
-    private String instructions(String server, ExampleRequest requestProfile) {
+    private String instructions(String server, ExampleRequest requestProfile, boolean hasEnvironment) {
         var uri = URI.create(server);
         boolean http = "http".equals(uri.getScheme());
         boolean local = http && ("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
@@ -158,6 +182,11 @@ record ExampleProject(String language, String protocol, String main, String run,
                 ? "Set AGENT_UPSTREAM_ORIGIN to the API's " + (tls || sensitive ? "HTTPS" : "HTTP or HTTPS")
                     + " origin for a remote API. The example supplies " + server + " from the OpenAPI."
                 : "Start with the configured API at " + server + ".";
+        if (hasEnvironment) {
+            setup += "\n\nUse `.env.example` as the configuration template. Replace each applicable `REPLACE_ME` "
+                    + "value and pass the resulting environment variables to the process before starting it. "
+                    + "On PowerShell use `$env:VARIABLE = 'your-value'`. Keep real credentials out of version control.\n\n";
+        }
         if (!local) {
             setup += " Remote origins require AGENT_UPSTREAM_PEERS with approved public IPv4 addresses.";
         }
@@ -215,7 +244,7 @@ record ExampleProject(String language, String protocol, String main, String run,
                 + setup + "\n\n" + run.indent(4) + "\n" + test;
     }
 
-    private static void entry(ZipOutputStream zip, String path, String content) throws IOException {
+    static void entry(ZipOutputStream zip, String path, String content) throws IOException {
         var entry = new ZipEntry(path);
         entry.setTimeLocal(LocalDateTime.of(2026, 1, 1, 0, 0));
         zip.putNextEntry(entry);

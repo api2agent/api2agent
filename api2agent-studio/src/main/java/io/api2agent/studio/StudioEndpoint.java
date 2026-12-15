@@ -231,6 +231,18 @@ final class StudioEndpoint extends HttpServlet {
                     deliverLocalPackage(archive, response);
                     return;
                 }
+                if (path.equals("/api/examples.zip") && admin.method().equals("POST")) {
+                    var archive = session.workspace().exportExamples(input);
+                    if (!boundary.permits(admin, session.guard(), csrf)) {
+                        error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
+                        return;
+                    }
+                    response.setContentType("application/zip");
+                    response.setHeader("Content-Disposition", "attachment; filename=api2agent-projects.zip");
+                    response.setContentLength(archive.length);
+                    response.getOutputStream().write(archive);
+                    return;
+                }
                 if (path.equals("/api/deployment") && admin.method().equals("POST")) {
                     if (deployment == null || !session.workspace().hasDeploymentEvidence()) {
                         error(response, 400, "DEPLOYMENT_NOT_READY", "Complete verification for all reviewed operations and protocols in the selected mode.");
@@ -504,6 +516,7 @@ final class StudioEndpoint extends HttpServlet {
         return switch (path) {
             case "/api/import" -> "Choose a valid OpenAPI JSON or YAML file or a public URL that returns one directly (64 KiB maximum).";
             case "/api/example" -> "Choose an available operation, protocol and language.";
+            case "/api/examples.zip" -> "Choose a protocol and language with available operations. Project archives are limited to 16 MiB.";
             case "/api/review", "/api/reviews" -> "Check the selected operations, approved resources and response fields.";
             case "/api/secret" -> "Enter a value for a credential in the reviewed authentication alternative.";
             case "/api/wizard" -> "Check the agent name, enabled protocols and approved connection.";

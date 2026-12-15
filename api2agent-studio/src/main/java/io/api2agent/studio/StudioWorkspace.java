@@ -232,6 +232,15 @@ final class StudioWorkspace implements AutoCloseable {
                 text(input, "language"), text(input, "operation"), exampleOrigin);
     }
 
+    byte[] exportExamples(ObjectNode input) throws IOException {
+        fields(input, "protocol", "language");
+        var protocol = text(input, "protocol");
+        if (exampleDocument == null || !PROTOCOLS.contains(protocol)) {
+            throw new IllegalArgumentException("Import an OpenAPI document and select a supported protocol.");
+        }
+        return ExampleConversion.archive(exampleFilename, exampleDocument, protocol, text(input, "language"), exampleOrigin);
+    }
+
     CatalogReview importedCatalog() {
         return review;
     }

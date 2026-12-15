@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { downloadExample, studioRequest } from './api'
+import { downloadExample, downloadExamples, studioRequest } from './api'
 import { ErrorNotice, Method } from './controls'
 import { reviewable, sandboxPostCandidate } from './model'
 import type { StudioState } from './model'
@@ -133,6 +133,10 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
     unsupported: state.operations.filter(operation => operation.status === 'UNSUPPORTED').length,
   }
   const problems = state.operations.filter(operation => !reviewable(operation) || operation.diagnostics.length)
+  const mapped = new Set(source?.examples?.mappings.map(operation => operation.operation))
+  const exportSetup = state.operations.filter(operation => mapped.has(operation.operationId)
+    && !reviewable(operation) && !sandboxPostCandidate(operation)).length
+  const unsupported = state.operations.filter(operation => operation.status === 'UNSUPPORTED' && !mapped.has(operation.operationId)).length
   const compatibilityDetails = counts.unsupported > 0
     ? `${counts.unsupported} unsupported ${counts.unsupported === 1 ? 'operation' : 'operations'}` : 'Review import notes'
   return <>
@@ -143,11 +147,15 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
           .filter(Boolean).join(' / ')}</p>
       </div>
     </section>
-    {source?.examples && <dl className="source-counts" aria-label="Code generation coverage">
-      <div><dt>Discovered</dt><dd>{counts.discovered}</dd></div>
-      <div><dt>Code available</dt><dd>{source.examples.mappings.length}</dd></div>
-      <div><dt>Code unavailable</dt><dd>{source.examples.excluded.length}</dd></div>
-    </dl>}
+    {source?.examples && <>
+      <dl className="source-counts" aria-label="Import coverage">
+        <div><dt>Imported</dt><dd>{counts.discovered}</dd></div>
+        <div><dt>Code available</dt><dd>{mapped.size}</dd></div>
+        <div><dt>Configure after export</dt><dd>{exportSetup}</dd></div>
+        <div><dt>Unsupported</dt><dd>{unsupported}</dd></div>
+      </dl>
+      {exportSetup > 0 && <p>Operations that require setup after export include placeholders and instructions in their projects.</p>}
+    </>}
     {!!source?.examples?.excluded.length && <details className="section-details">
       <summary>Code generation notes</summary>
       <ul className="operation-list">{source.examples.excluded.map(item => <li key={item.operation} className="operation-row">
@@ -155,13 +163,14 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
         <small className="operation-meta">{item.reason}</small>
       </li>)}</ul>
     </details>}
-    <dl className="source-counts" aria-label="Studio runtime coverage">
-      {!source?.examples && <div><dt>Discovered</dt><dd>{counts.discovered}</dd></div>}
-      <div><dt>Studio supported</dt><dd>{counts.supported}</dd></div>
-      <div><dt>Studio needs setup</dt><dd>{counts.requiresConfiguration}</dd></div>
-      <div><dt>Studio unsupported</dt><dd>{counts.unsupported}</dd></div>
-    </dl>
-    {problems.length > 0 && <details className="section-details"><summary>{compatibilityDetails}</summary>
+    <details className="section-details"><summary>Studio verification compatibility</summary>
+      <dl className="source-counts" aria-label="Studio runtime coverage">
+        <div><dt>Discovered</dt><dd>{counts.discovered}</dd></div>
+        <div><dt>Studio supported</dt><dd>{counts.supported}</dd></div>
+        <div><dt>Studio needs setup</dt><dd>{counts.requiresConfiguration}</dd></div>
+        <div><dt>Studio unsupported</dt><dd>{counts.unsupported}</dd></div>
+      </dl>
+      {problems.length > 0 && <details className="section-details"><summary>{compatibilityDetails}</summary>
       <ul className="operation-list">{problems.map(operation => <li key={operation.operationId} className="operation-row">
         <span className="endpoint"><Method method={operation.method} /><code>{operation.pathTemplate}</code></span>
         <small className="operation-meta">{sandboxPostCandidate(operation) && !state.demo
@@ -169,7 +178,8 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
           : operation.diagnostics[0]?.message || (operation.method === 'POST'
             ? 'Sandbox POST locked. The local launcher must provision this operation.' : 'This operation stays blocked.')}</small>
       </li>)}</ul>
-    </details>}
+      </details>}
+    </details>
   </>
 }
 
@@ -201,6 +211,18 @@ function SourceExamples({ csrf, mappings, busy }: { csrf: string; mappings: Quic
     }
   }
 
+  async function exportProjects() {
+    setWorking(true)
+    setError('')
+    try {
+      await downloadExamples(protocol, language, csrf)
+    } catch (failure) {
+      setError((failure as Error).message)
+    } finally {
+      setWorking(false)
+    }
+  }
+
   return <details className="section-details studio-examples">
     <summary>Generate code</summary>
     <fieldset className="plain-fieldset wizard-fields" disabled={busy || working}>
@@ -220,7 +242,10 @@ function SourceExamples({ csrf, mappings, busy }: { csrf: string; mappings: Quic
         </select>
       </div>
       <div className="wizard-inline-actions">
-        <button className="button primary" type="button" onClick={() => void generate()}>{working ? 'Generating…' : 'Generate project'}</button>
+        <button className="button primary" type="button" onClick={() => void exportProjects()}>
+          <StudioIcon name="download" /> Download all projects
+        </button>
+        <button className="button secondary" type="button" onClick={() => void generate()}>Generate project</button>
         {example?.project && <button className="button secondary" type="button" onClick={() =>
           downloadExample(example.project!, protocol.toLowerCase() + '-' + language + '-agent.zip')}>Download project</button>}
       </div>
