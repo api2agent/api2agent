@@ -17,6 +17,7 @@ Local embedded visual setup, operation inspection, mock/live testing; no multi-t
 | SPEC-007/R2 | Show endpoints, mapping, generated card/tools, typed argument form, sanitized results and trace. |
 | SPEC-007/R3 | Execute real mock fixtures, explicitly authorized live reads and individually confirmed Live Sandbox POSTs using protocol clients. Record a per-operation verification report. |
 | SPEC-007/R4 | Protect temporary secrets, admin endpoints and browser data; production Studio disabled by default. |
+| SPEC-007/R5 | Gate the Studio Pro project bundle behind a fixed £5 Stripe payment for the exact selection. Automatically request a full refund if Studio cannot prepare the first paid download. |
 
 ## Acceptance criteria
 
@@ -37,6 +38,8 @@ Local embedded visual setup, operation inspection, mock/live testing; no multi-t
 | SPEC-007/AC13 | SPEC-007/R1, R2, R3, R4 | Test presents the reviewed REST-to-agent mapping and actions to run locally, connect a client and deploy. The A2A connection shows the active local Agent Card or the configured production URL, and provides a runnable example for the selected approved read without embedding credentials. Deployment inputs can be completed in place after verification. A pinned operator-provisioned runtime image prefills the image field. The release validator and verification requirements still apply. |
 | SPEC-007/AC14 | SPEC-007/R1, R2, R4 | If the connection drops during Mock or Live read verification or local startup, Studio reconciles the result with the current session. A read attempt ID permits at most one protocol invocation in that session. An identical submission may recover the current result. An expired or changed result cannot cause re-execution. A distinct read attempt still requires the operator's test action. Sandbox POST retains its separate confirmation and unknown-outcome behavior. |
 | SPEC-007/AC15 | SPEC-007/R3, R4 | The executable CLI archive serves authenticated Studio HTTP requests. An approved Mock read discovers its MCP tool and A2A operation from the packaged protocol providers and passes a separate invocation over each protocol. Maven verifies this flow using the nested dependencies from the archive. |
+| SPEC-007/AC16 | SPEC-007/R5 | The centered primary action states the price and whether all or selected operations are included. The server returns the ZIP only for a confirmed matching payment with no refund. An incomplete or mismatched payment never releases a ZIP or triggers a refund. |
+| SPEC-007/AC17 | SPEC-007/R5 | A server-side archive preparation failure after matching payment marks the order for refund and requests the full 500 GBP pence once. Retries reconcile the existing refund. A completed refund blocks export. A browser or network interruption can retry with the same payment. A failure preparing a repeat download preserves the original delivery. |
 
 ## Contracts and constraints
 Follow AGENTS.md, applicable ADRs, technical specification, security architecture and threat model. Preserve shared policy pipeline and explicit unsupported behavior. No out-of-scope work.

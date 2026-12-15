@@ -13,11 +13,26 @@ Use the five steps to import up to 64 KiB of supported OpenAPI 3.0 or 3.1 JSON o
 
 Import a local file or enter a public HTTP or HTTPS URL that returns the OpenAPI document directly. Direct public downloads use ports 80 and 443, validate every resolved address, and connect to a validated address without following redirects. To import a document hosted privately, upload the file or provision its exact HTTPS URL and peers in `sources`.
 
-After import, select the operations, protocol and language for the Studio Pro export. **Prepare £5 checkout** creates a fixed GBP 5 payment in Stripe. Complete the checkout in its separate browser tab, then return to Studio and choose **Verify payment and download**. The server checks the paid Stripe session against the document and selection before delivering the ZIP. Keep the original tab and its browser session data to retry the download. If the Studio session expires, start a new session at the same origin and import the same document again in that tab.
+After import, select the operations, protocol and language for the Studio Pro export. **Download project with all operations — £5 checkout** opens the fixed-price Stripe checkout in a separate browser tab. The button says **selected operations** when a subset is selected. After paying, return to Studio and choose **Verify payment and download**. The server checks that the Stripe payment is complete and matches the document and selection before delivering the ZIP. Keep the original tab and its browser session data to retry the download. If the Studio session expires, start a new session at the same origin and import the same document again in that tab.
 
 The free homepage generates one standalone project. Studio Pro packages the selected operations in one ZIP with an operation and environment-variable index in `operations.json`. Each folder includes the same native implementation, a README and any necessary `.env.example` placeholders. Replace the applicable `REPLACE_ME` values and pass them through the process environment before running the project.
 
-Set `API2AGENT_STRIPE_SECRET_KEY` on the trusted Studio server through its environment or secret store. Use a sandbox key for test payments and keep keys out of repositories and browser code. Checkout stays unavailable when the key is absent. Users can choose **Open test setup** separately after import. The Studio verification steps retain their scoped operation review and Live execution approvals.
+Set `API2AGENT_STRIPE_SECRET_KEY` on the trusted Studio server through its environment or secret store. Use the Api2Agent sandbox for test payments and keep keys out of repositories and browser code. A restricted key needs write access to Checkout Sessions and Payment Intents and permission to read and create refunds (shown under Charges for Stripe keys where Refunds is grouped with Charges). Checkout stays unavailable when the key is absent. See [Stripe API keys](https://docs.stripe.com/keys).
+
+For a local run with PowerShell 7, enter the sandbox secret in the masked prompt. The key is passed to Studio only for this run.
+
+```powershell
+$env:API2AGENT_STRIPE_SECRET_KEY = Read-Host 'Api2Agent Stripe sandbox secret key' -MaskInput
+try {
+    java '-Dapi2agent.studio.port=8765' -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
+} finally {
+    Remove-Item Env:API2AGENT_STRIPE_SECRET_KEY -ErrorAction SilentlyContinue
+}
+```
+
+If Studio cannot generate the first paid archive, it automatically requests a full £5 refund to the original payment method and shows the Stripe status. Use **Check refund status** for a refund in progress. Browser interruptions and repeat downloads can reuse the original payment. If Stripe repeatedly rejects or cannot confirm a refund, use the sanitized payment reference in the server log to reconcile it in the Stripe Dashboard. An order marked for refund is never fulfilled by a later retry. See [Stripe refunds](https://docs.stripe.com/api/refunds/create).
+
+Users can choose **Open test setup** separately after import. The Studio verification steps retain their scoped operation review and Live execution approvals.
 
 When Studio reports that the URL resolved outside its reviewed HTTPS peers, verify the destination and current IP addresses independently. Update the reviewed numeric peers for that source in the sandbox file and restart Studio. If the same host also serves Live operations, review its `business` entry separately.
 

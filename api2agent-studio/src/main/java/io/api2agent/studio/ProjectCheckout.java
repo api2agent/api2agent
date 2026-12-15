@@ -12,21 +12,38 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 final class ProjectCheckout {
     private static final int PRICE_PENCE = 500;
-    private static final URI SESSIONS = URI.create("https://api.stripe.com/v1/checkout/sessions");
+    private static final String API = "https://api.stripe.com/v1";
+    private static final String SESSIONS = "/checkout/sessions";
+    private static final String FULFILLMENT = "api2agent_fulfillment";
+    private static final String PREPARED = "prepared";
+    private static final String REFUND_REQUIRED = "refund_required";
+    private static final System.Logger LOG = System.getLogger(ProjectCheckout.class.getName());
 
     record Receipt(String sessionId, URI url) {}
-    enum Payment { PAID, PENDING, EXPIRED }
+    enum DeliveryStatus { READY, PENDING, EXPIRED, REFUNDED, REFUND_PENDING, REFUND_RETRY, REFUND_FAILED, RETRY_DOWNLOAD }
+    record Delivery(DeliveryStatus status, byte[] archive) {
+        Delivery(DeliveryStatus status) {
+            this(status, null);
+        }
+    }
+
+    @FunctionalInterface
+    interface Archive {
+        byte[] prepare() throws IOException;
+    }
 
     @FunctionalInterface
     interface StripeApi {
-        JsonNode send(String sessionId, Map<String, String> form, String idempotencyKey) throws IOException;
+        JsonNode send(String path, Map<String, String> form, String idempotencyKey) throws IOException;
     }
 
     private final boolean live;
     private final StripeApi stripe;
+    private final Object[] orderLocks = IntStream.range(0, 32).mapToObj(index -> new Object()).toArray();
 
     ProjectCheckout(boolean live, StripeApi stripe) {
         this.live = live;
@@ -37,8 +54,8 @@ final class ProjectCheckout {
         var key = System.getenv("API2AGENT_STRIPE_SECRET_KEY");
         if (key == null || !key.matches("(?:sk|rk)_(?:test|live)_[A-Za-z0-9]+")) return null;
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).followRedirects(HttpClient.Redirect.NEVER).build();
-        return new ProjectCheckout(key.contains("_live_"), (id, form, idempotencyKey) ->
-                request(client, key, id, form, idempotencyKey));
+        return new ProjectCheckout(key.contains("_live_"), (path, form, idempotencyKey) ->
+                request(client, key, path, form, idempotencyKey));
     }
 
     Receipt start(String project, String order, String returnUrl) throws IOException {
@@ -54,7 +71,7 @@ final class ProjectCheckout {
         form.put("metadata[order]", order);
         form.put("success_url", returnUrl + "#payment-complete");
         form.put("cancel_url", returnUrl + "#payment-cancelled");
-        var session = stripe.send(null, form, order);
+        var session = stripe.send(SESSIONS, form, order);
         String id = session.path("id").asText();
         var url = URI.create(session.path("url").asText());
         if (!validId(id) || !"https".equals(url.getScheme()) || !"checkout.stripe.com".equals(url.getHost())
@@ -64,9 +81,15 @@ final class ProjectCheckout {
         return new Receipt(id, url);
     }
 
-    Payment payment(String id, String project, String order) throws IOException {
-        if (!validId(id)) return Payment.PENDING;
-        var session = stripe.send(id, Map.of(), null);
+    Delivery deliver(String id, String project, String order, Archive archive) throws IOException {
+        if (!validId(id)) return new Delivery(DeliveryStatus.PENDING);
+        synchronized (orderLocks[Math.floorMod(id.hashCode(), orderLocks.length)]) {
+            return deliverLocked(id, project, order, archive);
+        }
+    }
+
+    private Delivery deliverLocked(String id, String project, String order, Archive archive) throws IOException {
+        var session = stripe.send(SESSIONS + "/" + id + "?expand[]=payment_intent.latest_charge", Map.of(), null);
         boolean matches = id.equals(session.path("id").asText())
                 && session.path("livemode").isBoolean() && live == session.path("livemode").asBoolean()
                 && "payment".equals(session.path("mode").asText())
@@ -74,22 +97,86 @@ final class ProjectCheckout {
                 && "gbp".equals(session.path("currency").asText())
                 && project.equals(session.at("/metadata/project").asText())
                 && order.equals(session.at("/metadata/order").asText());
-        if (!matches) return Payment.PENDING;
-        if ("expired".equals(session.path("status").asText())) return Payment.EXPIRED;
-        return "complete".equals(session.path("status").asText()) && "paid".equals(session.path("payment_status").asText())
-                ? Payment.PAID : Payment.PENDING;
+        if (!matches) return new Delivery(DeliveryStatus.PENDING);
+        if ("expired".equals(session.path("status").asText())) return new Delivery(DeliveryStatus.EXPIRED);
+        if (!"complete".equals(session.path("status").asText()) || !"paid".equals(session.path("payment_status").asText())) {
+            return new Delivery(DeliveryStatus.PENDING);
+        }
+        var intent = session.path("payment_intent");
+        String payment = intent.path("id").asText();
+        int refunded = intent.at("/latest_charge/amount_refunded").asInt(-1);
+        if (!payment.matches("pi_[A-Za-z0-9]{1,250}") || !"succeeded".equals(intent.path("status").asText()) || refunded < 0) {
+            throw new IOException("Stripe did not return a confirmed payment.");
+        }
+        String fulfillment = intent.path("metadata").path(FULFILLMENT).asText();
+        if (REFUND_REQUIRED.equals(fulfillment)) return refund(payment, refunded);
+        if (refunded > 0) return new Delivery(DeliveryStatus.REFUNDED);
+
+        boolean prepared = PREPARED.equals(fulfillment);
+        byte[] bytes;
+        try {
+            bytes = archive.prepare();
+        } catch (IOException | RuntimeException failure) {
+            if (prepared) return new Delivery(DeliveryStatus.RETRY_DOWNLOAD);
+            try {
+                mark(payment, REFUND_REQUIRED);
+            } catch (IOException unavailable) {
+                LOG.log(System.Logger.Level.WARNING, "Could not record the project archive failure for Stripe payment {0}.", payment);
+            }
+            return refund(payment, refunded);
+        }
+        if (!prepared) mark(payment, PREPARED);
+        return new Delivery(DeliveryStatus.READY, bytes);
+    }
+
+    private void mark(String payment, String fulfillment) throws IOException {
+        var result = stripe.send("/payment_intents/" + payment, Map.of("metadata[" + FULFILLMENT + "]", fulfillment),
+                fulfillment + "-" + payment);
+        if (!payment.equals(result.path("id").asText())) throw new IOException("Unexpected Stripe payment update.");
+    }
+
+    private Delivery refund(String payment, int refunded) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                var data = stripe.send("/refunds?payment_intent=" + payment + "&limit=1", Map.of(), null).path("data");
+                if (!data.isArray()) throw new IOException("Unexpected Stripe refund list.");
+                if (!data.isEmpty()) return refundStatus(payment, data.get(0));
+                if (refunded > 0) return new Delivery(DeliveryStatus.REFUNDED);
+                return refundStatus(payment, stripe.send("/refunds", Map.of("payment_intent", payment,
+                        "amount", Integer.toString(PRICE_PENCE)), "refund-" + payment));
+            } catch (IOException unavailable) {
+                if (Thread.currentThread().isInterrupted()) break;
+            }
+        }
+        LOG.log(System.Logger.Level.WARNING, "Could not confirm a refund for Stripe payment {0}. Reconcile the payment in Stripe.", payment);
+        return new Delivery(DeliveryStatus.REFUND_RETRY);
+    }
+
+    private static Delivery refundStatus(String payment, JsonNode refund) {
+        if (!payment.equals(refund.path("payment_intent").asText())
+                || refund.path("amount").asInt(-1) != PRICE_PENCE || !"gbp".equals(refund.path("currency").asText())) {
+            return new Delivery(DeliveryStatus.REFUND_FAILED);
+        }
+        return switch (refund.path("status").asText()) {
+            case "succeeded" -> new Delivery(DeliveryStatus.REFUNDED);
+            case "pending", "requires_action" -> new Delivery(DeliveryStatus.REFUND_PENDING);
+            default -> {
+                LOG.log(System.Logger.Level.WARNING, "Stripe did not complete the refund for payment {0}. Reconcile the payment in Stripe.", payment);
+                yield new Delivery(DeliveryStatus.REFUND_FAILED);
+            }
+        };
     }
 
     private boolean validId(String id) {
         return id.matches("cs_" + (live ? "live" : "test") + "_[A-Za-z0-9]{1,240}");
     }
 
-    private static JsonNode request(HttpClient client, String key, String id, Map<String, String> form,
+    private static JsonNode request(HttpClient client, String key, String path, Map<String, String> form,
                                     String idempotencyKey) throws IOException {
-        var builder = HttpRequest.newBuilder(id == null ? SESSIONS : URI.create(SESSIONS + "/" + id))
-                .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + key)
+        var builder = HttpRequest.newBuilder(URI.create(API + path.replace("[", "%5B").replace("]", "%5D")))
+                .timeout(Duration.ofSeconds(4)).header("Authorization", "Bearer " + key)
                 .header("Accept", "application/json");
-        if (id == null) {
+        if (idempotencyKey != null) {
             var body = form.entrySet().stream().map(entry -> encode(entry.getKey()) + "=" + encode(entry.getValue()))
                     .collect(Collectors.joining("&"));
             builder.header("Content-Type", "application/x-www-form-urlencoded")

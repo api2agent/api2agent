@@ -64,16 +64,22 @@ class StudioCorrectiveContractTest {
         var stripeForm = new AtomicReference<Map<String, String>>();
         var status = new AtomicReference<>("unpaid");
         var cents = new AtomicInteger(500);
-        var stripe = new ProjectCheckout(false, (id, form, idempotencyKey) -> {
-            if (id == null) {
+        var stripe = new ProjectCheckout(false, (path, form, idempotencyKey) -> {
+            if (path.equals("/checkout/sessions")) {
                 stripeForm.set(form);
                 assertNotNull(idempotencyKey);
                 return JSON.createObjectNode().put("id", "cs_test_example")
                         .put("url", "https://checkout.stripe.com/c/pay/cs_test_example");
             }
-            var checkout = JSON.createObjectNode().put("id", id).put("mode", "payment").put("status", "complete")
+            if (path.equals("/payment_intents/pi_fixture")) {
+                return JSON.createObjectNode().put("id", "pi_fixture");
+            }
+            assertEquals("/checkout/sessions/cs_test_example?expand[]=payment_intent.latest_charge", path);
+            var checkout = JSON.createObjectNode().put("id", "cs_test_example").put("mode", "payment").put("status", "complete")
                     .put("livemode", false).put("amount_total", cents.get()).put("currency", "gbp")
                     .put("payment_status", status.get());
+            checkout.putObject("payment_intent").put("id", "pi_fixture").put("status", "succeeded")
+                    .putObject("latest_charge").put("amount_refunded", 0);
             if (stripeForm.get() != null) checkout.putObject("metadata").put("project", stripeForm.get().get("metadata[project]"))
                     .put("order", stripeForm.get().get("metadata[order]"));
             return checkout;

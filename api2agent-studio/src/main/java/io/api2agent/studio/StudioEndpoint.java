@@ -514,30 +514,33 @@ final class StudioEndpoint extends HttpServlet {
             json(response, 200, JSON.createObjectNode().put("sessionId", receipt.sessionId()).put("url", receipt.url().toASCIIString()));
             return;
         }
-        ProjectCheckout.Payment payment;
+        ProjectCheckout.Delivery delivery;
         try {
-            payment = projectCheckout.payment(text(input, "sessionId"), project.fingerprint(), order);
+            delivery = projectCheckout.deliver(text(input, "sessionId"), project.fingerprint(), order,
+                    () -> workspace.exportExamples(project));
         } catch (IOException unavailable) {
             error(response, 502, "PAYMENT_UNAVAILABLE", "Stripe could not verify your payment. Try again using the same checkout.");
             return;
         }
-        if (payment == ProjectCheckout.Payment.EXPIRED) {
-            error(response, 410, "CHECKOUT_EXPIRED", "This checkout expired. Prepare a new £5 checkout.");
-            return;
+        switch (delivery.status()) {
+            case READY -> { }
+            case PENDING -> error(response, 402, "PAYMENT_REQUIRED", "Complete the £5 payment for this selection before downloading.");
+            case EXPIRED -> error(response, 410, "CHECKOUT_EXPIRED", "This checkout expired. Open a new £5 checkout.");
+            case REFUNDED -> error(response, 410, "CHECKOUT_REFUNDED", "This payment has been refunded to the original payment method.");
+            case REFUND_PENDING -> error(response, 409, "REFUND_PENDING", "Studio could not prepare your project. Stripe is processing the £5 refund.");
+            case REFUND_RETRY -> error(response, 503, "REFUND_RETRY", "Studio could not prepare your project or confirm the refund. Check the refund status again.");
+            case REFUND_FAILED -> error(response, 502, "REFUND_FAILED", "Stripe could not complete the refund. Contact the Studio operator with your Stripe receipt.");
+            case RETRY_DOWNLOAD -> error(response, 503, "PROJECT_DOWNLOAD_RETRY", "Studio could not prepare the repeat download. Retry with your existing payment.");
         }
-        if (payment != ProjectCheckout.Payment.PAID) {
-            error(response, 402, "PAYMENT_REQUIRED", "Complete the £5 payment for this selection before downloading.");
-            return;
-        }
-        var archive = workspace.exportExamples(project);
+        if (delivery.status() != ProjectCheckout.DeliveryStatus.READY) return;
         if (!boundary.permits(admin, session.guard(), csrf)) {
             error(response, 401, "SESSION_EXPIRED", "Start a new Studio session and reimport the same document to resume your download.");
             return;
         }
         response.setContentType("application/zip");
         response.setHeader("Content-Disposition", "attachment; filename=api2agent-projects.zip");
-        response.setContentLength(archive.length);
-        response.getOutputStream().write(archive);
+        response.setContentLength(delivery.archive().length);
+        response.getOutputStream().write(delivery.archive());
     }
 
     private void expire(String id, Session session) {
