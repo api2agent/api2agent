@@ -83,6 +83,8 @@ try {
     assert.equal(await page.locator('.bridge-port').getByText(tile, { exact: true }).isVisible(), true)
   }
   await page.waitForFunction(() => document.querySelector('.bridge-port img')?.naturalWidth === 32)
+  await page.waitForFunction(() => document.querySelector('.agent-scene img')?.naturalWidth > 0)
+  assert.doesNotMatch(await page.locator('.mapping-status').innerText(), /api\.example\.test/)
   const operation = page.getByRole('combobox', { name: 'Example operation' })
   assert.match(await generated.innerText(), /AgentCard/)
   assert.match(await generated.innerText(), /getHealth/)
