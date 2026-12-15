@@ -66,8 +66,17 @@ function Code({ text }: { text: string }) {
 }
 
 function HeroArt({ protocol }: { protocol: QuickProtocol }) {
+  const inputs = 'M0 21 H21 L32 50 H50 M0 79 H21 L32 50'
+  const toAgent = 'M50 50 H68 L79 21 H100'
+  const toServer = 'M50 50 H68 L79 79 H100'
   return <div className="bridge-art" aria-hidden="true">
-    <span className="bridge-track bridge-track-top" /><span className="bridge-track bridge-track-bottom" />
+    <svg className="bridge-circuit" viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
+      <path d={inputs} /><path d={toAgent} /><path d={toServer} />
+      <g key={protocol} className="bridge-signal">
+        <path d={inputs} />
+        <path d={protocol === 'A2A' ? toAgent : toServer} />
+      </g>
+    </svg>
     <span className="bridge-port bridge-source bridge-upper"><b>{'{ }'}</b><small>OpenAPI</small></span>
     <span className="bridge-port bridge-source bridge-lower"><img src={swaggerIcon} alt="" /><small>Swagger</small></span>
     <span className="bridge-core"><StudioIcon name={protocol === 'A2A' ? 'a2a' : 'mcp'} /></span>
@@ -187,10 +196,13 @@ function Home() {
 
   return <main className="home">
     <header className="home-header">
-      <a className="home-brand" href="/" aria-label="API2Agent home"><span className="home-mark"><StudioIcon name="a2a" /></span>API2Agent</a>
+      <a className="home-brand" href="/" aria-label="API2Agent home"><span className="home-mark"><StudioIcon name="a2a" /></span><span className="home-wordmark">API2Agent</span></a>
       <div className="home-actions">
         {publicRepository && <a className="star-button" href="https://github.com/api2agent/api2agent"
           target="_blank" rel="noopener noreferrer" aria-label="Star API2Agent on GitHub"><span aria-hidden="true">★</span> Star</a>}
+        {donationLink && <a className="support-button" href={donationLink} target="_blank" rel="noopener noreferrer">
+          <StudioIcon name="heart" />Support API2Agent
+        </a>}
         <button className="pro-button" type="button" onClick={openStudio}>Studio Pro <StudioIcon name="chevron" /></button>
       </div>
     </header>
@@ -321,7 +333,6 @@ function Home() {
     </section>
     <footer className="home-footer">
       Copyright © 2026 Api2Agent. All rights reserved.
-      {donationLink && <a className="home-text-button" href={donationLink} target="_blank" rel="noopener noreferrer">Support API2Agent</a>}
       <CookiePreferences />
     </footer>
   </main>

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 const drawings = {
+  heart: <path d="M20.4 4.8a5 5 0 0 0-7.1 0L12 6.1l-1.3-1.3a5 5 0 0 0-7.1 7.1L12 20.3l8.4-8.4a5 5 0 0 0 0-7.1Z"/>,
   upload: <><path d="M12 16V3m-5 5 5-5 5 5"/><path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></>,
   file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8m-8 4h6"/></>,
   check: <path d="m5 12 4 4L19 6"/>,
