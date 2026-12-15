@@ -6,6 +6,7 @@ import io.api2agent.core.OperationCatalog.Diagnostic;
 import io.api2agent.core.OperationCatalog.Operation;
 import io.api2agent.core.OperationCatalog.Status;
 import io.api2agent.openapi.LocalOpenApiConverter;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.zip.ZipOutputStream;
 
 import static io.api2agent.studio.StudioJson.JSON;
 
@@ -32,17 +34,68 @@ final class ExampleConversion {
 
     static ObjectNode preview(String filename, String source, String protocol, String language, String requested, String sourceOrigin)
             throws IOException {
-        return convert(filename, source, protocol, language, requested, sourceOrigin, true);
+        boolean legacy = language == null;
+        var target = ExampleProject.target(legacy ? "java" : language, protocol);
+        var conversion = prepare(filename, source, protocol, legacy, sourceOrigin);
+        var routes = conversion.routes();
+        if (requested != null) {
+            routes = routes.stream().filter(route -> route.operation().operationId().equals(requested)).toList();
+            if (routes.isEmpty()) throw new IllegalArgumentException("Choose an eligible operation.");
+        }
+        var result = conversion.report();
+        if (routes.isEmpty()) return result;
+        var first = routes.stream().filter(route -> !route.request().rules().path("callerProtected").asBoolean())
+                .findFirst().orElse(routes.getFirst());
+        var values = renderValues(conversion, first, target, legacy ? routes : List.of(first), legacy);
+        target.attach(result, values, first.operation(), first.server(), sample(first), first.request());
+        if (legacy) result.put("javaSource", result.path("code").asText());
+        return result;
     }
 
     static ObjectNode coverage(String filename, String source, String sourceOrigin) throws IOException {
-        return convert(filename, source, "A2A", "java", null, sourceOrigin, false);
+        return prepare(filename, source, "A2A", false, sourceOrigin).report();
     }
 
-    private static ObjectNode convert(String filename, String source, String protocol, String language,
-                                      String requested, String sourceOrigin, boolean generate) throws IOException {
-        boolean legacy = language == null;
-        var target = ExampleProject.target(legacy ? "java" : language, protocol);
+    static byte[] archive(String filename, String source, String protocol, String language, String sourceOrigin) throws IOException {
+        var target = ExampleProject.target(language, protocol);
+        var conversion = prepare(filename, source, protocol, false, sourceOrigin);
+        if (conversion.routes().isEmpty()) throw new IllegalArgumentException("No project can be generated for this protocol.");
+        var readme = new StringBuilder("""
+                # Exported OpenAPI operations
+
+                Each folder contains one standalone project. Open its README.md for the run command.
+                Replace the REPLACE_ME values in its .env.example and supply them through the process
+                environment before running the project. Keep the real values outside version control.
+                For operations that change data or manage sessions, use a test API and explicitly enable the operation.
+
+                ## Operations
+
+                """);
+        var bytes = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {
+            int number = 0;
+            for (var route : conversion.routes()) {
+                String folder = "operations/" + ++number + "-" + route.operation().operationId().replace('.', '-');
+                readme.append("- [").append(route.operation().method()).append(" `").append(route.path())
+                        .append("`](").append(folder).append("/README.md)\n");
+                var values = renderValues(conversion, route, target, List.of(route), false);
+                target.write(zip, folder + "/", null, values, route.operation(), route.server(), sample(route), route.request());
+                if (bytes.size() > 16 * 1024 * 1024) throw new IllegalArgumentException("The project archive exceeds 16 MiB.");
+            }
+            if (!conversion.report().path("excluded").isEmpty()) {
+                ExampleProject.entry(zip, "excluded.json", JSON.writerWithDefaultPrettyPrinter()
+                        .writeValueAsString(conversion.report().path("excluded")) + "\n");
+                readme.append("\nSee excluded.json for operations that could not be exported for this protocol.\n");
+            }
+            ExampleProject.entry(zip, "README.md", readme.toString());
+        }
+        return bytes.toByteArray();
+    }
+
+    private record Conversion(ObjectNode report, List<Route> routes, String title, String version) {}
+
+    private static Conversion prepare(String filename, String source, String protocol, boolean legacy, String sourceOrigin)
+            throws IOException {
         if (filename.length() > 255 || filename.codePoints().anyMatch(Character::isISOControl)
                 || filename.contains("/") || filename.contains("\\")) {
             throw new IllegalArgumentException("Expected a local filename.");
@@ -98,26 +151,23 @@ final class ExampleConversion {
             if (!request.keyHeader().isEmpty()) entry.put("requiresApiKey", true);
             if (request.rules().path("callerProtected").asBoolean()) entry.put("requiresSetup", true);
         }
-        if (!generate) return result;
-        if (requested != null) {
-            selected.removeIf(route -> !route.operation().operationId().equals(requested));
-            if (selected.isEmpty()) throw new IllegalArgumentException("Choose an eligible operation.");
-        }
-        if (selected.isEmpty()) return result;
-        var first = selected.stream().filter(route -> !route.request().rules().path("callerProtected").asBoolean())
-                .findFirst().orElse(selected.getFirst());
-        String base = first.server();
-        String version = readable(catalog.version(), "1.0.0", 40);
-        var values = parameters(title, version, base, first, !legacy);
-        if (target.language().equals("java")) addJava(values, legacy ? selected : List.of(first), !legacy);
+        return new Conversion(result, selected, title, readable(catalog.version(), "1.0.0", 40));
+    }
+
+    private static Map<String, String> renderValues(Conversion conversion, Route route, ExampleProject target,
+                                                   List<Route> routes, boolean legacy) throws IOException {
+        var values = parameters(conversion.title(), conversion.version(), route.server(), route, !legacy);
+        if (target.language().equals("java")) addJava(values, routes, !legacy);
+        return values;
+    }
+
+    private static Map<String, Object> sample(Route first) {
         var sample = new LinkedHashMap<String, Object>();
         first.ranges().forEach((name, range) -> sample.put(name, Math.clamp(1L, range.minimum(), range.maximum())));
         pathParameters(first.operation()).stream().filter(parameter -> !first.ranges().containsKey(parameter.name()))
                 .forEach(parameter -> sample.put(parameter.name(), "example"));
         sample.putAll(first.request().sample());
-        target.attach(result, values, first.operation(), base, sample, first.request());
-        if (legacy) result.put("javaSource", result.path("code").asText());
-        return result;
+        return sample;
     }
 
     private static String exclusion(Operation operation, String upstream, String selected, int count, boolean legacy,

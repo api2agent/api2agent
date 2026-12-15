@@ -1,7 +1,11 @@
 package io.api2agent.studio;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
 
 import static io.api2agent.studio.StudioJson.JSON;
@@ -52,6 +56,24 @@ class QuickOperationCoverageTest {
                 assertEquals("uploadPet", project.path("operation").asText());
                 assertTrue(project.path("originAtRuntime").asBoolean());
                 assertTrue(project.path("project").isTextual());
+                request.remove("operation");
+                var archive = workspace.exportExamples(request);
+                var files = new HashMap<String, String>();
+                try (var zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
+                    for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                        files.put(entry.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+                    }
+                }
+                assertEquals(6, files.keySet().stream().filter(name -> name.endsWith("/request.json")).count());
+                assertTrue(files.get("README.md").contains("REPLACE_ME"));
+                var uploadEnv = files.entrySet().stream().filter(entry -> entry.getKey().endsWith("-uploadPet/.env.example"))
+                        .findFirst().orElseThrow().getValue();
+                assertTrue(uploadEnv.contains("AGENT_UPSTREAM_ORIGIN=REPLACE_ME"));
+                assertTrue(uploadEnv.contains("AGENT_UPSTREAM_PEERS=REPLACE_ME"));
+                assertTrue(uploadEnv.contains("AGENT_ALLOW_SENSITIVE_OPERATIONS=false"));
+                assertEquals("A2A".equals(protocol), uploadEnv.contains("AGENT_ACCESS_TOKEN=REPLACE_ME"));
+                assertTrue(files.entrySet().stream().anyMatch(entry -> entry.getKey().endsWith("-addPet/.env.example")
+                        && entry.getValue().contains("AGENT_UPSTREAM_ACCESS_TOKEN=REPLACE_ME")));
             }
             assertTrue(workspace.state("").path("reviews").isEmpty());
         }

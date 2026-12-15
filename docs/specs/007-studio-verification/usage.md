@@ -13,7 +13,7 @@ Use the five steps to import up to 64 KiB of supported OpenAPI 3.0 or 3.1 JSON o
 
 Import a local file or enter a public HTTP or HTTPS URL that returns the OpenAPI document directly. Direct public downloads use ports 80 and 443, validate every resolved address, and connect to a validated address without following redirects. To import a document hosted privately, upload the file or provision its exact HTTPS URL and peers in `sources`.
 
-After import, **Generate code** uses the homepage converter to offer standalone A2A and MCP projects for the mapped operations. The Studio runtime counts reflect which operations can be reviewed and tested inside Studio. Importing a public document does not authorize Live calls to its API.
+After import, **Generate code** offers standalone A2A and MCP projects. Choose a protocol and language, then use **Download all projects** to export the mapped operations in one ZIP. Each folder includes its operation's README and any necessary `.env.example` placeholders. Replace the applicable `REPLACE_ME` values and pass them through the process environment before running the project. **Studio verification compatibility** reports which operations can be reviewed and tested inside Studio. Importing a public document does not authorize Live calls to its API.
 
 When Studio reports that the URL resolved outside its reviewed HTTPS peers, verify the destination and current IP addresses independently. Update the reviewed numeric peers for that source in the sandbox file and restart Studio. If the same host also serves Live operations, review its `business` entry separately.
 
