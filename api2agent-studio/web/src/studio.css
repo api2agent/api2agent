@@ -140,6 +140,13 @@ pre { max-height: 26rem; overflow: auto; margin-block: .5rem; padding: 1rem; bor
 .source-counts dt { color: var(--muted); font-size: .8rem; }
 .source-counts dd { font-weight: 700; font-size: 1.3rem; }
 .studio-export .operation-list { max-height: 22rem; overflow-y: auto; }
+.project-checkout { display: grid; justify-items: center; gap: 10px; padding: 23px 12px 15px; text-align: center; border-top: 1px solid var(--soft-line); }
+.project-checkout .project-checkout-button { width: min(100%, 34rem); min-height: 62px; justify-content: center; padding: 12px 20px; border-radius: 13px; font-size: 1.05rem; line-height: 1.35; }
+.project-checkout .project-checkout-button:not(:disabled) { color: #0c242e; background: linear-gradient(105deg, #75f2da, #9ad4ff); box-shadow: 0 8px 28px #49d0e342; }
+.project-checkout .project-checkout-button:not(:disabled):hover { background: linear-gradient(105deg, #a4f8ea, #bbebff); }
+.project-checkout .project-checkout-button svg { flex: none; }
+.project-checkout p { color: var(--muted); font-size: .88rem; }
+.project-checkout a { color: var(--accent); }
 .credential-group { display: grid; min-width: 0; gap: 11px; }
 .credential-facts, .trace { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; overflow-wrap: anywhere; }
 .credential-facts dt, .trace dt { font-size: .79rem; color: var(--muted); }

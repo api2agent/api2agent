@@ -7,7 +7,7 @@ import type { QuickConversion } from './quick-code'
 import { StudioIcon } from './studio-icons'
 
 const languages = { ...primaryLanguages, ...additionalLanguages }
-type SavedOrder = { order: ProjectOrder; receipt?: ProjectReceipt }
+type SavedOrder = { order: ProjectOrder; receipt?: ProjectReceipt; refund?: 'pending' | 'failed' }
 
 function readOrders(key: string, operations: string[]): SavedOrder[] {
   try {
@@ -50,6 +50,8 @@ export function ProjectExport({ csrf, sourceKey, mappings, busy, checkoutEnabled
   }
 
   async function checkout() {
+    const tab = window.open('about:blank', '_blank')
+    if (tab) tab.opener = null
     setWorking(true)
     setError('')
     setMessage('')
@@ -59,7 +61,9 @@ export function ProjectExport({ csrf, sourceKey, mappings, busy, checkoutEnabled
       save({ order })
       const receipt = await studioRequest<ProjectReceipt>('/project-checkout', { method: 'POST', csrf, body: order })
       save({ order, receipt })
+      if (tab && !tab.closed) tab.location.replace(receipt.url)
     } catch (failure) {
+      tab?.close()
       setError((failure as Error).message)
     } finally {
       setWorking(false)
@@ -76,10 +80,14 @@ export function ProjectExport({ csrf, sourceKey, mappings, busy, checkoutEnabled
       setMessage('Payment verified. Your download has started.')
     } catch (failure) {
       setError((failure as Error).message)
-      if (failure instanceof StudioError && failure.code === 'CHECKOUT_EXPIRED') {
-        const next = orders.filter(item => item !== saved)
-        sessionStorage.setItem(key, JSON.stringify(next))
-        setOrders(next)
+      if (failure instanceof StudioError) {
+        if (failure.code === 'CHECKOUT_EXPIRED' || failure.code === 'CHECKOUT_REFUNDED') {
+          const next = orders.filter(item => item !== saved)
+          sessionStorage.setItem(key, JSON.stringify(next))
+          setOrders(next)
+        } else if (['REFUND_PENDING', 'REFUND_RETRY', 'REFUND_FAILED'].includes(failure.code)) {
+          save({ ...saved, refund: failure.code === 'REFUND_FAILED' ? 'failed' : 'pending' })
+        }
       }
     } finally {
       setWorking(false)
@@ -124,18 +132,23 @@ export function ProjectExport({ csrf, sourceKey, mappings, busy, checkoutEnabled
           </select>
         </div>
       </div>
-      <p>One £5 payment for the selected bundle. Includes an operation index, setup instructions and configuration templates.</p>
-      {!checkoutEnabled && <p>Checkout is unavailable on this Studio instance.</p>}
-      <div className="wizard-inline-actions">
+      <div className="project-checkout">
         {receipt ? <>
-          <a className="button secondary" href={receipt.url} target="_blank" rel="noopener noreferrer">Open Stripe checkout</a>
-          <button className="button primary" type="button" onClick={() => void download()}>
-            <StudioIcon name="download" /> Verify payment and download
+          <button className="button primary project-checkout-button" type="button" onClick={() => void download()}>
+            <StudioIcon name="download" /> {working ? 'Checking with Stripe…' : saved?.refund ? 'Check refund status' : 'Verify payment and download'}
           </button>
-        </> : <button className="button primary" type="button" disabled={!selected.size || !checkoutEnabled}
-          onClick={() => void checkout()}>Prepare £5 checkout</button>}
+          {!saved?.refund && <p><a href={receipt.url} target="_blank" rel="noopener noreferrer">Open Stripe checkout</a>
+            {' · '}Return here after paying.</p>}
+        </> : <>
+          <button className="button primary project-checkout-button" type="button" disabled={!selected.size || !checkoutEnabled}
+            onClick={() => void checkout()}>
+            <StudioIcon name="download" /> {working ? 'Opening Stripe checkout…'
+              : `Download project with ${selected.size === ids.length ? 'all' : 'selected'} operations — £5 checkout`}
+          </button>
+          <p>{checkoutEnabled ? 'Includes an operation index, setup instructions and configuration templates.'
+            : 'Checkout is unavailable on this Studio instance.'}</p>
+        </>}
       </div>
-      {receipt && <small>Keep this tab open. After paying in Stripe, return here to download.</small>}
     </fieldset>
     <ErrorNotice message={error} />
     {message && <p role="status">{message}</p>}

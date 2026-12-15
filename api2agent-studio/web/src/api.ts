@@ -134,8 +134,10 @@ export interface ProjectReceipt { sessionId: string; url: string }
 
 export async function downloadExamples(order: ProjectOrder, receipt: ProjectReceipt, csrf: string) {
   const body = { ...order, sessionId: receipt.sessionId }
-  const response = await studioResponse('/examples.zip', { method: 'POST', csrf, body }, 'application/zip')
-  download(await response.blob(), 'api2agent-' + order.protocol.toLowerCase() + '-' + order.language + '-projects.zip')
+  const interrupted = 'The project download was interrupted. Retry with the same payment.'
+  const response = await studioResponse('/examples.zip', { method: 'POST', csrf, body, connectionFailure: interrupted }, 'application/zip')
+  const archive = await response.blob().catch(() => { throw new StudioConnectionError(interrupted) })
+  download(archive, 'api2agent-' + order.protocol.toLowerCase() + '-' + order.language + '-projects.zip')
 }
 export function takeBootstrap(): string | null {
   const fragment = new URLSearchParams(window.location.hash.slice(1))
