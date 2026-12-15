@@ -124,12 +124,16 @@ record ExampleProject(String language, String protocol, String main, String run,
             entry(zip, directory + file.getKey(), rendered);
         }
         var environment = environment(server, requestProfile);
-        if (!environment.isEmpty()) entry(zip, directory + ".env.example", environment);
+        if (!environment.isEmpty()) {
+            var output = new StringBuilder();
+            environment.forEach((name, value) -> output.append(name).append('=').append(value).append('\n'));
+            entry(zip, directory + ".env.example", output.toString());
+        }
         entry(zip, directory + "request.json", request(operation, sample));
         entry(zip, directory + "README.md", instructions(server, requestProfile, !environment.isEmpty()));
     }
 
-    private String environment(String server, ExampleRequest request) {
+    Map<String, String> environment(String server, ExampleRequest request) {
         var uri = URI.create(server);
         boolean loopback = "http".equals(uri.getScheme())
                 && ("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
@@ -141,9 +145,7 @@ record ExampleProject(String language, String protocol, String main, String run,
         }
         if (request.rules().path("sensitive").asBoolean()) variables.put("AGENT_ALLOW_SENSITIVE_OPERATIONS", "false");
         request.settings().forEach(setting -> variables.put(setting, "REPLACE_ME"));
-        var output = new StringBuilder();
-        variables.forEach((name, value) -> output.append(name).append('=').append(value).append('\n'));
-        return output.toString();
+        return variables;
     }
 
     private String request(Operation operation, Map<String, Object> sample) throws IOException {

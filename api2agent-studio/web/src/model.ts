@@ -93,6 +93,7 @@ export interface ReportEntry {
 }
 
 export interface StudioState {
+  projectCheckoutEnabled?: boolean
   operations: Operation[]
   reviews: Record<string, Review>
   report: ReportEntry[]

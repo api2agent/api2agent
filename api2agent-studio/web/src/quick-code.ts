@@ -3,7 +3,7 @@ export type QuickProtocol = 'A2A' | 'MCP'
 export interface QuickConversion {
   server?: string
   originAtRuntime?: boolean
-  mappings: { operation: string; method: string; path: string; requiresApiKey?: boolean }[]
+  mappings: { operation: string; method: string; path: string; requiresApiKey?: boolean; requiresSetup?: boolean }[]
   excluded: { operation: string; method: string; path: string; reason: string }[]
   requiresApiKey?: boolean
   requiresSetup?: boolean

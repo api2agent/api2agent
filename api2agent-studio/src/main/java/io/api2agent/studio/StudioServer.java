@@ -90,6 +90,11 @@ public final class StudioServer implements AutoCloseable {
 
     static StudioServer start(int port, StudioConnections connections, boolean demo, StudioDeployment deployment,
                               StudioLocalLauncher local, String runtimeImage) throws Exception {
+        return start(port, connections, demo, deployment, local, runtimeImage, ProjectCheckout.fromEnvironment());
+    }
+
+    static StudioServer start(int port, StudioConnections connections, boolean demo, StudioDeployment deployment,
+                              StudioLocalLauncher local, String runtimeImage, ProjectCheckout checkout) throws Exception {
         if (port < 0 || port > 65_535) {
             throw new IllegalArgumentException("Invalid local Studio port.");
         }
@@ -106,7 +111,7 @@ public final class StudioServer implements AutoCloseable {
             tomcat.init();
             var origin = URI.create("http://127.0.0.1:" + connector.getLocalPort());
             var login = new StudioLogin(origin);
-            var endpoint = new StudioEndpoint(login.boundary(), login::consume, connections, demo, deployment, local, runtimeImage);
+            var endpoint = new StudioEndpoint(login.boundary(), login::consume, connections, demo, deployment, local, runtimeImage, checkout);
             var context = tomcat.addContext("", base.toString());
             context.setParentClassLoader(StudioServer.class.getClassLoader());
             var servlet = Tomcat.addServlet(context, "api2agentStudio", endpoint);

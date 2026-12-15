@@ -123,9 +123,19 @@ export function downloadExample(project: string, filename: string) {
   download(new Blob([bytes], { type: 'application/zip' }), filename)
 }
 
-export async function downloadExamples(protocol: string, language: string, csrf: string) {
-  const response = await studioResponse('/examples.zip', { method: 'POST', csrf, body: { protocol, language } }, 'application/zip')
-  download(await response.blob(), 'api2agent-' + protocol.toLowerCase() + '-' + language + '-projects.zip')
+export interface ProjectOrder {
+  protocol: string
+  language: string
+  operations: string[]
+  orderToken: string
+}
+
+export interface ProjectReceipt { sessionId: string; url: string }
+
+export async function downloadExamples(order: ProjectOrder, receipt: ProjectReceipt, csrf: string) {
+  const body = { ...order, sessionId: receipt.sessionId }
+  const response = await studioResponse('/examples.zip', { method: 'POST', csrf, body }, 'application/zip')
+  download(await response.blob(), 'api2agent-' + order.protocol.toLowerCase() + '-' + order.language + '-projects.zip')
 }
 export function takeBootstrap(): string | null {
   const fragment = new URLSearchParams(window.location.hash.slice(1))

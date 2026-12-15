@@ -431,18 +431,25 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   </main>
 
   return <main className="workspace" id="main-content">
-    <nav className="stage-nav" aria-label="Setup steps"><ol>{steps.map((step, index) => <li key={step.name}>
+    {stage > 0 && <nav className="stage-nav" aria-label="Setup steps"><ol>{steps.map((step, index) => <li key={step.name}>
       <button className="stage-button" type="button" aria-current={index === stage ? 'step' : undefined} aria-label={step.name}
         disabled={index > furthest || busy} onClick={() => navigate(index)}>
         <span className="stage-dot"><StudioIcon name={index < stage ? 'check' : step.icon} /></span><span>{step.name}</span></button>
     </li>)}</ol><div className="mobile-progress"><span>Step {stage + 1} of 5</span><strong>{steps[stage].name}</strong>
-      <progress value={stage + 1} max={5} aria-label="Setup progress" /></div></nav>
+      <progress value={stage + 1} max={5} aria-label="Setup progress" /></div></nav>}
     <section ref={panel} className="work-panel" aria-labelledby="stage-title" aria-busy={busy}>
       <header className="stage-header"><h1 id="stage-title" tabIndex={-1} ref={title}>{steps[stage].title}</h1>
         {steps[stage].help && <p>{steps[stage].help}</p>}</header>
       {stage !== 0 && <ErrorNotice message={error} />}
       {stage === 0 && <ImportStep state={state} source={state.source} approvedSources={state.approvedSources} busy={busy} error={error}
-        next={() => advance(1)} loadDemo={() => { void run(() => post<StudioState>('/demo', {}), replace) }}
+        test={id => {
+          if (id) {
+            setConnectionOperationId(id)
+            setSelected([id])
+            setSafeReadConfirmed(false)
+          }
+          advance(1)
+        }} loadDemo={() => { void run(() => post<StudioState>('/demo', {}), replace) }}
         importFile={file => { void run(async () => post<StudioState>('/import', { filename: file.name, source: await file.text() }), replace) }}
         importUrl={url => { void run(() => post<StudioState>('/import', { url }), replace) }} />}
       {stage === 1 && <ConnectionStep operation={connectionOperation} draft={connectionDraft} busy={busy}

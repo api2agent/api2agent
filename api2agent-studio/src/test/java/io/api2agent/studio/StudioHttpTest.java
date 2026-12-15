@@ -285,7 +285,11 @@ class StudioHttpTest {
         }
 
         HttpResponse<byte[]> download(String path) throws Exception {
-            return http.send(requestFor("POST", path, "{}", true, studio.origin().toString()), HttpResponse.BodyHandlers.ofByteArray());
+            return download(path, "{}");
+        }
+
+        HttpResponse<byte[]> download(String path, String body) throws Exception {
+            return http.send(requestFor("POST", path, body, true, studio.origin().toString()), HttpResponse.BodyHandlers.ofByteArray());
         }
 
         HttpResponse<byte[]> retrieveLocalPackage(String fetchSite) throws Exception {

@@ -222,23 +222,25 @@ final class StudioWorkspace implements AutoCloseable {
         exampleCoverage = coverage;
     }
 
-    ObjectNode generateExample(ObjectNode input) throws IOException {
-        fields(input, "protocol", "language", "operation");
+    record ProjectSelection(String protocol, String language, Set<String> operations, String fingerprint) {}
+
+    ProjectSelection projectSelection(ObjectNode input) throws IOException {
         var protocol = text(input, "protocol");
-        if (exampleDocument == null || !PROTOCOLS.contains(protocol)) {
-            throw new IllegalArgumentException("Import an OpenAPI document and select a supported protocol.");
+        var language = text(input, "language");
+        var operations = strings(input, "operations", 2048);
+        if (exampleDocument == null || !PROTOCOLS.contains(protocol) || operations.isEmpty()) {
+            throw new IllegalArgumentException("Import an OpenAPI document and select the protocol and operations.");
         }
-        return ExampleConversion.preview(exampleFilename, exampleDocument, protocol,
-                text(input, "language"), text(input, "operation"), exampleOrigin);
+        ExampleProject.target(language, protocol);
+        var configuration = JSON.createObjectNode().put("sha256", source.sha256())
+                .put("origin", exampleOrigin).put("protocol", protocol).put("language", language);
+        configuration.set("operations", JSON.valueToTree(operations));
+        return new ProjectSelection(protocol, language, Set.copyOf(operations), digest(JSON.writeValueAsBytes(configuration)));
     }
 
-    byte[] exportExamples(ObjectNode input) throws IOException {
-        fields(input, "protocol", "language");
-        var protocol = text(input, "protocol");
-        if (exampleDocument == null || !PROTOCOLS.contains(protocol)) {
-            throw new IllegalArgumentException("Import an OpenAPI document and select a supported protocol.");
-        }
-        return ExampleConversion.archive(exampleFilename, exampleDocument, protocol, text(input, "language"), exampleOrigin);
+    byte[] exportExamples(ProjectSelection selection) throws IOException {
+        return ExampleConversion.archive(exampleFilename, exampleDocument, selection.protocol(), selection.language(),
+                exampleOrigin, selection.operations(), source.sha256());
     }
 
     CatalogReview importedCatalog() {

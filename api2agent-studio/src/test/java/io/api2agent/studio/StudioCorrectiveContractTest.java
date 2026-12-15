@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
 
@@ -57,6 +58,58 @@ class StudioCorrectiveContractTest {
                         application/octet-stream:
                           schema: {type: string}
             """;
+
+    @Test
+    void requiresExactPaymentForTheSelectedProBundle() throws Exception {
+        var stripeForm = new AtomicReference<Map<String, String>>();
+        var status = new AtomicReference<>("unpaid");
+        var cents = new AtomicInteger(500);
+        var stripe = new ProjectCheckout(false, (id, form, idempotencyKey) -> {
+            if (id == null) {
+                stripeForm.set(form);
+                assertNotNull(idempotencyKey);
+                return JSON.createObjectNode().put("id", "cs_test_example")
+                        .put("url", "https://checkout.stripe.com/c/pay/cs_test_example");
+            }
+            var checkout = JSON.createObjectNode().put("id", id).put("mode", "payment").put("status", "complete")
+                    .put("livemode", false).put("amount_total", cents.get()).put("currency", "gbp")
+                    .put("payment_status", status.get());
+            if (stripeForm.get() != null) checkout.putObject("metadata").put("project", stripeForm.get().get("metadata[project]"))
+                    .put("order", stripeForm.get().get("metadata[order]"));
+            return checkout;
+        });
+        var connections = new StudioConnections(Set.of(), Set.of(), Map.of());
+        try (var studio = StudioServer.start(0, connections, false, null, null, null, stripe);
+             var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            imported(browser);
+            var request = JSON.createObjectNode().put("protocol", "A2A").put("language", "java")
+                    .put("orderToken", "12345678123456781234567812345678");
+            request.putArray("operations").add("getInventory");
+            var receipt = browser.json("POST", "/project-checkout", request.toString());
+            assertEquals("500", stripeForm.get().get("line_items[0][price_data][unit_amount]"));
+            assertEquals("gbp", stripeForm.get().get("line_items[0][price_data][currency]"));
+            request.put("sessionId", receipt.path("sessionId").asText());
+            assertEquals(402, browser.request("POST", "/examples.zip", request.toString(), true).statusCode());
+            status.set("paid");
+            cents.set(499);
+            assertEquals(402, browser.request("POST", "/examples.zip", request.toString(), true).statusCode());
+            cents.set(500);
+            assertEquals(402, browser.request("POST", "/examples.zip", request.deepCopy().put("language", "python").toString(), true).statusCode());
+            assertEquals(402, browser.request("POST", "/examples.zip", request.deepCopy()
+                    .put("orderToken", "00000000000000000000000000000000").toString(), true).statusCode());
+            var download = browser.download("/examples.zip", request.toString());
+            assertEquals(200, download.statusCode());
+            var files = new HashMap<String, String>();
+            try (var zip = new ZipInputStream(new ByteArrayInputStream(download.body()))) {
+                for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                    files.put(entry.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+            assertEquals(1, files.keySet().stream().filter(name -> name.endsWith("/request.json")).count());
+            assertEquals("getInventory", JSON.readTree(files.get("operations.json")).at("/operations/0/operationId").asText());
+        }
+    }
 
     @Test
     void permitsUnprovisionedLiveReviewAndExportsOnlyTheSetupTemplate() throws Exception {

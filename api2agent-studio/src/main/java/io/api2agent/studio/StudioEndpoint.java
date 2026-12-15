@@ -78,7 +78,9 @@ final class StudioEndpoint extends HttpServlet {
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final Semaphore admission = new Semaphore(4);
     private final ConversionQuota quickQuota = new ConversionQuota();
+    private final ConversionQuota checkoutQuota = new ConversionQuota();
     private final HomepageSettings homepage = HomepageSettings.fromEnvironment();
+    private final ProjectCheckout projectCheckout;
     private final ScheduledThreadPoolExecutor cleanup = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().factory());
 
     StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections) {
@@ -102,6 +104,12 @@ final class StudioEndpoint extends HttpServlet {
 
     StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections,
                    boolean loadDemo, StudioDeployment deployment, StudioLocalLauncher local, String runtimeImage) {
+        this(boundary, bootstrap, connections, loadDemo, deployment, local, runtimeImage, ProjectCheckout.fromEnvironment());
+    }
+
+    StudioEndpoint(AdminBoundary boundary, Function<String, List<String>> bootstrap, StudioConnections connections,
+                   boolean loadDemo, StudioDeployment deployment, StudioLocalLauncher local, String runtimeImage,
+                   ProjectCheckout projectCheckout) {
         this.boundary = boundary;
         this.bootstrap = bootstrap;
         this.connections = connections;
@@ -109,6 +117,7 @@ final class StudioEndpoint extends HttpServlet {
         this.deployment = deployment;
         this.local = local;
         this.runtimeImage = runtimeImage;
+        this.projectCheckout = projectCheckout;
         cleanup.setRemoveOnCancelPolicy(true);
     }
 
@@ -231,16 +240,8 @@ final class StudioEndpoint extends HttpServlet {
                     deliverLocalPackage(archive, response);
                     return;
                 }
-                if (path.equals("/api/examples.zip") && admin.method().equals("POST")) {
-                    var archive = session.workspace().exportExamples(input);
-                    if (!boundary.permits(admin, session.guard(), csrf)) {
-                        error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
-                        return;
-                    }
-                    response.setContentType("application/zip");
-                    response.setHeader("Content-Disposition", "attachment; filename=api2agent-projects.zip");
-                    response.setContentLength(archive.length);
-                    response.getOutputStream().write(archive);
+                if ((path.equals("/api/project-checkout") || path.equals("/api/examples.zip")) && admin.method().equals("POST")) {
+                    projectExport(path, input, admin, session, csrf, response);
                     return;
                 }
                 if (path.equals("/api/deployment") && admin.method().equals("POST")) {
@@ -381,7 +382,6 @@ final class StudioEndpoint extends HttpServlet {
                 workspace.importFile(input);
                 yield state(session);
             }
-            case "/api/example" -> workspace.generateExample(input);
             case "/api/review" -> {
                 workspace.approve(input);
                 yield state(session);
@@ -470,12 +470,74 @@ final class StudioEndpoint extends HttpServlet {
 
     private ObjectNode state(Session session) {
         var state = session.workspace().state(session.guard().csrfToken()).put("deploymentEnabled", deployment != null)
+                .put("projectCheckoutEnabled", projectCheckout != null)
                 .put("localAgentAvailable", local != null && session.workspace().canStartLocal())
                 .put("localPackageAvailable", local != null && session.workspace().canStartLocal() && local.canArchive());
         if (deployment != null && runtimeImage != null) {
             state.put("runtimeImage", runtimeImage);
         }
         return state;
+    }
+
+    private void projectExport(String path, ObjectNode input, AdminBoundary.Request admin, Session session,
+                               List<String> csrf, HttpServletResponse response) throws IOException {
+        if (projectCheckout == null) {
+            error(response, 503, "CHECKOUT_UNAVAILABLE", "Studio Pro payment is not configured on this server.");
+            return;
+        }
+        boolean start = path.equals("/api/project-checkout");
+        if (!checkoutQuota.tryAcquire()) {
+            response.setHeader("Retry-After", "1");
+            error(response, 429, "CHECKOUT_BUSY", "Wait a moment before retrying checkout.");
+            return;
+        }
+        if (start) fields(input, "protocol", "language", "operations", "orderToken");
+        else fields(input, "protocol", "language", "operations", "orderToken", "sessionId");
+        String token = text(input, "orderToken");
+        if (!token.matches("[a-f0-9]{32}")) throw new IllegalArgumentException("Invalid export reference.");
+        var workspace = session.workspace();
+        var project = workspace.projectSelection(input);
+        String order = StudioWorkspace.digest((token + project.fingerprint()).getBytes(StandardCharsets.US_ASCII));
+        if (start) {
+            workspace.exportExamples(project);
+            if (!boundary.permits(admin, session.guard(), csrf)) {
+                error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
+                return;
+            }
+            ProjectCheckout.Receipt receipt;
+            try {
+                receipt = projectCheckout.start(project.fingerprint(), order, admin.origins().getFirst() + "/studio/payment");
+            } catch (IOException unavailable) {
+                error(response, 502, "CHECKOUT_UNAVAILABLE", "Stripe could not open checkout. Try again with the same selection.");
+                return;
+            }
+            json(response, 200, JSON.createObjectNode().put("sessionId", receipt.sessionId()).put("url", receipt.url().toASCIIString()));
+            return;
+        }
+        ProjectCheckout.Payment payment;
+        try {
+            payment = projectCheckout.payment(text(input, "sessionId"), project.fingerprint(), order);
+        } catch (IOException unavailable) {
+            error(response, 502, "PAYMENT_UNAVAILABLE", "Stripe could not verify your payment. Try again using the same checkout.");
+            return;
+        }
+        if (payment == ProjectCheckout.Payment.EXPIRED) {
+            error(response, 410, "CHECKOUT_EXPIRED", "This checkout expired. Prepare a new £5 checkout.");
+            return;
+        }
+        if (payment != ProjectCheckout.Payment.PAID) {
+            error(response, 402, "PAYMENT_REQUIRED", "Complete the £5 payment for this selection before downloading.");
+            return;
+        }
+        var archive = workspace.exportExamples(project);
+        if (!boundary.permits(admin, session.guard(), csrf)) {
+            error(response, 401, "SESSION_EXPIRED", "Start a new Studio session and reimport the same document to resume your download.");
+            return;
+        }
+        response.setContentType("application/zip");
+        response.setHeader("Content-Disposition", "attachment; filename=api2agent-projects.zip");
+        response.setContentLength(archive.length);
+        response.getOutputStream().write(archive);
     }
 
     private void expire(String id, Session session) {
@@ -487,6 +549,15 @@ final class StudioEndpoint extends HttpServlet {
     private void serveInterface(String path, AdminBoundary.Request admin, HttpServletResponse response) throws IOException {
         if (!boundary.permitsShell(admin)) {
             response.setStatus(404);
+            return;
+        }
+        if (path.equals("/payment")) {
+            response.setContentType("text/html;charset=UTF-8");
+            if (admin.method().equals("GET")) response.getWriter().write("""
+                    <!doctype html><html lang="en"><meta charset="utf-8"><title>Studio Pro checkout</title>
+                    <h1>Return to Studio Pro</h1>
+                    <p>Go back to the original Studio Pro tab and select Verify payment and download.</p>
+                    """);
             return;
         }
         boolean html = path.equals("/") || path.equals("/home.html");
@@ -517,8 +588,7 @@ final class StudioEndpoint extends HttpServlet {
     private static String guidance(String path) {
         return switch (path) {
             case "/api/import" -> "Choose a valid OpenAPI JSON or YAML file or a public URL that returns one directly (64 KiB maximum).";
-            case "/api/example" -> "Choose an available operation, protocol and language.";
-            case "/api/examples.zip" -> "Choose a protocol and language with available operations. Project archives are limited to 16 MiB.";
+            case "/api/project-checkout", "/api/examples.zip" -> "Choose a protocol and language compatible with the selected operations. Project archives are limited to 16 MiB.";
             case "/api/review", "/api/reviews" -> "Check the selected operations, approved resources and response fields.";
             case "/api/secret" -> "Enter a value for a credential in the reviewed authentication alternative.";
             case "/api/wizard" -> "Check the agent name, enabled protocols and approved connection.";
