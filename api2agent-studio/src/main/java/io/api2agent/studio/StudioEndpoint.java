@@ -244,16 +244,18 @@ final class StudioEndpoint extends HttpServlet {
                     return;
                 }
                 if (path.equals("/api/deployment") && admin.method().equals("POST")) {
-                    if (deployment == null || !session.workspace().hasDeploymentEvidence()) {
+                    var workspace = session.workspace();
+                    boolean pending = workspace.canExportPendingLiveTemplate();
+                    if (deployment == null || !pending && !workspace.hasDeploymentEvidence()) {
                         error(response, 400, "DEPLOYMENT_NOT_READY", "Complete verification for all reviewed operations and protocols in the selected mode.");
                         return;
                     }
-                    var review = session.workspace().configuration();
-                    boolean mock = "MOCK".equals(session.workspace().verificationMode());
-                    if (mock) fields(input);
+                    var review = workspace.configuration();
+                    boolean template = pending || "MOCK".equals(workspace.verificationMode());
+                    if (template) fields(input);
                     byte[] archive;
                     try {
-                        archive = mock ? StudioDeploymentTemplate.archive(review) : deployment.export(review, input);
+                        archive = template ? StudioDeploymentTemplate.archive(review, pending) : deployment.export(review, input);
                     } catch (StudioDeployment.Rejected rejected) {
                         var problem = rejected.problem();
                         error(response, 400, problem.name(), problem.guidance());
@@ -265,7 +267,7 @@ final class StudioEndpoint extends HttpServlet {
                     }
                     response.setContentType("application/zip");
                     response.setHeader("Content-Disposition", "attachment; filename="
-                            + (mock ? "api2agent-deployment-template.zip" : "api2agent-deployment.zip"));
+                            + (template ? "api2agent-deployment-template.zip" : "api2agent-deployment.zip"));
                     response.setContentLength(archive.length);
                     response.getOutputStream().write(archive);
                     return;

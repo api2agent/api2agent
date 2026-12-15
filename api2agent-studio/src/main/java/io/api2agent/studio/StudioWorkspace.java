@@ -307,12 +307,13 @@ final class StudioWorkspace implements AutoCloseable {
         var enabled = strings(next, "protocols", 2);
         var environment = text(next, "environment");
         var destination = next.path("serverUrl");
+        var server = "LIVE".equals(mode) && destination.isTextual() ? URI.create(destination.textValue()) : null;
         if (!MODES.contains(mode) || enabled.isEmpty() || !PROTOCOLS.containsAll(enabled) || name.length() > 100
                 || name.codePoints().anyMatch(Character::isISOControl) || !Set.of("sandbox", "development", "staging", "production", "custom").contains(environment)
-                || !destination.isTextual() || mode.equals("LIVE") && (demo || destination.textValue().isBlank()
-                || connections.peers(URI.create(destination.textValue())).isEmpty() || !flag(next, "destinationConfirmed")
-                || environment.equals("production") && !flag(next, "productionConfirmed"))) {
-            throw new IllegalArgumentException("Review the mode, protocols and permitted destination.");
+                || !destination.isTextual() || mode.equals("LIVE") && (demo || !validLiveDestination(server)
+                || !flag(next, "destinationConfirmed") || environment.equals("production")
+                && !connections.peers(server).isEmpty() && !flag(next, "productionConfirmed"))) {
+            throw new IllegalArgumentException("Review the mode, protocols and HTTPS destination.");
         }
         next.set("protocols", JSON.valueToTree(enabled));
         if (!next.equals(wizard)) {
@@ -333,6 +334,12 @@ final class StudioWorkspace implements AutoCloseable {
         }
         wizard = next;
         wizardActive = true;
+    }
+
+    private static boolean validLiveDestination(URI server) {
+        return server != null && "https".equals(server.getScheme()) && server.getHost() != null
+                && server.getRawUserInfo() == null && server.getRawQuery() == null && server.getRawFragment() == null
+                && server.getPort() != 0 && server.getPort() <= 65535 && server.equals(server.normalize());
     }
 
     void reset() {
@@ -370,8 +377,8 @@ final class StudioWorkspace implements AutoCloseable {
         }
         var peers = strings(request, "peers", 32);
         var permitted = connections.peers(destination);
-        if (live && (demo || permitted.isEmpty()
-                || !Set.copyOf(StudioConnections.peerSet(peers)).equals(permitted))) {
+        if (live && (demo || permitted.isEmpty() && (!wizardActive || post)
+                || !StudioConnections.peerSet(peers).equals(permitted))) {
             throw new IllegalArgumentException("Live verification requires the provisioned HTTPS sandbox and its reviewed peers.");
         }
         var grant = new ReviewedResourceScope.Grant(StudioProtocolRuntime.CALLER, name, post ? POST_IDENTITY : IDENTITY, path,
@@ -641,8 +648,14 @@ final class StudioWorkspace implements AutoCloseable {
 
     boolean canStartLocal() {
         return !demo && wizardActive && "LIVE".equals(verificationMode()) && !reviews.isEmpty()
+                && !canExportPendingLiveTemplate()
                 && reviews.values().stream().allMatch(item -> !item.sandboxPost() && item.references().isEmpty()
                         && flag(item.settings(), "confirmedNoAuthentication"));
+    }
+
+    boolean canExportPendingLiveTemplate() {
+        return !demo && wizardActive && "LIVE".equals(verificationMode()) && !hasSandboxPost()
+                && reviews.values().stream().anyMatch(selection -> connections.peers(selection.destination()).isEmpty());
     }
 
     void startLocal(StudioLocalLauncher launcher) throws Exception {
@@ -753,6 +766,9 @@ final class StudioWorkspace implements AutoCloseable {
         String operation = text(request, "operation");
         var selected = approved(operation);
         var mode = mode(request, selected);
+        if ("LIVE".equals(mode) && connections.peers(selected.destination()).isEmpty()) {
+            throw new IllegalArgumentException("Configure the destination peers before running Live verification.");
+        }
         var protocol = text(request, "protocol");
         if (!selected.protocols().contains(protocol) || mode.equals("LIVE") && !flag(request, "confirmedLive")) {
             throw new IllegalArgumentException("Select a reviewed protocol and explicitly confirm each Live request.");

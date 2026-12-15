@@ -28,7 +28,6 @@ function requiresNoAuthenticationConfirmation(operation: Operation, draft: Revie
 function validation(operation: Operation, draft: ReviewDraft | undefined, mode: Mode): string | undefined {
   if (!draft?.resourcePath.trim()) return `Choose the resource path for ${operation.operationId}.`
   if (responseFields(operation).length && !draft.outputPointers.length) return `Choose response fields for ${operation.operationId}.`
-  if (mode === 'LIVE' && !draft.peers.trim()) return `Approve a destination for ${operation.operationId}.`
   if (requiresNoAuthenticationConfirmation(operation, draft, mode) && !draft.confirmedNoAuthentication) {
     return `Confirm that ${operation.operationId} needs no credentials.`
   }

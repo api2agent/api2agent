@@ -9,6 +9,7 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipInputStream;
@@ -56,6 +57,46 @@ class StudioCorrectiveContractTest {
                         application/octet-stream:
                           schema: {type: string}
             """;
+
+    @Test
+    void permitsUnprovisionedLiveReviewAndExportsOnlyTheSetupTemplate() throws Exception {
+        var connections = new StudioConnections(Set.of(), Set.of(), Map.of());
+        try (var studio = StudioServer.start(0, connections, false, (review, deployment) -> {
+            throw new AssertionError("An unverified review must not invoke the runnable deployment exporter.");
+        }); var browser = new StudioHttpTest.Browser(studio)) {
+            browser.login();
+            imported(browser);
+            var state = browser.json("POST", "/wizard", """
+                    {"mode":"LIVE","environment":"production","serverUrl":"https://inventory.example",
+                     "destinationConfirmed":true}
+                    """);
+            assertEquals("LIVE", state.at("/wizard/mode").asText());
+            var review = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(selection(true));
+            review.put("liveAllowed", true);
+            var invalidPeers = review.deepCopy();
+            invalidPeers.putArray("peers").add("192.0.2.10");
+            assertEquals(400, browser.request("POST", "/review", invalidPeers.toString(), true).statusCode());
+            var reviewed = browser.json("POST", "/review", review.toString());
+            assertTrue(reviewed.at("/reviews/getInventory/peers").isEmpty());
+            assertFalse(reviewed.at("/localAgentAvailable").asBoolean());
+            assertEquals(400, browser.request("POST", "/verify", """
+                    {"operation":"getInventory","protocol":"A2A","mode":"LIVE","confirmedLive":true,"arguments":{}}
+                    """, true).statusCode());
+            assertEquals(400, browser.request("POST", "/deployment", "{\"publicOrigin\":\"https://agent.example\"}", true).statusCode());
+            var template = browser.download("/deployment");
+            assertEquals(200, template.statusCode());
+            assertTrue(template.headers().firstValue("Content-Disposition").orElseThrow().contains("deployment-template.zip"));
+            var files = new HashMap<String, String>();
+            try (var zip = new ZipInputStream(new ByteArrayInputStream(template.body()))) {
+                for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                    files.put(entry.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+            assertTrue(files.get("README.md").contains("Live verification is pending"));
+            assertTrue(files.get("README.md").contains("REPLACE_ME"));
+            assertTrue(JSON.readTree(files.get("review.json")).at("/reviews/getInventory/peers").isEmpty());
+        }
+    }
 
     @Test
     void displaysImportedMetadataAndRealCompatibilityCounts() throws Exception {

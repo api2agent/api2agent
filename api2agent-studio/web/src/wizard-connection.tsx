@@ -79,6 +79,7 @@ export function ConnectionStep({ operation, operations, selectOperation, draft, 
   const servers = (post ? operation?.sandboxPostDestinations : operation?.serverOptions) ?? []
   const destination = draft?.serverUrl.trim() ?? ''
   const peers = operation && destination ? knownPeers(operation, destination) : []
+  const pending = live && !post && !!destination && !peers.length
   const postDestination = !!operation && connection.environment === 'sandbox' && !!sandboxPostPaths(operation, destination).length
   const canSetCredential = peers.length > 0 && (!post || postDestination && connection.destinationConfirmed)
   const sourceOperation = operation as ProvisionedOperation | undefined
@@ -103,15 +104,14 @@ export function ConnectionStep({ operation, operations, selectOperation, draft, 
     : post && connection.environment !== 'sandbox' ? 'Choose Sandbox to configure this POST.'
     : !validHttps(destination) ? 'Enter the HTTPS address of the API.'
     : post && !postDestination ? 'Choose a destination provisioned for this sandbox POST.'
-    : peers.length === 0 ? 'Add this destination to the local allowlist, or choose Mock.'
     : (alternatives.length && !validAlternative) || (!alternatives.length && !noAuth)
       ? 'Choose a supported authentication option.'
     : noAuth && !draft.confirmedNoAuthentication ? 'Confirm that the API does not need credentials.'
     : nonHeader && !draft.allowNonHeaderApiKeys ? 'Review where the API key will be sent.'
     : !connection.destinationConfirmed ? 'Review and confirm the API destination.'
-    : connection.environment.toLowerCase() === 'production' && !connection.productionConfirmed ? 'Confirm testing against production.'
+    : !pending && connection.environment.toLowerCase() === 'production' && !connection.productionConfirmed ? 'Confirm testing against production.'
     : undefined
-  const credentialReason = live && !!saveCredential && selectedNames.some(name => !credentialStates[name])
+  const credentialReason = live && !pending && !!saveCredential && selectedNames.some(name => !credentialStates[name])
     ? 'Configure the required credentials.' : undefined
   const reason = live ? connectionReason || credentialReason : !mockAvailable ? 'Choose Live to test the provisioned sandbox POST.' : undefined
 
@@ -150,7 +150,7 @@ export function ConnectionStep({ operation, operations, selectOperation, draft, 
             {servers.map(server => <option key={server} value={server}>{server}</option>)}
           </select> : <input id={baseUrlId} type="url" name="base-url" value={draft.serverUrl} onChange={event => changeServer(event.target.value)}
             required placeholder="https://sandbox.example.com/v1" autoComplete="off" spellCheck={false} />}
-          {destination && !peers.length && <small>Add this destination to the local allowlist to test it.</small>}
+          {pending && <small>Live setup is pending. Continue to review operations and export a template. Set the destination peers and credentials before testing.</small>}
         </div>
         <div className="field">
           {alternatives.length > 1 ? <>
@@ -195,11 +195,11 @@ export function ConnectionStep({ operation, operations, selectOperation, draft, 
           I approve the documented query or cookie placement. The upstream may log the API key.</label>}
         <label className="check"><input type="checkbox" required checked={connection.destinationConfirmed}
           onChange={event => changeConnection({ destinationConfirmed: event.target.checked })} />I approve this destination</label>
-        {connection.environment.toLowerCase() === 'production' && <label className="check notice notice-warning">
+        {!pending && connection.environment.toLowerCase() === 'production' && <label className="check notice notice-warning">
           <input type="checkbox" required checked={connection.productionConfirmed}
             onChange={event => changeConnection({ productionConfirmed: event.target.checked })} />I authorize testing reviewed reads in production</label>}
         {checkConnection && <div className="wizard-inline-actions"><button className="button secondary" type="button"
-          disabled={!!connectionReason || !!credentialReason} onClick={checkConnection}><StudioIcon name="plug" />Check connection</button></div>}
+          disabled={pending || !!connectionReason || !!credentialReason} onClick={checkConnection}><StudioIcon name="plug" />Check connection</button></div>}
         {connectionStatus && <div className="wizard-inline-status" role={connectionStatus.ok ? 'status' : 'alert'}>
           <StudioIcon name={connectionStatus.ok ? 'check' : 'warning'} /><span>{connectionStatus.message}</span>
         </div>}

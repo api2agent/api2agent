@@ -15,7 +15,7 @@ export function AgentDelivery({ operation, review, local, busy, deployment, orig
   const heading = useId()
   const approvedArguments = () => buildArguments(operation, pathArguments(operation, review.serverUrl, review.resourcePath),
     review.argumentProfile)
-  const a2a = review.liveAllowed && !review.sandboxPost && review.protocols.includes('A2A')
+  const a2a = review.liveAllowed && review.peers.length > 0 && !review.sandboxPost && review.protocols.includes('A2A')
   const published = a2a ? productionA2a(origin) : undefined
   const localA2a = local?.addresses?.a2a
   return <section className="agent-delivery" aria-labelledby={heading}>
@@ -114,7 +114,9 @@ export function DeploymentControls({ state, settings, change, reason, label, dow
       <StudioIcon name="download" />{label}
     </button>
     {reason && <p className="muted">{reason}</p>}
-    {!reason && label === 'Export deployment template' && <p>Verified with synthetic responses only.</p>}
+    {!reason && label === 'Export deployment template' && <p>{state.wizard?.mode === 'LIVE'
+      ? 'Live verification is pending. Follow the template README to complete setup.'
+      : 'Verified with synthetic responses only.'}</p>}
     {configure && <details className="section-details"><summary>Deployment settings</summary>
       <fieldset className="plain-fieldset deployment-fields" disabled={busy}><legend className="sr-only">Protected service</legend>
         {fields.map(([field, name, placeholder]) => input(field, name, placeholder))}

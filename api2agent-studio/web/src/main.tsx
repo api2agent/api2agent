@@ -355,13 +355,14 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   const remaining = approved.reduce((count, item) => count + state.reviews[item.operationId].protocols.filter(protocol =>
     !report.some(result => result.operation === item.operationId && result.protocol === protocol)).length, 0)
   const modeName = connection.mode === 'MOCK' ? 'Mock' : 'Live'
-  const template = connection.mode === 'MOCK' && !state.demo
+  const pendingLive = connection.mode === 'LIVE' && approved.some(item => !state.reviews[item.operationId].peers.length)
+  const template = !state.demo && (connection.mode === 'MOCK' || pendingLive)
   const exportLabel = template ? 'Export deployment template' : 'Export deployment'
   const sandboxExportReason = sandboxPostExportReason(state.reviews)
   const exportReason = sandboxExportReason ?? (state.demo ? 'Import your own API to export a deployment.'
     : !state.deploymentEnabled ? 'Open Studio from the CLI to export a deployment.'
     : !approved.length ? 'Review an operation before exporting.'
-    : remaining ? `${remaining} ${modeName} ${remaining === 1 ? 'check still needs to pass' : 'checks still need to pass'}.`
+    : remaining && !pendingLive ? `${remaining} ${modeName} ${remaining === 1 ? 'check still needs to pass' : 'checks still need to pass'}.`
     : template ? ''
     : !productionA2a(access.publicOrigin) || ![access.issuer, access.publicKeyPem, access.runtimeImage, access.subjects, access.serviceIdentity].every(value => value.trim())
       ? 'Complete Deployment settings.'
@@ -377,7 +378,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
     await downloadDeployment(template ? {} : packageSettings(state, access), state.csrf)
   }) }
   const deployment = <DeploymentControls state={state} settings={access} reason={exportReason} label={exportLabel}
-    configure={connection.mode === 'LIVE' && !!state.deploymentEnabled && !state.demo && !sandboxExportReason}
+    configure={connection.mode === 'LIVE' && !template && !!state.deploymentEnabled && !state.demo && !sandboxExportReason}
     change={update => { setAccess(value => ({ ...value, ...update })); setError('') }}
     download={exportPackage} busy={busy} />
   const check = operation && <Verification key={`${operation.operationId}:${connection.mode}`} state={state} operation={operation}
