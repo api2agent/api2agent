@@ -37,7 +37,7 @@ Implementation proceeds from the shared operation selector and generation tests 
 
 ## Homepage access and preferences
 
-The homepage uses a compact 56 px navigation bar and shows the secondary language selector in both protocol modes. The GitHub Star link is enabled at startup with `API2AGENT_GITHUB_PUBLIC=true` once the repository is publicly accessible. It opens the repository on GitHub and requires no embedded third-party widget.
+The homepage uses a compact 56 px navigation bar and shows the secondary language selector in both protocol modes. The navigation always includes a Star link to the API2Agent GitHub repository.
 
 The cookie controls record a first-party preference and allow it to be changed from the footer. The existing Studio session cookie is used for authenticated Studio access. Choices are independent of conversion and do not enable analytics or external cookie scripts.
 

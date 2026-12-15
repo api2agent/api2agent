@@ -2,13 +2,11 @@ package io.api2agent.studio;
 
 import java.net.URI;
 
-record HomepageSettings(boolean publicRepository, String donationLink) {
-    private static final String REPOSITORY_VISIBILITY = "<meta name=\"api2agent-repository-visibility\" content=\"private\">";
+record HomepageSettings(String donationLink) {
     private static final String DONATION_LINK = "<meta name=\"api2agent-donation-link\" content=\"\">";
 
     static HomepageSettings fromEnvironment() {
-        return new HomepageSettings("true".equals(System.getenv("API2AGENT_GITHUB_PUBLIC")),
-                System.getenv("API2AGENT_DONATION_URL"));
+        return new HomepageSettings(System.getenv("API2AGENT_DONATION_URL"));
     }
 
     HomepageSettings {
@@ -16,9 +14,6 @@ record HomepageSettings(boolean publicRepository, String donationLink) {
     }
 
     String render(String html) {
-        if (publicRepository) {
-            html = html.replace(REPOSITORY_VISIBILITY, REPOSITORY_VISIBILITY.replace("private", "public"));
-        }
         if (donationLink.isEmpty()) return html;
         String value = donationLink.replace("&", "&amp;");
         return html.replace(DONATION_LINK, "<meta name=\"api2agent-donation-link\" content=\"" + value + "\">");
