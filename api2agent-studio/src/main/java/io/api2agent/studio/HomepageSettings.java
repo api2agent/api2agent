@@ -4,9 +4,11 @@ import java.net.URI;
 
 record HomepageSettings(String donationLink) {
     private static final String DONATION_LINK = "<meta name=\"api2agent-donation-link\" content=\"\">";
+    private static final String SANDBOX_DONATION = "https://buy.stripe.com/test_7sYfZa85BfSPeofbHX2go00";
 
     static HomepageSettings fromEnvironment() {
-        return new HomepageSettings(System.getenv("API2AGENT_DONATION_URL"));
+        var configured = new HomepageSettings(System.getenv("API2AGENT_DONATION_URL"));
+        return configured.donationLink().isEmpty() ? new HomepageSettings(SANDBOX_DONATION) : configured;
     }
 
     HomepageSettings {

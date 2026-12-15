@@ -51,13 +51,9 @@ class QuickOperationCoverageTest {
             assertEquals(6, state.at("/source/examples/mappings").size());
             assertTrue(state.path("reviews").isEmpty());
             for (var protocol : List.of("A2A", "MCP")) {
-                var request = JSON.createObjectNode().put("protocol", protocol).put("language", "java").put("operation", "uploadPet");
-                var project = workspace.generateExample(request);
-                assertEquals("uploadPet", project.path("operation").asText());
-                assertTrue(project.path("originAtRuntime").asBoolean());
-                assertTrue(project.path("project").isTextual());
-                request.remove("operation");
-                var archive = workspace.exportExamples(request);
+                var request = JSON.createObjectNode().put("protocol", protocol).put("language", "java");
+                state.at("/source/examples/mappings").forEach(item -> request.withArray("operations").add(item.path("operation").asText()));
+                var archive = workspace.exportExamples(workspace.projectSelection(request));
                 var files = new HashMap<String, String>();
                 try (var zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
                     for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {

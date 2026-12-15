@@ -56,12 +56,19 @@ final class ExampleConversion {
         return prepare(filename, source, "A2A", false, sourceOrigin).report();
     }
 
-    static byte[] archive(String filename, String source, String protocol, String language, String sourceOrigin) throws IOException {
+    static byte[] archive(String filename, String source, String protocol, String language, String sourceOrigin,
+                          Set<String> selected, String sourceSha256) throws IOException {
         var target = ExampleProject.target(language, protocol);
         var conversion = prepare(filename, source, protocol, false, sourceOrigin);
-        if (conversion.routes().isEmpty()) throw new IllegalArgumentException("No project can be generated for this protocol.");
+        var routes = conversion.routes().stream().filter(route -> selected.contains(route.operation().operationId())).toList();
+        if (routes.isEmpty() || routes.size() != selected.size()) {
+            throw new IllegalArgumentException("Some selected operations cannot be exported for this protocol.");
+        }
         var readme = new StringBuilder("""
                 # Exported OpenAPI operations
+
+                This bundle contains only the selected operations. Use operations.json to look up
+                an operation's method, path, project folder and configuration requirements.
 
                 Each folder contains one standalone project. Open its README.md for the run command.
                 Replace the REPLACE_ME values in its .env.example and supply them through the process
@@ -71,22 +78,25 @@ final class ExampleConversion {
                 ## Operations
 
                 """);
+        var manifest = JSON.createObjectNode().put("openApiSha256", sourceSha256).put("protocol", protocol).put("language", language);
+        var operations = manifest.putArray("operations");
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {
             int number = 0;
-            for (var route : conversion.routes()) {
+            for (var route : routes) {
                 String folder = "operations/" + ++number + "-" + route.operation().operationId().replace('.', '-');
                 readme.append("- [").append(route.operation().method()).append(" `").append(route.path())
                         .append("`](").append(folder).append("/README.md)\n");
+                var operation = operations.addObject().put("operationId", route.operation().operationId())
+                        .put("method", route.operation().method()).put("path", route.path()).put("project", folder)
+                        .put("sensitive", route.request().rules().path("sensitive").asBoolean());
+                var settings = operation.putArray("environment");
+                target.environment(route.server(), route.request()).keySet().forEach(settings::add);
                 var values = renderValues(conversion, route, target, List.of(route), false);
                 target.write(zip, folder + "/", null, values, route.operation(), route.server(), sample(route), route.request());
                 if (bytes.size() > 16 * 1024 * 1024) throw new IllegalArgumentException("The project archive exceeds 16 MiB.");
             }
-            if (!conversion.report().path("excluded").isEmpty()) {
-                ExampleProject.entry(zip, "excluded.json", JSON.writerWithDefaultPrettyPrinter()
-                        .writeValueAsString(conversion.report().path("excluded")) + "\n");
-                readme.append("\nSee excluded.json for operations that could not be exported for this protocol.\n");
-            }
+            ExampleProject.entry(zip, "operations.json", JSON.writerWithDefaultPrettyPrinter().writeValueAsString(manifest) + "\n");
             ExampleProject.entry(zip, "README.md", readme.toString());
         }
         return bytes.toByteArray();
@@ -149,7 +159,10 @@ final class ExampleConversion {
             selected.add(new Route(operation, path, server, ranges(operation), request));
             var entry = mappings.addObject().put("operation", operation.operationId()).put("method", operation.method()).put("path", path);
             if (!request.keyHeader().isEmpty()) entry.put("requiresApiKey", true);
-            if (request.rules().path("callerProtected").asBoolean()) entry.put("requiresSetup", true);
+            if (!legacy && (request.rules().path("callerProtected").asBoolean()
+                    || !(upstream.startsWith("http://") && loopback(URI.create(upstream))))) {
+                entry.put("requiresSetup", true);
+            }
         }
         return new Conversion(result, selected, title, readable(catalog.version(), "1.0.0", 40));
     }

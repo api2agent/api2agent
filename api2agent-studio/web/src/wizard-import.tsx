@@ -1,13 +1,11 @@
 import { useId, useState } from 'react'
-import { downloadExample, downloadExamples, studioRequest } from './api'
 import { ErrorNotice, Method } from './controls'
 import { reviewable, sandboxPostCandidate } from './model'
 import type { StudioState } from './model'
 import { StudioIcon } from './studio-icons'
 import { StepFooter } from './wizard-fields'
 import type { SourceSummary } from './wizard-fields'
-import { additionalLanguages, primaryLanguages } from './quick-code'
-import type { QuickConversion } from './quick-code'
+import { ProjectExport } from './project-export'
 
 const fileLimit = 64 * 1024
 const fileKinds = /\.(json|ya?ml)$/i
@@ -21,12 +19,12 @@ export interface ImportStepProps {
   importFile: (file: File) => void
   importUrl: (url: string) => void
   loadDemo: () => void
-  next: () => void
+  test: (operation?: string) => void
   confirmReplace?: () => boolean
 }
 
 export function ImportStep({ state, busy, error = '', source, approvedSources, importFile, importUrl, loadDemo,
-  next, confirmReplace }: ImportStepProps) {
+  test, confirmReplace }: ImportStepProps) {
   const fileInput = useId()
   const urlInput = useId()
   const importHelp = useId()
@@ -38,7 +36,8 @@ export function ImportStep({ state, busy, error = '', source, approvedSources, i
   const [originalSource, setOriginalSource] = useState<SourceSummary>()
   const loaded = source !== undefined || state.operations.length > 0
   const choosing = !loaded || replacing && originalSource === source
-  const candidate = state.operations.some(operation => reviewable(operation) || !state.demo && sandboxPostCandidate(operation))
+  const testable = new Set(state.operations.filter(operation => reviewable(operation) || !state.demo && sandboxPostCandidate(operation))
+    .map(operation => operation.operationId))
   const address = url.trim()
   const invalidAddress = address.length > 0 && !/^https?:\/\/[^\s]+$/i.test(address)
   const canImport = !!file || !!address && !invalidAddress
@@ -68,13 +67,17 @@ export function ImportStep({ state, busy, error = '', source, approvedSources, i
   }
 
   if (!choosing) {
-    return <form className="wizard-form" onSubmit={event => { event.preventDefault(); if (candidate) next() }}>
+    return <div className="wizard-form">
       <SourceResult state={state} source={source} />
       {!!source?.examples?.mappings.length &&
-        <SourceExamples key={source.sha256 + source.label} csrf={state.csrf} mappings={source.examples.mappings} busy={busy} />}
-      <div className="wizard-inline-actions"><button className="button secondary" type="button" onClick={replace} disabled={busy}>Replace source</button></div>
-      <StepFooter busy={busy} reason={!candidate ? 'Choose a source with a read operation or a provisioned sandbox POST.' : undefined} />
-    </form>
+        <ProjectExport key={source.sha256 + source.label} sourceKey={source.sha256 + source.label} csrf={state.csrf}
+          mappings={source.examples.mappings} busy={busy} checkoutEnabled={!!state.projectCheckoutEnabled} testable={testable} test={test} />}
+      <div className="wizard-inline-actions">
+        <button className="button secondary" type="button" onClick={replace} disabled={busy}>Replace source</button>
+        {!!testable.size && <button className="button secondary" type="button" onClick={() => test()} disabled={busy}>Open test setup</button>}
+      </div>
+      <ErrorNotice message={error} />
+    </div>
   }
 
   return <form className="wizard-form" onSubmit={event => {
@@ -180,76 +183,4 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
       </details>}
     </details>
   </>
-}
-
-function SourceExamples({ csrf, mappings, busy }: { csrf: string; mappings: QuickConversion['mappings']; busy: boolean }) {
-  const exampleId = useId()
-  const [operation, setOperation] = useState(mappings[0].operation)
-  const [protocol, setProtocol] = useState('A2A')
-  const [language, setLanguage] = useState('java')
-  const [working, setWorking] = useState(false)
-  const [error, setError] = useState('')
-  const [example, setExample] = useState<QuickConversion>()
-
-  function select(update: (value: string) => void, value: string) {
-    update(value)
-    setExample(undefined)
-    setError('')
-  }
-
-  async function generate() {
-    setWorking(true)
-    setError('')
-    try {
-      const result = await studioRequest<QuickConversion>('/example', { csrf, method: 'POST', body: { operation, protocol, language } })
-      setExample(result)
-    } catch (failure) {
-      setError((failure as Error).message)
-    } finally {
-      setWorking(false)
-    }
-  }
-
-  async function exportProjects() {
-    setWorking(true)
-    setError('')
-    try {
-      await downloadExamples(protocol, language, csrf)
-    } catch (failure) {
-      setError((failure as Error).message)
-    } finally {
-      setWorking(false)
-    }
-  }
-
-  return <details className="section-details studio-examples">
-    <summary>Generate code</summary>
-    <fieldset className="plain-fieldset wizard-fields" disabled={busy || working}>
-      <div className="field"><label htmlFor={exampleId + '-operation'}>Example operation</label>
-        <select id={exampleId + '-operation'} value={operation} onChange={event => select(setOperation, event.target.value)}>
-          {mappings.map(item => <option value={item.operation} key={item.operation}>{item.method} {item.path} · {item.operation}</option>)}
-        </select>
-      </div>
-      <div className="field"><label htmlFor={exampleId + '-protocol'}>Example protocol</label>
-        <select id={exampleId + '-protocol'} value={protocol} onChange={event => select(setProtocol, event.target.value)}>
-          <option>A2A</option><option>MCP</option>
-        </select>
-      </div>
-      <div className="field"><label htmlFor={exampleId + '-language'}>Example language</label>
-        <select id={exampleId + '-language'} value={language} onChange={event => select(setLanguage, event.target.value)}>
-          {Object.entries({ ...primaryLanguages, ...additionalLanguages }).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
-      </div>
-      <div className="wizard-inline-actions">
-        <button className="button primary" type="button" onClick={() => void exportProjects()}>
-          <StudioIcon name="download" /> Download all projects
-        </button>
-        <button className="button secondary" type="button" onClick={() => void generate()}>Generate project</button>
-        {example?.project && <button className="button secondary" type="button" onClick={() =>
-          downloadExample(example.project!, protocol.toLowerCase() + '-' + language + '-agent.zip')}>Download project</button>}
-      </div>
-    </fieldset>
-    <ErrorNotice message={error} />
-    {example?.code && <pre tabIndex={0} aria-label="Generated example code"><code>{example.code}</code></pre>}
-  </details>
 }
