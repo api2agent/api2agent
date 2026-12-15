@@ -236,6 +236,26 @@ paths:
   await page.getByRole('button', { name: 'Import API', exact: true }).click()
   await page.getByRole('alert').waitFor()
   await screen('01-invalid-source', 'Import your OpenAPI', false)
+  await page.locator('input[type="file"]').setInputFiles({ name: 'example-setup.yaml', mimeType: 'application/yaml',
+    buffer: Buffer.from(`
+openapi: 3.1.0
+info: {title: Setup example, version: '1'}
+servers: [{url: 'https://setup.example.test'}]
+paths:
+  /login:
+    get:
+      operationId: login
+      responses: {'204': {description: No content}}
+`) })
+  await page.getByRole('button', { name: 'Import API', exact: true }).click()
+  await page.getByRole('heading', { name: 'Setup example', exact: true }).waitFor()
+  assert.match(await page.getByLabel('Import coverage').innerText(), /Needs setup\s+1/)
+  assert.equal(await page.getByLabel('Import coverage').getByText('Unsupported', { exact: true }).count(), 0)
+  await page.getByText('Studio verification compatibility', { exact: true }).click()
+  assert.match(await page.getByLabel('Studio runtime coverage').innerText(), /Configure after export\s+1/)
+  assert.equal(await page.getByLabel('Studio runtime coverage').getByText('Unsupported', { exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Replace source' }).click()
+  page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Try demo', exact: true }).click()
   await page.getByText('Ecommerce Agent', { exact: true }).first().waitFor()
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
@@ -284,8 +304,8 @@ paths:
   assert.equal(await productName.isVisible(), true, 'The response field grid must stay open after re-selection')
   await productName.uncheck()
   await page.getByRole('checkbox', { name: /Only reviewed read operations are allowed/i }).check()
-  if (await page.getByRole('checkbox', { name: /exclude unsupported/i }).count()) {
-    await page.getByRole('checkbox', { name: /exclude unsupported/i }).check()
+  if (await page.getByRole('checkbox', { name: 'Keep unavailable operations out of Studio verification' }).count()) {
+    await page.getByRole('checkbox', { name: 'Keep unavailable operations out of Studio verification' }).check()
   }
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await screen('05-test', 'Test your agent')
@@ -603,7 +623,7 @@ paths:
     assert.equal(await progress.getByRole('button', { name: 'Test' }).isDisabled(), true)
     for (let index = 0; index < 3; index++) await advance.click()
     await page.getByRole('checkbox', { name: /countStock/i }).check()
-    await page.getByRole('checkbox', { name: 'Exclude unsupported operations', exact: true }).check()
+    await page.getByRole('checkbox', { name: 'Keep unavailable operations out of Studio verification', exact: true }).check()
     await confirmSafeReads.check()
     await advance.click()
     const exportTemplate = page.getByRole('button', { name: 'Export deployment template', exact: true })

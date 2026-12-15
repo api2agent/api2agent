@@ -126,19 +126,19 @@ export function ImportStep({ state, busy, error = '', source, approvedSources, i
 }
 
 function SourceResult({ state, source }: { state: StudioState; source?: SourceSummary }) {
-  const counts = source?.counts ?? {
-    discovered: state.operations.length,
-    supported: state.operations.filter(operation => operation.status === 'SUPPORTED').length,
-    requiresConfiguration: state.operations.filter(operation => operation.status === 'REQUIRES_CONFIGURATION').length,
-    unsupported: state.operations.filter(operation => operation.status === 'UNSUPPORTED').length,
-  }
-  const problems = state.operations.filter(operation => !reviewable(operation) || operation.diagnostics.length)
   const mapped = new Set(source?.examples?.mappings.map(operation => operation.operation))
-  const exportSetup = state.operations.filter(operation => mapped.has(operation.operationId)
-    && !reviewable(operation) && !sandboxPostCandidate(operation)).length
-  const unsupported = state.operations.filter(operation => operation.status === 'UNSUPPORTED' && !mapped.has(operation.operationId)).length
-  const compatibilityDetails = counts.unsupported > 0
-    ? `${counts.unsupported} unsupported ${counts.unsupported === 1 ? 'operation' : 'operations'}` : 'Review import notes'
+  const operations = state.operations.map(operation => {
+    if (reviewable(operation) || !state.demo && sandboxPostCandidate(operation)) {
+      return { operation, status: operation.status === 'SUPPORTED' && reviewable(operation) ? 'ready' : 'studio' }
+    }
+    return { operation, status: mapped.has(operation.operationId) ? 'export' : 'unsupported' }
+  })
+  const studioSetup = operations.filter(item => item.status === 'studio').length
+  const exportSetup = operations.filter(item => item.status === 'export').length
+  const unsupported = operations.filter(item => item.status === 'unsupported').length
+  const problems = operations.filter(item => item.status !== 'ready' || item.operation.diagnostics.length)
+  const compatibilityDetails = unsupported > 0
+    ? `${unsupported} unsupported ${unsupported === 1 ? 'operation' : 'operations'}` : 'Operation setup notes'
   return <>
     <section className="source-overview" aria-label="Imported API">
       <span className="source-symbol"><StudioIcon name="check" /></span>
@@ -147,15 +147,12 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
           .filter(Boolean).join(' / ')}</p>
       </div>
     </section>
-    {source?.examples && <>
-      <dl className="source-counts" aria-label="Import coverage">
-        <div><dt>Imported</dt><dd>{counts.discovered}</dd></div>
-        <div><dt>Code available</dt><dd>{mapped.size}</dd></div>
-        <div><dt>Configure after export</dt><dd>{exportSetup}</dd></div>
-        <div><dt>Unsupported</dt><dd>{unsupported}</dd></div>
-      </dl>
-      {exportSetup > 0 && <p>Operations that require setup after export include placeholders and instructions in their projects.</p>}
-    </>}
+    <dl className="source-counts" aria-label="Import coverage">
+      <div><dt>Imported</dt><dd>{operations.length}</dd></div>
+      {source?.examples && <div><dt>Code available</dt><dd>{mapped.size}</dd></div>}
+      <div><dt>Needs setup</dt><dd>{studioSetup + exportSetup}</dd></div>
+      {unsupported > 0 && <div><dt>Unsupported</dt><dd>{unsupported}</dd></div>}
+    </dl>
     {!!source?.examples?.excluded.length && <details className="section-details">
       <summary>Code generation notes</summary>
       <ul className="operation-list">{source.examples.excluded.map(item => <li key={item.operation} className="operation-row">
@@ -165,15 +162,17 @@ function SourceResult({ state, source }: { state: StudioState; source?: SourceSu
     </details>}
     <details className="section-details"><summary>Studio verification compatibility</summary>
       <dl className="source-counts" aria-label="Studio runtime coverage">
-        <div><dt>Discovered</dt><dd>{counts.discovered}</dd></div>
-        <div><dt>Studio supported</dt><dd>{counts.supported}</dd></div>
-        <div><dt>Studio needs setup</dt><dd>{counts.requiresConfiguration}</dd></div>
-        <div><dt>Studio unsupported</dt><dd>{counts.unsupported}</dd></div>
+        <div><dt>Ready in Studio</dt><dd>{operations.length - studioSetup - exportSetup - unsupported}</dd></div>
+        <div><dt>Configure in Studio</dt><dd>{studioSetup}</dd></div>
+        <div><dt>Configure after export</dt><dd>{exportSetup}</dd></div>
+        {unsupported > 0 && <div><dt>Unsupported</dt><dd>{unsupported}</dd></div>}
       </dl>
       {problems.length > 0 && <details className="section-details"><summary>{compatibilityDetails}</summary>
-      <ul className="operation-list">{problems.map(operation => <li key={operation.operationId} className="operation-row">
+      <ul className="operation-list">{problems.map(({ operation, status }) => <li key={operation.operationId} className="operation-row">
         <span className="endpoint"><Method method={operation.method} /><code>{operation.pathTemplate}</code></span>
-        <small className="operation-meta">{sandboxPostCandidate(operation) && !state.demo
+        <small className="operation-meta">{status === 'export'
+          ? 'Configure after export. See the project README.'
+          : sandboxPostCandidate(operation) && !state.demo
           ? 'Sandbox POST. Review it after connecting to an approved Live sandbox.'
           : operation.diagnostics[0]?.message || (operation.method === 'POST'
             ? 'Sandbox POST locked. The local launcher must provision this operation.' : 'This operation stays blocked.')}</small>

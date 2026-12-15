@@ -54,6 +54,9 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
   const hasReads = reviewed.some(reviewable)
   const hasSandboxPost = reviewed.some(sandboxPostCandidate)
   const canReview = (operation: Operation) => reviewable(operation) || sandboxPostAvailable(operation, state.wizard, state.demo)
+  const mapped = new Set(state.source?.examples?.mappings.map(item => item.operation))
+  const exportSetup = (operation: Operation) => mapped.has(operation.operationId)
+    && !reviewable(operation) && !sandboxPostCandidate(operation)
   const hasUnsupported = state.operations.some(operation => operation.status === 'UNSUPPORTED')
   const tags = [...new Set(state.operations.flatMap(operation => operation.tags ?? []))].sort()
   const query = search.trim().toLowerCase()
@@ -61,7 +64,7 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
     if (tag !== 'all' && !operation.tags?.includes(tag)) return false
     if (filter === 'reads' && !reviewable(operation) || filter === 'blocked' && canReview(operation)
       || filter === 'selected' && !selected.includes(operation.operationId)) return false
-    if (filter === 'needs-setup' && operation.status !== 'REQUIRES_CONFIGURATION') return false
+    if (filter === 'needs-setup' && operation.status !== 'REQUIRES_CONFIGURATION' && !exportSetup(operation)) return false
     return !query || [operation.operationId, operation.method, operation.pathTemplate, ...(operation.tags ?? [])]
       .some(value => value.toLowerCase().includes(query))
   })
@@ -69,7 +72,7 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
   const currentPage = Math.min(page, pages - 1)
   const reason = !reviewed.length ? 'Select an operation to continue.'
     : hasReads && !safeReadConfirmed ? 'Confirm the selected reads are safe to test.'
-    : hasUnsupported && !excluded ? 'Confirm that unsupported operations stay excluded.'
+    : hasUnsupported && !excluded ? 'Confirm that unavailable operations stay out of Studio verification.'
     : reviewed.map(operation => validation(operation, drafts[operation.operationId], mode)).find(Boolean)
 
   function toggle(id: string) {
@@ -113,14 +116,17 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
               <input type="checkbox" checked={marked} disabled={!allowed || !marked && selected.length >= 24} onChange={() => toggle(operation.operationId)} />
               <span className="operation-line"><span className="endpoint"><Method method={operation.method} /><code>{operation.pathTemplate}</code></span>
                 <small className="operation-meta">{operation.operationId}</small></span>
-              {!allowed ? <span className="operation-status"><StudioIcon name="lock" />{operation.status === 'UNSUPPORTED' ? 'Unsupported'
+              {!allowed ? <span className="operation-status"><StudioIcon name="lock" />{exportSetup(operation) ? 'Configure after export'
+                : operation.status === 'UNSUPPORTED' ? 'Unsupported'
                 : operation.method === 'POST' ? 'Sandbox POST locked' : 'Write blocked'}</span>
                 : post ? <small className="operation-status">Sandbox POST</small>
                   : !state.demo && operation.status === 'REQUIRES_CONFIGURATION' && <small className="operation-status">Needs setup</small>}
             </label>
-            {operation.status === 'UNSUPPORTED' && operation.diagnostics[0] && <small className="operation-reason">{operation.diagnostics[0].message}</small>}
+            {exportSetup(operation) ? <small className="operation-reason">See the exported project README.</small>
+              : operation.status === 'UNSUPPORTED' && operation.diagnostics[0] &&
+                <small className="operation-reason">{operation.diagnostics[0].message}</small>}
             {post && !allowed && <small className="operation-reason">Choose Live and a provisioned Sandbox destination in Connection.</small>}
-            {!post && operation.method === 'POST' && operation.status !== 'UNSUPPORTED' &&
+            {!post && !exportSetup(operation) && operation.method === 'POST' && operation.status !== 'UNSUPPORTED' &&
               <small className="operation-reason">The local launcher must provision this operation before it can be reviewed.</small>}
           </li>
         })}
@@ -136,7 +142,7 @@ export function SecurityStep({ state, selected, select, drafts, changeReview, sa
           change={update => changeReview(operation.operationId, update)} />)}</div>}
       {(hasReads || !hasSandboxPost && supported.length > 0) && <label className="check"><input type="checkbox" checked={safeReadConfirmed} disabled={!hasReads}
         onChange={event => setSafeReadConfirmed(event.target.checked)} />{hasSandboxPost ? 'I confirm the selected reads are safe to test' : 'Only reviewed read operations are allowed'}</label>}
-      {hasUnsupported && <label className="check"><input type="checkbox" checked={excluded} onChange={event => setExcluded(event.target.checked)} />Exclude unsupported operations</label>}
+      {hasUnsupported && <label className="check"><input type="checkbox" checked={excluded} onChange={event => setExcluded(event.target.checked)} />Keep unavailable operations out of Studio verification</label>}
       {hasSandboxPost && <div className="wizard-inline-status"><StudioIcon name="lock" /><span>Sandbox POST approvals are for local testing only.</span></div>}
       <div className="wizard-inline-status"><StudioIcon name="shield" /><strong>Deny by default</strong></div>
     </fieldset>

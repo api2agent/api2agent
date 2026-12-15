@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { JsonBlock, Mapping, Method, Status } from './controls'
 import { CopyJson, VerificationReport } from './result-details'
+import { reviewable, sandboxPostCandidate } from './model'
 import type { Discovery, Json, Mode, Operation, StudioState } from './model'
 
 export function StudioInspection({ state, operation, agentName, busy, selectOperation, inspect, mode, editConfiguration,
@@ -28,6 +29,7 @@ export function StudioInspection({ state, operation, agentName, busy, selectOper
   const filter = search.toLowerCase().trim()
   const operations = state.operations.filter(item => [item.pathTemplate, item.operationId, item.method].some(value => value.toLowerCase().includes(filter)))
   const detail = state.operations.find(item => item.operationId === details)
+  const mapped = new Set(state.source?.examples?.mappings.map(item => item.operation))
   async function discover() {
     const evidence = await inspect(mode)
     if (evidence) setResult({ operation: operation.operationId, endpoint, evidence })
@@ -48,7 +50,9 @@ export function StudioInspection({ state, operation, agentName, busy, selectOper
           <button className="operation-inspect" type="button" aria-expanded={details === item.operationId} onClick={() => setDetails(item.operationId)}>
             <span className="endpoint"><Method method={item.method} /><code>{item.pathTemplate}</code></span>
             <Status tone={state.reviews[item.operationId] ? 'success' : 'neutral'}>{state.reviews[item.operationId]?.sandboxPost
-              ? 'Sandbox POST approved' : state.reviews[item.operationId] ? 'Approved' : item.status === 'UNSUPPORTED' ? 'Unsupported' : 'Blocked'}</Status>
+              ? 'Sandbox POST approved' : state.reviews[item.operationId] ? 'Approved'
+                : mapped.has(item.operationId) && !reviewable(item) && !sandboxPostCandidate(item) ? 'Configure after export'
+                  : item.status === 'UNSUPPORTED' ? 'Unsupported' : item.status === 'REQUIRES_CONFIGURATION' ? 'Needs setup' : 'Review required'}</Status>
           </button>
         </li>)}</ul>
         {operations.length > 24 && <p className="muted">Narrow the search to see more results.</p>}
