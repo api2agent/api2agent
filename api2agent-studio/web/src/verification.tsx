@@ -47,9 +47,11 @@ export function Verification({ state, operation, review, busy, mode, agentName, 
   const complete = entries.length > 0 && entries.every(entry => entry?.status === 'PASSED')
   const failed = entries.some(entry => entry?.status === 'FAILED')
   const reviewedOperations = state.operations.filter(item => Object.hasOwn(state.reviews, item.operationId))
+  const pendingLive = mode === 'LIVE' && !review.peers.length
   const missing = mode === 'LIVE' && review.credentials.some(scheme => !state.credentialStatus?.[operation.operationId]?.[scheme])
   const reason = post && (!review.sandboxPost || mode !== 'LIVE' || !sandboxPostAvailable(operation, state.wizard, state.demo))
     ? 'Approve this sandbox POST in Security before running it.'
+    : pendingLive ? 'Live setup is pending. Export the deployment template to complete the configuration.'
     : missing ? 'Configure this operation’s credentials in Connection.'
       : !chosen.length ? 'Choose a protocol.'
         : mode === 'LIVE' && !confirmed ? post ? 'Confirm this single sandbox POST.' : 'Confirm the Live request.' : ''

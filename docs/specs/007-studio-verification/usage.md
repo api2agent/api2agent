@@ -56,6 +56,8 @@ java '-Dapi2agent.studio.sandbox=C:/path/to/studio-sandbox.json' -jar api2agent-
 
 The verification report shows the selected mode. Run each approved operation through every enabled protocol until the checks pass. Both modes use the same operation and protocol coverage rule.
 
+If a Live read destination has no provisioned peers, continue through Connection and Security to review operations. In Test, choose **Export deployment template**. Its README explains how to replace the configuration placeholders. Live testing and verified deployment export require the reviewed destination, applicable credentials and successful verification.
+
 - **Live:** In Test, open **Your agent → Deploy → Deployment settings**. Enter the public HTTPS origin, issuer, authorized caller subjects and RSA public key. Provide a mounted file reference only for operations that require an upstream credential. After the Live checks pass, choose **Export deployment**. The ZIP uses the SPEC-008 package validator and excludes temporary credentials.
 - An operator can pass `-Dapi2agent.studio.runtimeImage=REGISTRY/IMAGE@sha256:DIGEST` before `-jar` to prefill a trusted release image. Use the actual registry reference and manifest digest. Studio validates the reference at startup and again at export. Without a provisioned image, Deployment settings asks for a pinned image. The **Runtime and identity** section lets the operator override provisioned defaults.
 - If Live export rejects a field, correct it in the same panel and retry. The verification results remain available.
