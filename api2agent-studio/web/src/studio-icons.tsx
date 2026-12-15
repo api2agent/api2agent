@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 
 const drawings = {
+  columns: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></>,
+  rows: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></>,
+  copy: <><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></>,
   heart: <path d="M20.4 4.8a5 5 0 0 0-7.1 0L12 6.1l-1.3-1.3a5 5 0 0 0-7.1 7.1L12 20.3l8.4-8.4a5 5 0 0 0 0-7.1Z"/>,
   upload: <><path d="M12 16V3m-5 5 5-5 5 5"/><path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></>,
   file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8m-8 4h6"/></>,

@@ -55,6 +55,9 @@ const example = {
 const maxBytes = 65_536
 const publicRepository = document.querySelector<HTMLMetaElement>('meta[name="api2agent-repository-visibility"]')?.content === 'public'
 const donationLink = document.querySelector<HTMLMetaElement>('meta[name="api2agent-donation-link"]')?.content
+const layouts = { columns: 'Side by side', rows: 'Stacked' }
+type Layout = keyof typeof layouts
+const narrowScreen = window.matchMedia('(max-width: 800px)')
 type Source = typeof example
 type Result = { input: Source; protocol: QuickProtocol; language: Language; operation?: string; data?: QuickConversion; error?: string; rateLimited?: boolean }
 const languageKeys = Object.keys(primaryLanguages) as (keyof typeof primaryLanguages)[]
@@ -87,6 +90,9 @@ function HeroArt({ protocol }: { protocol: QuickProtocol }) {
 
 function Home() {
   const [input, setInput] = useState(example)
+  const [layout, setLayout] = useState<Layout>()
+  const [narrow, setNarrow] = useState(narrowScreen.matches)
+  const activeLayout = layout ?? (narrow ? 'rows' : 'columns')
   const [protocol, setProtocol] = useState<QuickProtocol>('A2A')
   const [language, setLanguage] = useState<Language>('java')
   const [response, setResponse] = useState<Result>()
@@ -109,6 +115,12 @@ function Home() {
   const empty = !input.source.trim()
 
   useEffect(() => { bootstrap.current = takeBootstrap() }, [])
+
+  useEffect(() => {
+    const update = () => setNarrow(narrowScreen.matches)
+    narrowScreen.addEventListener('change', update)
+    return () => narrowScreen.removeEventListener('change', update)
+  }, [])
 
   useEffect(() => {
     if (!input.source.trim()) return
@@ -219,8 +231,16 @@ function Home() {
             <span><StudioIcon name={item === 'A2A' ? 'a2a' : 'mcp'} />{item}</span>
           </label>)}
         </fieldset>
+        <fieldset className="layout-choice">
+          <legend className="sr-only">Editor layout</legend>
+          {(['columns', 'rows'] as const).map(item => <label key={item} title={layouts[item]}>
+            <input type="radio" name="layout" aria-label={layouts[item]} checked={activeLayout === item}
+              onChange={() => setLayout(item)} />
+            <span><StudioIcon name={item} /><span className="layout-text">{layouts[item]}</span></span>
+          </label>)}
+        </fieldset>
       </div>
-      <div className="bench-columns">
+      <div className="bench-columns" data-layout={activeLayout}>
         <section className={`bench-pane input-pane${dragging ? ' drag-active' : ''}`} aria-labelledby="source-title"
           onDragOver={event => {
             if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true) }
@@ -242,8 +262,12 @@ function Home() {
             </div>
           </div>
           <div className="editor">
-            <div className="editor-bar"><StudioIcon name="file" /><span>{input.filename}</span>
-              <button type="button" className="clear-button" disabled={empty} onClick={() => changeSource({ filename: 'openapi.json', source: '' })}>Clear</button></div>
+            <div className="editor-bar">
+              <span className="editor-file"><StudioIcon name="file" /><span>{input.filename}</span></span>
+              <button type="button" className="clear-button" disabled={empty} onClick={() => changeSource({ filename: 'openapi.json', source: '' })}>
+                <StudioIcon name="x" /> Clear
+              </button>
+            </div>
             <textarea className="source-area" aria-label="OpenAPI document" autoCapitalize="off" autoComplete="off" spellCheck={false}
               placeholder="Paste an OpenAPI document here…" value={input.source}
               onChange={event => changeSource({ ...input, source: event.target.value })} />
@@ -278,11 +302,16 @@ function Home() {
             </div>
           </div>
           <div className="editor">
-            <div className="editor-bar"><span className="code-file-symbol" aria-hidden="true">{'</>'}</span><span>{conversion?.file?.split('/').pop() ?? 'Source'}</span>
+            <div className="editor-bar">
+              <span className="editor-file"><b aria-hidden="true">{'</>'}</b><span>{conversion?.file?.split('/').pop() ?? 'Source'}</span></span>
               <div className="editor-actions">
-                <button type="button" className="editor-button" disabled={!code} onClick={() => void copy()}>Copy code</button>
-                <button type="button" className="editor-button" disabled={!conversion?.project} onClick={download}>
-                  <StudioIcon name="download" /> Download project
+                <button type="button" className="editor-button" disabled={!code} onClick={() => void copy()}
+                  aria-label="Copy code" title="Copy code">
+                  <StudioIcon name="copy" /><span>Copy code</span>
+                </button>
+                <button type="button" className="editor-button" disabled={!conversion?.project} onClick={download}
+                  aria-label="Download project" title="Download project">
+                  <StudioIcon name="download" /><span>Download project</span>
                 </button>
               </div>
             </div>
