@@ -20,7 +20,7 @@ import java.util.TreeMap;
 import static io.api2agent.openapi.OpenApiFields.*;
 
 final class CatalogNormalizer {
-    enum Mode { STUDIO, NATIVE_JAVA, QUICK_EXAMPLES }
+    enum Mode { STUDIO, STUDIO_IMPORT, NATIVE_JAVA, QUICK_EXAMPLES }
 
     private static final Set<String> METHODS = Set.of("get", "put", "post", "delete", "options", "head", "patch", "trace");
     private static final Set<String> PATH_FIELDS = Set.of("summary", "description", "parameters", "servers");
@@ -28,9 +28,15 @@ final class CatalogNormalizer {
             + "(?:/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\\{[A-Za-z_][A-Za-z0-9_.-]*\\}))*/?)?";
     private static final java.util.regex.Pattern PLACEHOLDER = java.util.regex.Pattern.compile("\\{([^{}]+)\\}");
     private final Mode mode;
+    private final String sourceOrigin;
 
     CatalogNormalizer(Mode mode) {
+        this(mode, null);
+    }
+
+    CatalogNormalizer(Mode mode, String sourceOrigin) {
         this.mode = mode;
+        this.sourceOrigin = sourceOrigin;
     }
 
     OperationCatalog normalize(JsonNode doc) throws InvalidOpenApiException {
@@ -101,6 +107,10 @@ final class CatalogNormalizer {
         require(!location.method().equals("TRACE"), "TRACE is unsupported.");
         require(location.template().length() <= 512 && location.template().matches(TEMPLATE),
                 "Unsupported path template.");
+        if (mode == Mode.STUDIO_IMPORT) {
+            require(!location.template().matches("(?i).*/(?:log(?:in|out)|sign-?(?:in|out))/?"),
+                    "Use generated code for session operations.");
+        }
         var parameters = parameters(path, operation, location.template(), schemas);
         var servers = servers(effective(doc, path, operation, "servers"));
         var requirements = security.read(operation.has("security") ? operation.get("security") : doc.path("security"));
@@ -230,7 +240,7 @@ final class CatalogNormalizer {
             throws InvalidOpenApiException {
         object(values);
         var responses = new ArrayList<Response>();
-        boolean hasDefault = mode == Mode.QUICK_EXAMPLES && values.has("default");
+        boolean hasDefault = jsonProjection() && values.has("default");
         for (var field : values.properties()) {
             String key = field.getKey();
             if (hasDefault && key.equals("default")) {
@@ -239,7 +249,7 @@ final class CatalogNormalizer {
             }
             require(key.matches("[2-5][0-9]{2}"), "Unsupported response status mapping.");
             var value = field.getValue();
-            if (mode == Mode.QUICK_EXAMPLES) {
+            if (jsonProjection()) {
                 fields(value, "description", "content", "headers");
                 if (value.has("headers")) object(value.get("headers"));
             } else {
@@ -248,7 +258,7 @@ final class CatalogNormalizer {
             String description = string(value, "description");
             int status = Integer.parseInt(key);
             var content = value.path("content");
-            if (mode == Mode.QUICK_EXAMPLES && status >= 300) {
+            if (jsonProjection() && status >= 300) {
                 responses.add(new Response(status, null, description, null));
             } else if (method.equals("HEAD") || status == 204 || status == 205 || status == 304) {
                 require(content.isMissingNode() || content.isObject() && content.isEmpty(),
@@ -268,13 +278,17 @@ final class CatalogNormalizer {
 
     private OperationCatalog.Schema responseSchema(JsonNode content, CatalogSchemas schemas) throws InvalidOpenApiException {
         if (mode != Mode.STUDIO && content.isMissingNode()) return null;
-        if (mode == Mode.QUICK_EXAMPLES) {
+        if (jsonProjection()) {
             require(content.has("application/json"), "Response content must offer application/json.");
             return jsonSchema(content.get("application/json"), schemas);
         }
         require(content.isObject() && content.size() == 1 && content.has("application/json"),
                 "Response content must declare application/json as its only media type.");
         return media(content, schemas);
+    }
+
+    private boolean jsonProjection() {
+        return mode == Mode.QUICK_EXAMPLES || mode == Mode.STUDIO_IMPORT;
     }
 
     private static OperationCatalog.Schema media(JsonNode content, CatalogSchemas schemas) throws InvalidOpenApiException {
@@ -296,6 +310,11 @@ final class CatalogNormalizer {
         for (var value : values) {
             fields(value, "url", "description");
             String url = string(value, "url");
+            if (mode == Mode.STUDIO_IMPORT && url.startsWith("/")) {
+                require(CatalogExporter.serverPath(url), "Unsupported relative server path.");
+                if (sourceOrigin == null || !sourceOrigin.startsWith("https://")) continue;
+                url = sourceOrigin + url;
+            }
             if (!url.equals("/") || mode == Mode.QUICK_EXAMPLES) {
                 urls.add(server(url));
             }

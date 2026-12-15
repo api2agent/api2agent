@@ -48,7 +48,7 @@ final class QuickConversion {
         var upload = input.deepCopy();
         upload.remove("protocol");
         try (var workspace = new StudioWorkspace(new StudioConnections(Set.of(), Set.of(), Map.of()))) {
-            workspace.importFile(upload);
+            workspace.importLegacyFile(upload);
             var catalog = workspace.importedCatalog();
             var result = JSON.createObjectNode().put("title", workspace.state("").at("/source/title").asText()).put("protocol", protocol);
             var mappings = result.putArray("mappings");

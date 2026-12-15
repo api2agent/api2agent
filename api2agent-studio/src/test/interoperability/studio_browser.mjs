@@ -225,9 +225,9 @@ paths:
   await page.keyboard.press('Tab')
   assert.equal(await page.locator(':focus').innerText(), 'Skip to main content')
 
-  await page.getByLabel('OpenAPI URL', { exact: true }).fill('https://unapproved.example.test/openapi.json')
+  await page.getByLabel('OpenAPI URL', { exact: true }).fill('https://127.0.0.1/openapi.json')
   await page.getByRole('button', { name: 'Import API', exact: true }).click()
-  await page.getByRole('alert').filter({ hasText: 'This URL is not approved.' }).waitFor()
+  await page.getByRole('alert').filter({ hasText: 'Enter a public HTTP or HTTPS OpenAPI URL' }).waitFor()
   await page.locator('input[type="file"]').setInputFiles({ name: 'legacy.json', mimeType: 'application/json',
     buffer: Buffer.from('{"swagger":"2.0","info":{"title":"Inventory","version":"1"},"paths":{}}') })
   await page.getByRole('button', { name: 'Import API', exact: true }).click()

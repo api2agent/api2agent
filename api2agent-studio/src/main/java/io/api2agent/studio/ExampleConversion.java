@@ -32,6 +32,15 @@ final class ExampleConversion {
 
     static ObjectNode preview(String filename, String source, String protocol, String language, String requested, String sourceOrigin)
             throws IOException {
+        return convert(filename, source, protocol, language, requested, sourceOrigin, true);
+    }
+
+    static ObjectNode coverage(String filename, String source, String sourceOrigin) throws IOException {
+        return convert(filename, source, "A2A", "java", null, sourceOrigin, false);
+    }
+
+    private static ObjectNode convert(String filename, String source, String protocol, String language,
+                                      String requested, String sourceOrigin, boolean generate) throws IOException {
         boolean legacy = language == null;
         var target = ExampleProject.target(legacy ? "java" : language, protocol);
         if (filename.length() > 255 || filename.codePoints().anyMatch(Character::isISOControl)
@@ -89,6 +98,7 @@ final class ExampleConversion {
             if (!request.keyHeader().isEmpty()) entry.put("requiresApiKey", true);
             if (request.rules().path("callerProtected").asBoolean()) entry.put("requiresSetup", true);
         }
+        if (!generate) return result;
         if (requested != null) {
             selected.removeIf(route -> !route.operation().operationId().equals(requested));
             if (selected.isEmpty()) throw new IllegalArgumentException("Choose an eligible operation.");

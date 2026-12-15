@@ -42,6 +42,19 @@ class OutboundNetworkTest {
     }
 
     @Test
+    void publicImportRejectsDnsResultsContainingNonPublicAddresses() throws Exception {
+        var url = URI.create("https://spec.example.invalid/openapi.json");
+        for (String denied : List.of("127.0.0.1", "10.0.0.2", "100.64.0.1", "169.254.1.1", "fd12::1", "2001:db8::1")) {
+            var network = new OutboundNetwork(Set.of(), SSLContext.getDefault(),
+                    host -> new InetAddress[]{InetAddress.ofLiteral("1.1.1.1"), InetAddress.ofLiteral(denied)});
+            try (var deadline = new Deadline(Duration.ofSeconds(1))) {
+                assertThrows(SpecificationSource.NonPublicSourceException.class,
+                        () -> network.connectPublicSource(url, deadline));
+            }
+        }
+    }
+
+    @Test
     void rejectsSpecialUsePeersAndRequiresExactApprovedPrivateAddress() throws Exception {
         for (String blocked : List.of("127.0.0.1", "::1", "::ffff:127.0.0.1", "169.254.169.254",
                 "100.100.100.200", "168.63.129.16", "fd00:ec2::254", "fe80::1", "0.0.0.0", "224.0.0.1")) {

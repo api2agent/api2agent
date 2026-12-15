@@ -40,6 +40,24 @@ class QuickOperationCoverageTest {
             """;
 
     @Test
+    void studioImportGeneratesTheSameExamplesWithoutApprovingLiveOperations() throws Exception {
+        try (var workspace = new StudioWorkspace(new StudioConnections(java.util.Set.of(), java.util.Set.of(), Map.of()))) {
+            workspace.importFile(JSON.createObjectNode().put("filename", "store.json").put("source", SPEC));
+            var state = workspace.state("");
+            assertEquals(6, state.at("/source/examples/mappings").size());
+            assertTrue(state.path("reviews").isEmpty());
+            for (var protocol : List.of("A2A", "MCP")) {
+                var request = JSON.createObjectNode().put("protocol", protocol).put("language", "java").put("operation", "uploadPet");
+                var project = workspace.generateExample(request);
+                assertEquals("uploadPet", project.path("operation").asText());
+                assertTrue(project.path("originAtRuntime").asBoolean());
+                assertTrue(project.path("project").isTextual());
+            }
+            assertTrue(workspace.state("").path("reviews").isEmpty());
+        }
+    }
+
+    @Test
     void rejectsExcessiveSampleExpansionFromASmallSchema() throws Exception {
         var requestSchema = """
                 {"type":"array","minItems":64,"items":{

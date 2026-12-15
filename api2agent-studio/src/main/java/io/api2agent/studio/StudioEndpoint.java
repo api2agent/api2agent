@@ -3,7 +3,7 @@ package io.api2agent.studio;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.openapi.InvalidOpenApiException;
-import io.api2agent.rest.SpecificationSource.UnapprovedUrlException;
+import io.api2agent.rest.SpecificationSource.NonPublicSourceException;
 import io.api2agent.rest.SpecificationSource.UnreviewedPeersException;
 import io.api2agent.security.AdminBoundary;
 import io.api2agent.transport.BoundedUpload;
@@ -266,8 +266,8 @@ final class StudioEndpoint extends HttpServlet {
                         error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
                     }
                 }
-            } catch (UnapprovedUrlException denied) {
-                error(response, 400, "IMPORT_URL_NOT_APPROVED", "This URL is not approved. Upload a file or configure an approved HTTPS source.");
+            } catch (NonPublicSourceException denied) {
+                error(response, 400, "IMPORT_URL_NOT_PUBLIC", "Enter a public HTTP or HTTPS OpenAPI URL, or upload a file.");
             } catch (UnreviewedPeersException denied) {
                 error(response, 400, "IMPORT_PEERS_CHANGED",
                         "This OpenAPI URL resolved outside its reviewed HTTPS peers. Verify the destination and update its peers in the Studio sandbox configuration.");
@@ -367,6 +367,7 @@ final class StudioEndpoint extends HttpServlet {
                 workspace.importFile(input);
                 yield state(session);
             }
+            case "/api/example" -> workspace.generateExample(input);
             case "/api/review" -> {
                 workspace.approve(input);
                 yield state(session);
@@ -501,7 +502,8 @@ final class StudioEndpoint extends HttpServlet {
 
     private static String guidance(String path) {
         return switch (path) {
-            case "/api/import" -> "Choose a valid OpenAPI JSON or YAML file up to 64 KB, or use an approved HTTPS URL.";
+            case "/api/import" -> "Choose a valid OpenAPI JSON or YAML file or a public URL that returns one directly (64 KiB maximum).";
+            case "/api/example" -> "Choose an available operation, protocol and language.";
             case "/api/review", "/api/reviews" -> "Check the selected operations, approved resources and response fields.";
             case "/api/secret" -> "Enter a value for a credential in the reviewed authentication alternative.";
             case "/api/wizard" -> "Check the agent name, enabled protocols and approved connection.";
