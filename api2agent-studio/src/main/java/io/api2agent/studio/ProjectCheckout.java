@@ -70,7 +70,7 @@ final class ProjectCheckout {
         form.put("line_items[0][price_data][product_data][name]", "Api2Agent Studio Pro project export");
         form.put("metadata[project]", project);
         form.put("metadata[order]", order);
-        form.put("success_url", returnUrl + "#payment-complete");
+        form.put("success_url", returnUrl + "?session_id={CHECKOUT_SESSION_ID}#payment-complete");
         form.put("cancel_url", returnUrl + "#payment-cancelled");
         var session = stripe.send(SESSIONS, form, order);
         String id = session.path("id").asText();

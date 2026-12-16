@@ -10,6 +10,7 @@ import { StudioInspection } from './inspection'
 import { draftResourcePath, fieldKey, knownPeers, newDraft, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
   sandboxPostCandidate, sandboxPostExportReason, sandboxPostPaths, usesNoAuthentication } from './model'
 import type { Discovery, Json, Mode, Operation, Protocol, ReportEntry, ReviewDraft, StudioState } from './model'
+import { useProjectCheckout } from './project-checkout'
 import { StudioIcon } from './studio-icons'
 import { Verification } from './verification'
 import { AgentStep, ConnectionStep, ImportStep, SecurityStep } from './wizard-forms'
@@ -146,6 +147,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
   const focus = useRef(false)
   const pendingInvalidations = useRef(new Map<string | undefined, Protocol[] | undefined>())
   const invalidation = useRef<Promise<void> | undefined>(undefined)
+  const checkout = useProjectCheckout(state.csrf, state.source, () => navigate(0))
   const connectionOperations = state.operations.filter(operation => reviewable(operation) || !state.demo && sandboxPostCandidate(operation))
   const connectionOperation = connectionOperations.find(operation => operation.operationId === connectionOperationId)
     ?? state.operations.find(operation => state.demo && operation.operationId === 'getProduct')
@@ -445,7 +447,7 @@ function Wizard({ state, setState, busy, error, run, setError, showMode }: {
       <header className="stage-header"><h1 id="stage-title" tabIndex={-1} ref={title}>{steps[stage].title}</h1>
         {steps[stage].help && <p>{steps[stage].help}</p>}</header>
       {stage !== 0 && <ErrorNotice message={error} />}
-      {stage === 0 && <ImportStep state={state} source={state.source} approvedSources={state.approvedSources} busy={busy} error={error}
+      {stage === 0 && <ImportStep state={state} checkout={checkout} source={state.source} approvedSources={state.approvedSources} busy={busy} error={error}
         test={id => {
           if (id) {
             setConnectionOperationId(id)

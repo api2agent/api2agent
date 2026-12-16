@@ -668,6 +668,85 @@ paths:
   const workspaceAfterReturning = await (await page.request.get(origin + '/studio/api/state')).json()
   assert.equal(workspaceAfterReturning.csrf, workspaceBeforeReturning.csrf)
   assert.deepEqual(workspaceAfterReturning.source, workspaceBeforeReturning.source)
+
+  const replaceCheckoutSource = page.getByRole('button', { name: 'Replace source', exact: true })
+  if (await replaceCheckoutSource.isVisible()) await replaceCheckoutSource.click()
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'checkout.yaml', mimeType: 'application/yaml', buffer: Buffer.from(`
+openapi: 3.1.0
+info: {title: Checkout example, version: '1'}
+servers: [{url: 'https://checkout-example.test'}]
+paths:
+  /status:
+    get:
+      operationId: getStatus
+      responses:
+        '204': {description: Available}
+`),
+  })
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Import API', exact: true }).click()
+  await page.getByRole('heading', { name: 'Checkout example', exact: true }).waitFor()
+
+  const checkoutId = 'cs_test_browserPaidExport'
+  const checkoutUrl = 'https://checkout.stripe.com/c/pay/' + checkoutId
+  const returnUrl = origin + '/studio/payment?session_id=' + checkoutId
+  const requests = []
+  let paidOrder
+  await page.route('**/studio/api/state', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json(), projectCheckoutEnabled: true } })
+  }, { times: 1 })
+  await page.route('**/studio/api/project-checkout', async route => {
+    paidOrder = route.request().postDataJSON()
+    await route.fulfill({ json: { sessionId: checkoutId, url: checkoutUrl } })
+  }, { times: 1 })
+  await page.route('**/studio/api/examples.zip', async route => {
+    requests.push(route.request().postDataJSON())
+    if (requests.length === 1) {
+      await route.fulfill({ status: 402, json: { code: 'PAYMENT_REQUIRED', message: 'Payment is processing.' } })
+    } else {
+      await route.fulfill({ contentType: 'application/zip', body: Buffer.from('504b0506' + '00'.repeat(18), 'hex') })
+    }
+  })
+  await context.route(checkoutUrl, route => route.fulfill({ contentType: 'text/html', body:
+    `<a href="${returnUrl}#payment-cancelled">Cancel checkout</a>` }))
+  await page.reload()
+  const checkoutButton = page.getByRole('button', { name: /Download project with .* operations — £5 checkout/ })
+  await checkoutButton.waitFor()
+  const openingCheckout = page.waitForEvent('popup')
+  await checkoutButton.click()
+  const checkoutTab = await openingCheckout
+  await checkoutTab.getByRole('link', { name: 'Cancel checkout' }).click()
+  await checkoutTab.getByText('Checkout was cancelled. You can reopen it from Studio Pro.').waitFor()
+  assert.deepEqual(requests, [])
+
+  const unrelated = await context.newPage()
+  await unrelated.goto(origin + '/studio/payment?session_id=cs_test_browserUnrelated#payment-complete')
+  assert.equal((await unrelated.getByRole('status').textContent()).includes('Confirming'), true)
+  assert.deepEqual(requests, [])
+  await unrelated.close()
+
+  await checkoutTab.goto(checkoutUrl)
+  await checkoutTab.getByRole('link', { name: 'Cancel checkout' }).waitFor()
+  const downloadCount = []
+  page.on('download', file => downloadCount.push(file.suggestedFilename()))
+  const paidZip = page.waitForEvent('download')
+  const checkoutClosed = checkoutTab.waitForEvent('close')
+  const returned = checkoutTab.goto(returnUrl + '#payment-complete', { waitUntil: 'commit' })
+  const [, file] = await Promise.all([returned, paidZip, checkoutClosed])
+  assert.match(file.suggestedFilename(), /^api2agent-a2a-java-projects\.zip$/)
+  assert.deepEqual(requests, Array(2).fill({ ...paidOrder, sessionId: checkoutId }))
+  await page.getByText('Payment verified. Your download has started.').waitFor()
+  const repeatedReturn = await context.newPage()
+  await repeatedReturn.goto(returnUrl + '#payment-complete').catch(error => { if (!repeatedReturn.isClosed()) throw error })
+  if (!repeatedReturn.isClosed()) {
+    await repeatedReturn.getByText('Continue in your original Studio Pro tab.').waitFor()
+      .catch(error => { if (!repeatedReturn.isClosed()) throw error })
+    await repeatedReturn.close()
+  }
+  assert.equal(downloadCount.length, 1)
+  assert.equal(requests.length, 2)
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('heading', { name: 'Open your local Studio' }).waitFor()
   assert.equal((await page.request.get(origin + '/studio/api/state')).status(), 401)

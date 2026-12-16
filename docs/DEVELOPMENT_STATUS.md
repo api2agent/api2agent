@@ -408,3 +408,11 @@ The converter previously cleared the one-time launch value while retaining it in
 
 - Chromium first reproduced the sign-in screen after reloading the launched converter. The updated `studio_browser.mjs` passed reload and return navigation, checked that the imported workspace survived the round trip, and verified signed-out access denial. A separate run against the rebuilt CLI with Stripe Sandbox enabled passed the same navigation checks and both checkout return links.
 - `mvn -o -B -ntp verify` with `ProjectCheckoutTest,StudioBrowserFixture,StudioCorrectiveContractTest,StudioHttpTest` passed 23 JVM tests, 24 frontend tests and the packaged CLI integration. The npm runtime audit reported zero vulnerabilities.
+
+## Automatic Studio Pro download on 16 December 2026
+
+The Stripe success URL includes its Checkout Session ID. The local return page signals the original tab, which finds that tab's saved order and requests the verified export. The checkout closes after the ZIP starts. The return message carries only the session ID. The server validates payment, amount, currency and project selection before sending the archive.
+
+- Stripe Sandbox confirmed a £5 Checkout Session created by the packaged Studio. Chromium exercised the success URL after the original tab was reloaded. The checkout tab closed and the original tab downloaded the ZIP without a second click. The archive manifest contained all 19 Petstore operations.
+- The focused Maven reactor build passed the Studio HTTP, payment, refund and frontend tests and rebuilt the executable CLI.
+- The packaged Chromium suite verified cancellation, an unmatched return, retry while the payment was pending, automatic checkout closure and ZIP delivery, and a duplicate return that did not start another download. The npm runtime audit and staged secret scan passed.

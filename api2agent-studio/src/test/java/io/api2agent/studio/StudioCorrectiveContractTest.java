@@ -97,6 +97,8 @@ class StudioCorrectiveContractTest {
             assertEquals("gbp", stripeForm.get().get("line_items[0][price_data][currency]"));
             assertEquals("card", stripeForm.get().get("allowed_payment_method_types[0]"));
             assertFalse(stripeForm.get().containsKey("payment_method_types[0]"));
+            assertTrue(stripeForm.get().get("success_url").endsWith("/studio/payment?session_id={CHECKOUT_SESSION_ID}#payment-complete"));
+            assertTrue(stripeForm.get().get("cancel_url").endsWith("/studio/payment#payment-cancelled"));
             request.put("sessionId", receipt.path("sessionId").asText());
             assertEquals(402, browser.request("POST", "/examples.zip", request.toString(), true).statusCode());
             status.set("paid");
