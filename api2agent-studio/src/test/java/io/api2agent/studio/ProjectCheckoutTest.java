@@ -3,6 +3,7 @@ package io.api2agent.studio;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -39,13 +40,47 @@ class ProjectCheckoutTest {
         var stripe = new StripeFixture();
         var checkout = new ProjectCheckout(false, stripe::send);
         byte[] zip = {1, 2, 3};
-        assertArrayEquals(zip, checkout.deliver("cs_test_fixture", "project", "order", () -> zip).archive());
+        var initial = checkout.deliver("cs_test_fixture", "project", "order", () -> zip);
+        assertArrayEquals(zip, initial.archive());
+        assertEquals(2, initial.downloadsRemaining());
         var restarted = new ProjectCheckout(false, stripe::send);
         assertEquals(RETRY_DOWNLOAD, restarted.deliver("cs_test_fixture", "project", "order", ProjectCheckoutTest::broken).status());
-        assertArrayEquals(zip, restarted.deliver("cs_test_fixture", "project", "order", () -> zip).archive());
+        var repeat = restarted.deliver("cs_test_fixture", "project", "order", () -> zip);
+        assertArrayEquals(zip, repeat.archive());
+        assertEquals(1, repeat.downloadsRemaining());
         assertTrue(stripe.refundKeys.isEmpty());
         stripe.refundedAmount = 500;
         assertEquals(REFUNDED, restarted.deliver("cs_test_fixture", "project", "order", () -> fail()).status());
+    }
+
+    @Test
+    void reservesEachDownloadOnceAcrossInstances() throws Exception {
+        var stripe = new StripeFixture();
+        stripe.timeoutAfterRecording = true;
+        var first = new ProjectCheckout(false, stripe::send);
+        var second = new ProjectCheckout(false, stripe::send);
+        byte[] zip = {1, 2, 3};
+
+        assertThrows(IOException.class, () -> first.deliver("cs_test_fixture", "project", "order", () -> {
+            assertEquals(2, second.deliver("cs_test_fixture", "project", "order", () -> zip).downloadsRemaining());
+            return zip;
+        }));
+        assertEquals(1, first.deliver("cs_test_fixture", "project", "order", () -> zip).downloadsRemaining());
+        assertEquals(0, second.deliver("cs_test_fixture", "project", "order", () -> zip).downloadsRemaining());
+        assertEquals(DOWNLOAD_LIMIT_REACHED,
+                new ProjectCheckout(false, stripe::send).deliver("cs_test_fixture", "project", "order", () -> fail()).status());
+    }
+
+    @Test
+    void countsAPreviouslyPreparedLegacyArchiveAsTheFirstDownload() throws Exception {
+        var stripe = new StripeFixture();
+        stripe.metadata.put("api2agent_fulfillment", "prepared");
+        var checkout = new ProjectCheckout(false, stripe::send);
+        byte[] zip = {1, 2, 3};
+
+        assertEquals(1, checkout.deliver("cs_test_fixture", "project", "order", () -> zip).downloadsRemaining());
+        assertEquals(0, checkout.deliver("cs_test_fixture", "project", "order", () -> zip).downloadsRemaining());
+        assertEquals(DOWNLOAD_LIMIT_REACHED, checkout.deliver("cs_test_fixture", "project", "order", () -> fail()).status());
     }
 
     private static byte[] broken() throws IOException {
@@ -55,17 +90,27 @@ class ProjectCheckoutTest {
     private static class StripeFixture {
         boolean paid = true;
         boolean timeoutAfterRefund;
+        boolean timeoutAfterRecording;
         int refundedAmount;
-        String fulfillment = "";
         ObjectNode refund;
+        final Map<String, String> metadata = new HashMap<>();
+        final Map<String, Map<String, String>> writes = new HashMap<>();
         final ArrayList<String> refundKeys = new ArrayList<>();
 
         ObjectNode send(String path, Map<String, String> form, String key) throws IOException {
             return switch (path) {
                 case "/checkout/sessions/cs_test_fixture?expand[]=payment_intent.latest_charge" -> session();
                 case "/payment_intents/pi_fixture" -> {
-                    fulfillment = form.get("metadata[api2agent_fulfillment]");
-                    yield JSON.createObjectNode().put("id", "pi_fixture");
+                    var previous = writes.putIfAbsent(key, Map.copyOf(form));
+                    if (previous != null && !previous.equals(form)) throw new IOException("Slot already recorded for another attempt");
+                    form.forEach((name, value) -> metadata.put(name.substring(9, name.length() - 1), value));
+                    if (timeoutAfterRecording) {
+                        timeoutAfterRecording = false;
+                        throw new IOException("Timed out after recording download");
+                    }
+                    var intent = JSON.createObjectNode().put("id", "pi_fixture");
+                    intent.set("metadata", JSON.valueToTree(metadata));
+                    yield intent;
                 }
                 case "/refunds?payment_intent=pi_fixture&limit=1" -> {
                     var result = JSON.createObjectNode();
@@ -93,7 +138,7 @@ class ProjectCheckoutTest {
             session.putObject("metadata").put("project", "project").put("order", "order");
             var intent = session.putObject("payment_intent").put("id", "pi_fixture").put("status", "succeeded");
             intent.putObject("latest_charge").put("amount_refunded", refundedAmount);
-            intent.putObject("metadata").put("api2agent_fulfillment", fulfillment);
+            intent.set("metadata", JSON.valueToTree(metadata));
             return session;
         }
     }

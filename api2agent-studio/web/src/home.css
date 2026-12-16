@@ -617,7 +617,6 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
   .editor-button span { display: none; }
 }
 @media (max-width: 800px) {
-  .layout-text { display: none; }
   .bench-bottom { padding-inline: 12px; }
 }
 @media (max-width: 540px) {

@@ -531,6 +531,7 @@ final class StudioEndpoint extends HttpServlet {
             case REFUND_RETRY -> error(response, 503, "REFUND_RETRY", "Studio could not prepare your project or confirm the refund. Check the refund status again.");
             case REFUND_FAILED -> error(response, 502, "REFUND_FAILED", "Stripe could not complete the refund. Contact the Studio operator with your Stripe receipt.");
             case RETRY_DOWNLOAD -> error(response, 503, "PROJECT_DOWNLOAD_RETRY", "Studio could not prepare the repeat download. Retry with your existing payment.");
+            case DOWNLOAD_LIMIT_REACHED -> error(response, 409, "DOWNLOAD_LIMIT_REACHED", "All 3 downloads for this payment have been used.");
         }
         if (delivery.status() != ProjectCheckout.DeliveryStatus.READY) return;
         if (!boundary.permits(admin, session.guard(), csrf)) {
@@ -539,6 +540,7 @@ final class StudioEndpoint extends HttpServlet {
         }
         response.setContentType("application/zip");
         response.setHeader("Content-Disposition", "attachment; filename=api2agent-projects.zip");
+        response.setHeader("X-Project-Downloads-Remaining", Integer.toString(delivery.downloadsRemaining()));
         response.setContentLength(delivery.archive().length);
         response.getOutputStream().write(delivery.archive());
     }

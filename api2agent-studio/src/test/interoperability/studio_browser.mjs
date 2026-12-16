@@ -71,6 +71,7 @@ try {
   const originalCode = await generated.textContent()
   for (const layout of ['Stacked', 'Side by side']) {
     await page.getByRole('radio', { name: layout, exact: true }).check()
+    assert.equal((await page.locator('.layout-choice label').allTextContents()).join('').trim(), '')
     const inputBox = await source.boundingBox()
     const outputBox = await generated.boundingBox()
     if (layout === 'Stacked') {
@@ -706,7 +707,10 @@ paths:
     if (requests.length === 1) {
       await route.fulfill({ status: 402, json: { code: 'PAYMENT_REQUIRED', message: 'Payment is processing.' } })
     } else {
-      await route.fulfill({ contentType: 'application/zip', body: Buffer.from('504b0506' + '00'.repeat(18), 'hex') })
+      await route.fulfill({
+        contentType: 'application/zip', headers: { 'X-Project-Downloads-Remaining': String(4 - requests.length) },
+        body: Buffer.from('504b0506' + '00'.repeat(18), 'hex'),
+      })
     }
   })
   await context.route(checkoutUrl, route => route.fulfill({ contentType: 'text/html', body:
@@ -747,6 +751,24 @@ paths:
   }
   assert.equal(downloadCount.length, 1)
   assert.equal(requests.length, 2)
+  await page.getByText('2 downloads remaining', { exact: true }).waitFor()
+  const repeatDownload = page.getByRole('button', { name: 'Download project again', exact: true })
+  const secondZip = page.waitForEvent('download')
+  await repeatDownload.click()
+  await secondZip
+  await page.getByText('1 download remaining', { exact: true }).waitFor()
+  const thirdZip = page.waitForEvent('download')
+  await repeatDownload.click()
+  await thirdZip
+  const exhausted = page.getByRole('button', { name: 'Download limit reached', exact: true })
+  await exhausted.waitFor()
+  assert.ok(await exhausted.isDisabled())
+  assert.equal(downloadCount.length, 3)
+  await page.getByRole('combobox', { name: 'Export language' }).selectOption('python')
+  await checkoutButton.waitFor()
+  await page.getByRole('combobox', { name: 'Export language' }).selectOption('java')
+  assert.ok(await exhausted.isDisabled())
+  assert.equal(requests.length, 4)
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('heading', { name: 'Open your local Studio' }).waitFor()
   assert.equal((await page.request.get(origin + '/studio/api/state')).status(), 401)
