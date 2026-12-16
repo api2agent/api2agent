@@ -671,3 +671,21 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   .editor { transition: none; }
 }
+
+.website .home-hero { grid-template-columns: 1fr 1fr; min-height: 128px; }
+.website .home-hero h1 { max-width: none; }
+.local-note { display: inline-flex; align-items: center; gap: 6px; color: #275951; font-size: .84rem; font-weight: 600; }
+.local-note svg { width: 18px; height: 18px; }
+.website .home-actions { gap: 16px; }
+.website .home-footer a { color: var(--violet); }
+@media (max-width: 800px) {
+  .website .home-hero { grid-template-columns: 1fr; }
+  .website .hero-copy { padding-bottom: 0; }
+  .website .bridge-art { justify-self: center; }
+  .website .consulting-link { margin-top: 2px; }
+}
+@media (max-width: 450px) {
+  .website .home-actions { gap: 7px; }
+  .website .home-wordmark { display: none; }
+  .local-note { font-size: .76rem; }
+}

@@ -1,5 +1,24 @@
 # Deployment and distribution
 
+## Browser-only website preview
+
+Run the following from `api2agent-studio/web` with the Node version specified in package.json.
+
+```sh
+npm ci
+npm run check
+npm run build:website
+npm run preview:website
+```
+
+Open http://127.0.0.1:4173/ and stop the preview with Ctrl+C. The standalone output is `website/dist`. The regular Studio build in `dist` requires the local Java service and must remain private.
+
+The website processes OpenAPI 3.0 and 3.1 files of up to 64 KiB and 256 operations in memory. It accepts a subset of parameter and body schemas and local references. Review diagnostics and the generated request before running a project. Browser conversion uses its own parser and the same project templates as Studio. A valid document can produce different eligibility results in the two builds.
+
+The public build excludes administrative features, Stripe and the local session flow. Its contact form only prepares an email draft. No production deployment or account activation is part of the preview command.
+
+Run `node ../src/test/interoperability/website.mjs http://127.0.0.1:4173/ PLAYWRIGHT_MODULE CHROME_EXECUTABLE OUTPUT_DIRECTORY [PETSTORE_JSON]` with absolute paths to the Playwright entry point, browser, an existing output directory and optionally the 19-operation Petstore document. The check blocks network requests after loading the example.
+
 ## Planned interfaces
 
 `api2agent init openapi.yaml`, `api2agent doctor`, `api2agent serve`, `api2agent export --target docker`, `api2agent demo`, `api2agent studio`. Names and flags are proposed; freeze after SPEC-001/008. Interactive and non-interactive workflows; no mandatory local Java/Node for container. Runtime reads configuration and resolves secret refs, no source compilation. Versioned immutable images, pin digest for production. Proposed GHCR namespace `ghcr.io/api2agent/api2agent`; not verified or published.

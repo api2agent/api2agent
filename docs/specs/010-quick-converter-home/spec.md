@@ -54,6 +54,15 @@ The homepage header shows **Support API2Agent** beside **Studio Pro**. It defaul
 
 Verify both delivery options with synthetic input, including reserved URL characters. Check keyboard navigation, clipboard fallback and draft isolation in the packaged browser fixture without sending email.
 
+## Static website
+
+| ID | Acceptance |
+| --- | --- |
+| SPEC-010/AC18 | The free public build for api2agents.com converts pasted or uploaded OpenAPI 3 JSON and YAML entirely in the browser. Reuse the native project templates for all six languages and both protocols. The downloaded ZIP includes the previewed file, a request, dependencies and local setup instructions. Preserve the local build and its administrative boundary. |
+| SPEC-010/AC19 | Do not publish the Studio administration UI, server configuration, test checkout or credentials. Do not call any source, external reference or conversion service from this page. Limit input size, reference expansion and nesting. Reject unsupported operations with diagnostics. Keep credentials outside generated source. The public page provides the consulting contact and has no payment controls until a live payment service is available. |
+
+Build a separate static entry, validate the generated files and security headers, and run the browser suite with network requests blocked after startup. Check the public domain and support route after deployment.
+
 ## Run an example
 
 Paste or upload OpenAPI, select a protocol and language, then choose a read operation below the code. Download the project and unzip it. The README lists the required toolchain, upstream settings and run command. Start the upstream service first if the document uses a loopback URL.
