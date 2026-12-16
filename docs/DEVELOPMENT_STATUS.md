@@ -393,3 +393,11 @@ SPEC-007/AC16–AC17 cover the primary £5 checkout action and paid project deli
 - `mvn -o -B -ntp verify` with `ProjectCheckoutTest,StudioCorrectiveContractTest,QuickOperationCoverageTest,HomepageSettingsTest` and `surefire.failIfNoSpecifiedTests=false` verifies the paid ZIP, payment amount and selection checks, refund recovery, and repeat downloads with a simulated Stripe provider. The runtime npm dependency audit found zero vulnerabilities.
 - An independent Chromium run verified the centered primary action, separate checkout tab, blocked unpaid download and exact contents of the paid Petstore ZIP after one of 19 operations was deselected. The staged Gitleaks scan found no secrets.
 - Provider activation requires a valid secret key from the Api2Agent sandbox. No Stripe payment or refund was submitted during development verification.
+
+## Stripe sandbox verification on 16 December 2026
+
+The first sandbox request identified an incompatible Checkout Session parameter. Studio now pins Stripe API version `2026-11-18.endive` and uses `allowed_payment_method_types` to allow card payments.
+
+- `mvn -o -B -ntp verify` with `ProjectCheckoutTest,StudioCorrectiveContractTest` and `surefire.failIfNoSpecifiedTests=false` passed and rebuilt the executable CLI archive.
+- Stripe Sandbox confirmed two £5 payments on Checkout Sessions created by Studio. The unpaid export requests returned HTTP 402. The first payment unlocked an A2A Java ZIP whose manifest contained all 19 Petstore operations. The second used a controlled archive failure after payment. Stripe confirmed one full refund of 500 GBP pence, and another download attempt returned HTTP 410 without issuing a duplicate refund.
+- The verification used Stripe's test payment fixture and injected the archive failure in a temporary Studio test instance. The released checkout and refund service handled the Stripe calls.
