@@ -431,3 +431,11 @@ SPEC-010/AC16 and AC17 add a quote request to the converter hero. Visitors choos
 - The browser regression first failed on the missing consulting action. The packaged Chrome run of `studio_browser.mjs` checked both service options, draft encoding, clipboard and manual copy, keyboard focus, dismissal and workspace isolation. Accessibility checks passed on ten screens. The dialog fit widths from 320 through 1440 px.
 - `mvn -o -B -ntp verify -Dtest=StudioHttpTest,HomepageSettingsTest,StudioCorrectiveContractTest,ProjectCheckoutTest -Dsurefire.failIfNoSpecifiedTests=false` passed 26 Studio tests, 24 frontend tests and the CLI integration test. The runtime npm audit reported zero vulnerabilities.
 - Before public promotion, provision and verify mail delivery for `support@api2agents.com`. DNS checks returned no MX, A or AAAA records for the domain. No message was sent during verification.
+
+## Static website preview on 16 December 2026
+
+SPEC-010/AC18 and AC19 introduce the [standalone build](DEPLOYMENT.md#browser-only-website-preview). The initial build command failed because the website target was absent. The final preview served the converter on loopback with connections disabled by CSP and returned 404 for the Studio state endpoint. The browser parser supports a subset of the Java converter's input shapes.
+
+- `npm run check`, `npm run build:website`, `npm run build`, `npm test` (24 tests) and `npm audit` passed. The static output contains eight files. The single Gitleaks match in the website bundle was the public golang.org/x/oauth2 v0.35.0 module checksum in go.sum.
+- The Chrome website suite passed with connections blocked after the first render. It checked JSON, YAML, rejected references, contact, mobile layout, preview and ZIP agreement for six languages and both protocols, and all 19 Petstore operations in MCP Rust. The two downloaded Java example projects passed `mvn -o compile`. Other project runtimes were not exercised in this check.
+- Cloudflare reported the support route active and the three MX records resolved. Mail delivery was not tested. Website publication was deferred by the maintainer. Production payments remain inactive pending Stripe onboarding and a server-side payment service. Recheck public DNS and TLS only after deployment is authorized.

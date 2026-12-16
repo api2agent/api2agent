@@ -8,10 +8,11 @@ import { Consulting } from './consulting'
 import { Highlight, SourceEditor } from './editor-syntax'
 import { formatJson, maxEditorBytes } from './json-format'
 import { StudioIcon } from './studio-icons'
-import agents from './agents.png?no-inline'
 import swaggerIcon from './swagger.png?no-inline'
 import './home.css'
 
+const website = import.meta.env.MODE === 'website'
+const agents = website ? '' : (await import('./agents.png?no-inline')).default
 const example = {
   filename: 'example.json',
   source: `{
@@ -116,6 +117,7 @@ function Home() {
   const empty = !input.source.trim()
 
   useEffect(() => {
+    if (website) return
     const bootstrap = studioBootstrap()
     if (bootstrap) startingSession.current = openStudioSession(bootstrap).catch(() => undefined)
   }, [])
@@ -133,7 +135,8 @@ function Home() {
       try {
         if (new TextEncoder().encode(input.source).length > maxBytes) throw new Error('Use an OpenAPI document up to 64 KiB.')
         const body = { ...input, protocol, language, operation }
-        const data = await studioRequest<QuickConversion>('/quick-convert', { method: 'POST', body })
+        const data = website ? (await import('./browser-converter')).convert(body)
+          : await studioRequest<QuickConversion>('/quick-convert', { method: 'POST', body })
         if (active) {
           setAvailable({ input, protocol, data })
           setResponse({ input, protocol, language, operation, data })
@@ -231,7 +234,7 @@ function Home() {
     downloadExample(conversion.project, protocol.toLowerCase() + '-' + language + '-agent.zip')
   }
 
-  return <main className="home">
+  return <main className={website ? 'home website' : 'home'}>
     <header className="home-header">
       <a className="home-brand" href="/" aria-label="API2Agent home"><span className="home-mark"><StudioIcon name="a2a" /></span><span className="home-wordmark">API2Agent</span></a>
       <div className="home-actions">
@@ -239,11 +242,12 @@ function Home() {
           target="_blank" rel="noopener noreferrer" aria-label="Star API2Agent on GitHub">
           <StudioIcon name="github" /> Star
         </a>
-        {donationLink && <a className="support-button" href={donationLink} target="_blank" rel="noopener noreferrer"
+        {!website && donationLink && <a className="support-button" href={donationLink} target="_blank" rel="noopener noreferrer"
           title={donationLink.startsWith('https://buy.stripe.com/test_') ? 'Stripe test checkout' : undefined}>
           <StudioIcon name="heart" />Support API2Agent
         </a>}
-        <button className="pro-button" type="button" onClick={() => void openStudio()}>Studio Pro <StudioIcon name="chevron" /></button>
+        {website ? <span className="local-note"><StudioIcon name="shield" />Runs in your browser</span>
+          : <button className="pro-button" type="button" onClick={() => void openStudio()}>Studio Pro <StudioIcon name="chevron" /></button>}
       </div>
     </header>
     <section className="home-hero" aria-labelledby="home-title">
@@ -251,10 +255,10 @@ function Home() {
         <h1 id="home-title">Turn an API into an agent</h1>
         <Consulting />
       </div>
-      <div className="agent-scene" key={protocol} aria-hidden="true">
+      {!website && <div className="agent-scene" key={protocol} aria-hidden="true">
         <img src={agents} alt="" width="300" height="124" />
         <span className="agent-streams" />
-      </div>
+      </div>}
       <HeroArt protocol={protocol} />
     </section>
     <section className="workbench" aria-label="Quick converter">
@@ -411,7 +415,7 @@ function Home() {
     </section>
     <footer className="home-footer">
       Copyright © 2026 Api2Agent. All rights reserved.
-      <CookiePreferences />
+      {website ? <a href="/licenses.txt"> Open source licenses</a> : <CookiePreferences />}
     </footer>
   </main>
 }

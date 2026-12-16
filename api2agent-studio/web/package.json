@@ -3,15 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "scripts": {
     "check": "tsc -p tsconfig.json",
     "test": "tsc -p tsconfig.test.json && node --test test/*.test.mjs",
-    "build": "vite build"
+    "build": "vite build",
+    "build:website": "vite build website --mode website && node website/package.mjs",
+    "preview:website": "vite preview website --host 127.0.0.1 --port 4173 --strictPort"
   },
   "dependencies": {
+    "fflate": "0.8.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

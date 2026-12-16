@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict'
+import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+
+const [url, playwright, executablePath, output, petstore] = process.argv.slice(2)
+const { chromium } = await import(pathToFileURL(playwright))
+const { strFromU8, unzipSync } = createRequire(new URL('../../../web/package.json', import.meta.url))('fflate')
+const browser = await chromium.launch({ executablePath })
+try {
+  const page = await browser.newPage()
+  const requests = []
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(url)
+  await page.locator('.code-surface').waitFor({ timeout: 10000 })
+  await page.route('**/*', route => {
+    requests.push(new URL(route.request().url()).origin)
+    return route.abort()
+  })
+  assert.equal(await page.getByText('Studio Pro', { exact: true }).count(), 0)
+  assert.equal(await page.locator('a[href*="stripe.com"]').count(), 0)
+  await page.getByRole('button', { name: /A2A consulting/ }).click()
+  await page.getByText('support@api2agents.com', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  const source = page.getByRole('textbox', { name: 'OpenAPI document' })
+  const example = await source.inputValue()
+  const spec = JSON.parse(example)
+  spec.paths = { '/orders/{id}': { get: { ...spec.paths['/health'].get, operationId: 'lookupOrder',
+    parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }] } } }
+  await source.fill(JSON.stringify(spec))
+  for (const protocol of ['A2A', 'MCP']) {
+    await page.getByRole('radio', { name: protocol, exact: true }).check()
+    for (const language of ['Java', 'Python', 'Node.js', 'go', 'dotnet', 'rust']) {
+      if (language === language.toLowerCase()) await page.getByLabel('More languages').selectOption(language)
+      else await page.getByRole('radio', { name: language, exact: true }).check()
+      const preview = page.locator('.code-surface').filter({ hasText: 'lookupOrder' })
+      await preview.waitFor()
+      const download = page.waitForEvent('download')
+      await page.getByRole('button', { name: 'Download project' }).click()
+      const file = await download
+      const path = join(output, file.suggestedFilename())
+      await file.saveAs(path)
+      const entries = unzipSync(await readFile(path))
+      const sources = Object.values(entries).map(data => strFromU8(data))
+      assert.ok(sources.includes(await preview.textContent()))
+      assert.doesNotMatch(sources.join(''), /@@[A-Z_]+@@/)
+      assert.ok(entries['README.md'])
+      assert.match(strFromU8(entries['request.json']), /lookupOrder/)
+    }
+  }
+  await page.getByLabel('OpenAPI file').setInputFiles({ name: 'spec.yaml', mimeType: 'text/yaml',
+    buffer: Buffer.from("openapi: 3.0.3\ninfo: {title: Public, version: '1'}\npaths:\n  /ping:\n    get:\n      operationId: publicPing\n      responses:\n        '204': {description: OK}\n") })
+  await page.locator('.code-surface').filter({ hasText: 'publicPing' }).waitFor()
+  for (const ref of ['https://example.test/file', '#/paths/~1orders~1{id}/get/parameters/0/schema']) {
+    spec.paths['/orders/{id}'].get.parameters[0].schema = { $ref: ref }
+    await source.fill(JSON.stringify(spec))
+    await page.locator('.code-empty').filter({ hasText: /unavailable|No available/ }).waitFor()
+    assert.ok(await page.getByRole('button', { name: 'Download project' }).isDisabled())
+  }
+  if (petstore) {
+    await source.fill(await readFile(petstore, 'utf8'))
+    await page.getByText('19 discovered · 19 available · 0 excluded').waitFor({ timeout: 5000 })
+    for (const option of await page.getByLabel('Example operation').locator('option').all()) {
+      const id = await option.getAttribute('value')
+      await page.getByLabel('Example operation').selectOption(id)
+      await page.locator('.code-surface').filter({ hasText: id }).waitFor()
+    }
+  }
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }
+  assert.deepEqual(errors, [])
+  assert.deepEqual(requests, [])
+  console.log('Offline browser conversion, archives, contact, input rejection and layout passed.')
+} finally {
+  await browser.close()
+}
