@@ -560,6 +560,7 @@ final class StudioEndpoint extends HttpServlet {
                     <!doctype html><html lang="en"><meta charset="utf-8"><title>Studio Pro checkout</title>
                     <h1>Return to Studio Pro</h1>
                     <p>Go back to the original Studio Pro tab and select Verify payment and download.</p>
+                    <p><a href="/studio/">Open Studio Pro</a> · <a href="/">Back to converter</a></p>
                     """);
             return;
         }

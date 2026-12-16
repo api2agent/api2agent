@@ -15,6 +15,7 @@ interface RequestOptions {
   body?: unknown
   csrf?: string
   connectionFailure?: string
+  signal?: AbortSignal
 }
 
 async function studioResponse(endpoint: string, options: RequestOptions, accept: string): Promise<Response> {
@@ -26,6 +27,7 @@ async function studioResponse(endpoint: string, options: RequestOptions, accept:
     response = await fetch(`/studio/api${endpoint}`, {
       method: options.method ?? 'GET', headers, credentials: 'same-origin', mode: 'same-origin',
       cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+      signal: options.signal,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     })
   } catch {
@@ -139,12 +141,29 @@ export async function downloadExamples(order: ProjectOrder, receipt: ProjectRece
   const archive = await response.blob().catch(() => { throw new StudioConnectionError(interrupted) })
   download(archive, 'api2agent-' + order.protocol.toLowerCase() + '-' + order.language + '-projects.zip')
 }
-export function takeBootstrap(): string | null {
-  const fragment = new URLSearchParams(window.location.hash.slice(1))
-  if (!fragment.has('bootstrap')) return null
-  const bootstrap = fragment.get('bootstrap')
-  window.history.replaceState(null, '', window.location.pathname + window.location.search)
-  return bootstrap
+export function studioBootstrap(): string | null {
+  return new URLSearchParams(window.location.hash.slice(1)).get('bootstrap')
+}
+
+export async function openStudioSession<T>(bootstrap: string): Promise<T> {
+  function clearBootstrap() {
+    if (studioBootstrap() === bootstrap) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+    }
+  }
+  try {
+    const state = await studioRequest<T>('/session', {
+      method: 'POST', body: { bootstrap }, signal: AbortSignal.timeout(5000),
+    }).catch(async failure => {
+      if (!(failure instanceof StudioConnectionError) && !(failure instanceof StudioError && failure.status === 401)) throw failure
+      return studioRequest<T>('/state', { signal: AbortSignal.timeout(5000) }).catch(() => { throw failure })
+    })
+    clearBootstrap()
+    return state
+  } catch (failure) {
+    if (failure instanceof StudioError && failure.status === 401) clearBootstrap()
+    throw failure
+  }
 }
 
 export function downloadConfiguration(configuration: unknown) {
