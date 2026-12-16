@@ -21,6 +21,8 @@ export function ProjectExport({ checkout, mappings, busy, checkoutEnabled, testa
   const saved = orders.find(({ order }) => order.protocol === protocol && order.language === language
     && order.operations.length === selected.size && order.operations.every(operation => selected.has(operation)))
   const receipt = saved?.receipt
+  const remaining = saved?.downloadsRemaining
+  const exhausted = remaining === 0
 
   return <section className="studio-export" aria-labelledby={id + '-title'}>
     <h3 id={id + '-title'}>Select operations to export</h3>
@@ -62,10 +64,12 @@ export function ProjectExport({ checkout, mappings, busy, checkoutEnabled, testa
       </div>
       <div className="project-checkout">
         {saved && receipt ? <>
-          <button className="button primary project-checkout-button" type="button" onClick={() => void checkout.download(saved)}>
-            <StudioIcon name="download" /> {working ? 'Checking with Stripe…' : saved.refund ? 'Check refund status'
+          <button className="button primary project-checkout-button" type="button" disabled={exhausted} onClick={() => void checkout.download(saved)}>
+            <StudioIcon name="download" /> {exhausted ? 'Download limit reached' : working ? 'Checking with Stripe…' : saved.refund ? 'Check refund status'
               : saved.downloaded ? 'Download project again' : 'Verify payment and download'}
           </button>
+          {remaining !== undefined && <p role="status">{exhausted ? 'All 3 downloads used.'
+            : remaining === 1 ? '1 download remaining' : `${remaining} downloads remaining`}</p>}
           {!saved.refund && !saved.downloaded && <p><a href={receipt.url} target="_blank" rel="noopener noreferrer">Open Stripe checkout</a>
             {' · '}Your download starts after payment.</p>}
         </> : <>
@@ -75,7 +79,7 @@ export function ProjectExport({ checkout, mappings, busy, checkoutEnabled, testa
             <StudioIcon name="download" /> {working ? 'Opening Stripe checkout…'
               : `Download project with ${selected.size === ids.length ? 'all' : 'selected'} operations — £5 checkout`}
           </button>
-          <p>{checkoutEnabled ? 'Includes an operation index, setup instructions and configuration templates.'
+          <p>{checkoutEnabled ? 'Includes 3 downloads for this selection, with an operation index and setup instructions.'
             : 'Checkout is unavailable on this Studio instance.'}</p>
         </>}
       </div>

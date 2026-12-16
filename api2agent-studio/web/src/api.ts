@@ -140,6 +140,8 @@ export async function downloadExamples(order: ProjectOrder, receipt: ProjectRece
   const response = await studioResponse('/examples.zip', { method: 'POST', csrf, body, connectionFailure: interrupted }, 'application/zip')
   const archive = await response.blob().catch(() => { throw new StudioConnectionError(interrupted) })
   download(archive, 'api2agent-' + order.protocol.toLowerCase() + '-' + order.language + '-projects.zip')
+  const remaining = response.headers.get('X-Project-Downloads-Remaining')
+  return remaining !== null && /^[0-2]$/.test(remaining) ? Number(remaining) : undefined
 }
 export function studioBootstrap(): string | null {
   return new URLSearchParams(window.location.hash.slice(1)).get('bootstrap')

@@ -267,7 +267,7 @@ function Home() {
           {(['columns', 'rows'] as const).map(item => <label key={item} title={layouts[item]}>
             <input type="radio" name="layout" aria-label={layouts[item]} checked={activeLayout === item}
               onChange={() => setLayout(item)} />
-            <span><StudioIcon name={item} /><span className="layout-text">{layouts[item]}</span></span>
+            <span><StudioIcon name={item} /></span>
           </label>)}
         </fieldset>
       </div>

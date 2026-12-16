@@ -416,3 +416,10 @@ The Stripe success URL includes its Checkout Session ID. The local return page s
 - Stripe Sandbox confirmed a £5 Checkout Session created by the packaged Studio. Chromium exercised the success URL after the original tab was reloaded. The checkout tab closed and the original tab downloaded the ZIP without a second click. The archive manifest contained all 19 Petstore operations.
 - The focused Maven reactor build passed the Studio HTTP, payment, refund and frontend tests and rebuilt the executable CLI.
 - The packaged Chromium suite verified cancellation, an unmatched return, retry while the payment was pending, automatic checkout closure and ZIP delivery, and a duplicate return that did not start another download. The npm runtime audit and staged secret scan passed.
+
+## Paid project download limit on 16 December 2026
+
+The converter displays its existing layout icons with accessible radio labels and tooltips. Studio Pro includes three downloads for a paid project configuration. Stripe PaymentIntent metadata records each authorized transfer. Changes to the document, origin, selected operations, protocol or language require the payment for that configuration. A legacy prepared payment starts with one recorded download.
+
+- The HTTP regression first failed because the server did not return download availability. The final Maven reactor build passed 25 Studio JVM tests, 24 frontend tests and the packaged CLI integration. The checkout tests cover durable counting, concurrent reservations, refunds and retry after an ambiguous Stripe response.
+- Chromium verified both icon-only layouts, the automatic first download, two repeat downloads, the disabled action after the third, and the checkout action for a changed language. The Stripe sandbox confirmed an actual £5 test payment, three authorized transfers and HTTP 409 on the fourth request. That payment also rejected changes to the language, protocol and operation selection. The npm runtime audit reported zero vulnerabilities.

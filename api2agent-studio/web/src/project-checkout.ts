@@ -6,7 +6,7 @@ import { additionalLanguages, primaryLanguages } from './quick-code'
 import type { SourceSummary } from './wizard-fields'
 
 export const checkoutLanguages = { ...primaryLanguages, ...additionalLanguages }
-type SavedOrder = { order: ProjectOrder; receipt?: ProjectReceipt; refund?: 'pending' | 'failed'; downloaded?: boolean }
+type SavedOrder = { order: ProjectOrder; receipt?: ProjectReceipt; refund?: 'pending' | 'failed'; downloaded?: boolean; downloadsRemaining?: number }
 const refundErrors = ['REFUND_PENDING', 'REFUND_RETRY', 'REFUND_FAILED']
 const retryableErrors = ['PAYMENT_REQUIRED', 'PAYMENT_UNAVAILABLE', 'SESSION_BUSY', 'STUDIO_BUSY', 'CHECKOUT_BUSY']
 
@@ -30,8 +30,7 @@ async function downloadPaidProject(order: ProjectOrder, receipt: ProjectReceipt,
   for (const delay of delays) {
     if (delay) await new Promise(resolve => window.setTimeout(resolve, delay))
     try {
-      await downloadExamples(order, receipt, csrf)
-      return
+      return await downloadExamples(order, receipt, csrf)
     } catch (error) {
       const retryable = error instanceof StudioConnectionError
         || error instanceof StudioError && retryableErrors.includes(error.code)
@@ -94,16 +93,20 @@ export function useProjectCheckout(csrf: string, source: SourceSummary | undefin
 
   async function download(saved: SavedOrder, automatic = false): Promise<boolean> {
     const { order, receipt } = saved
-    if (!key || !receipt || running.current) return false
+    if (!key || !receipt || saved.downloadsRemaining === 0 || running.current) return false
     startWork()
     try {
-      await downloadPaidProject(order, receipt, csrf, automatic)
-      updateOrder(order.orderToken, { ...saved, downloaded: true })
+      const downloadsRemaining = await downloadPaidProject(order, receipt, csrf, automatic)
+      updateOrder(order.orderToken, { ...saved, downloaded: true, downloadsRemaining })
       setMessage('Payment verified. Your download has started.')
       return true
     } catch (failure) {
       setError((failure as Error).message)
       if (!(failure instanceof StudioError)) return false
+      if (failure.code === 'DOWNLOAD_LIMIT_REACHED') {
+        updateOrder(order.orderToken, { ...saved, downloaded: true, downloadsRemaining: 0 })
+        return true
+      }
       if (failure.code === 'CHECKOUT_EXPIRED' || failure.code === 'CHECKOUT_REFUNDED') {
         updateOrder(order.orderToken)
         return failure.code === 'CHECKOUT_REFUNDED'

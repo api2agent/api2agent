@@ -11,24 +11,27 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 final class ProjectCheckout {
     private static final int PRICE_PENCE = 500;
+    private static final int DOWNLOAD_LIMIT = 3;
     private static final String API = "https://api.stripe.com/v1";
     private static final String API_VERSION = "2026-11-18.endive";
     private static final String SESSIONS = "/checkout/sessions";
     private static final String FULFILLMENT = "api2agent_fulfillment";
+    private static final String DOWNLOAD_SLOT = "api2agent_download_";
     private static final String PREPARED = "prepared";
     private static final String REFUND_REQUIRED = "refund_required";
     private static final System.Logger LOG = System.getLogger(ProjectCheckout.class.getName());
 
     record Receipt(String sessionId, URI url) {}
-    enum DeliveryStatus { READY, PENDING, EXPIRED, REFUNDED, REFUND_PENDING, REFUND_RETRY, REFUND_FAILED, RETRY_DOWNLOAD }
-    record Delivery(DeliveryStatus status, byte[] archive) {
+    enum DeliveryStatus { READY, PENDING, EXPIRED, REFUNDED, REFUND_PENDING, REFUND_RETRY, REFUND_FAILED, RETRY_DOWNLOAD, DOWNLOAD_LIMIT_REACHED }
+    record Delivery(DeliveryStatus status, byte[] archive, int downloadsRemaining) {
         Delivery(DeliveryStatus status) {
-            this(status, null);
+            this(status, null, 0);
         }
     }
 
@@ -109,31 +112,55 @@ final class ProjectCheckout {
         if (!payment.matches("pi_[A-Za-z0-9]{1,250}") || !"succeeded".equals(intent.path("status").asText()) || refunded < 0) {
             throw new IOException("Stripe did not return a confirmed payment.");
         }
-        String fulfillment = intent.path("metadata").path(FULFILLMENT).asText();
+        var metadata = intent.path("metadata");
+        String fulfillment = metadata.path(FULFILLMENT).asText();
         if (REFUND_REQUIRED.equals(fulfillment)) return refund(payment, refunded);
         if (refunded > 0) return new Delivery(DeliveryStatus.REFUNDED);
 
-        boolean prepared = PREPARED.equals(fulfillment);
+        int used = usedDownloads(metadata, fulfillment);
+        if (used >= DOWNLOAD_LIMIT) return new Delivery(DeliveryStatus.DOWNLOAD_LIMIT_REACHED);
         byte[] bytes;
         try {
             bytes = archive.prepare();
         } catch (IOException | RuntimeException failure) {
-            if (prepared) return new Delivery(DeliveryStatus.RETRY_DOWNLOAD);
+            if (used > 0) return new Delivery(DeliveryStatus.RETRY_DOWNLOAD);
             try {
-                mark(payment, REFUND_REQUIRED);
+                recordSlot(payment, 1, Map.of(FULFILLMENT, REFUND_REQUIRED));
             } catch (IOException unavailable) {
                 LOG.log(System.Logger.Level.WARNING, "Could not record the project archive failure for Stripe payment {0}.", payment);
+                return new Delivery(DeliveryStatus.REFUND_RETRY);
             }
             return refund(payment, refunded);
         }
-        if (!prepared) mark(payment, PREPARED);
-        return new Delivery(DeliveryStatus.READY, bytes);
+        int slot = used + 1;
+        recordSlot(payment, slot, Map.of(FULFILLMENT, PREPARED, DOWNLOAD_SLOT + slot, UUID.randomUUID().toString()));
+        return new Delivery(DeliveryStatus.READY, bytes, DOWNLOAD_LIMIT - slot);
     }
 
-    private void mark(String payment, String fulfillment) throws IOException {
-        var result = stripe.send("/payment_intents/" + payment, Map.of("metadata[" + FULFILLMENT + "]", fulfillment),
-                fulfillment + "-" + payment);
-        if (!payment.equals(result.path("id").asText())) throw new IOException("Unexpected Stripe payment update.");
+    private static int usedDownloads(JsonNode metadata, String fulfillment) {
+        for (int slot = DOWNLOAD_LIMIT; slot > 0; slot--) {
+            if (metadata.hasNonNull(DOWNLOAD_SLOT + slot)) return slot;
+        }
+        return PREPARED.equals(fulfillment) ? 1 : 0;
+    }
+
+    private void recordSlot(String payment, int slot, Map<String, String> markers) throws IOException {
+        var form = new TreeMap<String, String>();
+        markers.forEach((name, value) -> form.put("metadata[" + name + "]", value));
+        String key = "project-download-" + slot + "-" + StudioWorkspace.digest(payment.getBytes(StandardCharsets.US_ASCII));
+        var path = "/payment_intents/" + payment;
+        JsonNode result;
+        try {
+            result = stripe.send(path, form, key);
+        } catch (IOException failure) {
+            if (Thread.currentThread().isInterrupted()) throw failure;
+            result = stripe.send(path, form, key);
+        }
+        var metadata = result.path("metadata");
+        if (!payment.equals(result.path("id").asText())
+                || markers.entrySet().stream().anyMatch(entry -> !entry.getValue().equals(metadata.path(entry.getKey()).asText()))) {
+            throw new IOException("Unexpected Stripe payment update.");
+        }
     }
 
     private Delivery refund(String payment, int refunded) {

@@ -9,6 +9,7 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -64,6 +65,7 @@ class StudioCorrectiveContractTest {
         var stripeForm = new AtomicReference<Map<String, String>>();
         var status = new AtomicReference<>("unpaid");
         var cents = new AtomicInteger(500);
+        var intentMetadata = new HashMap<String, String>();
         var stripe = new ProjectCheckout(false, (path, form, idempotencyKey) -> {
             if (path.equals("/checkout/sessions")) {
                 stripeForm.set(form);
@@ -72,14 +74,18 @@ class StudioCorrectiveContractTest {
                         .put("url", "https://checkout.stripe.com/c/pay/cs_test_example");
             }
             if (path.equals("/payment_intents/pi_fixture")) {
-                return JSON.createObjectNode().put("id", "pi_fixture");
+                form.forEach((name, value) -> intentMetadata.put(name.substring(9, name.length() - 1), value));
+                var intent = JSON.createObjectNode().put("id", "pi_fixture");
+                intent.set("metadata", JSON.valueToTree(intentMetadata));
+                return intent;
             }
             assertEquals("/checkout/sessions/cs_test_example?expand[]=payment_intent.latest_charge", path);
             var checkout = JSON.createObjectNode().put("id", "cs_test_example").put("mode", "payment").put("status", "complete")
                     .put("livemode", false).put("amount_total", cents.get()).put("currency", "gbp")
                     .put("payment_status", status.get());
-            checkout.putObject("payment_intent").put("id", "pi_fixture").put("status", "succeeded")
-                    .putObject("latest_charge").put("amount_refunded", 0);
+            var intent = checkout.putObject("payment_intent").put("id", "pi_fixture").put("status", "succeeded");
+            intent.putObject("latest_charge").put("amount_refunded", 0);
+            intent.set("metadata", JSON.valueToTree(intentMetadata));
             if (stripeForm.get() != null) checkout.putObject("metadata").put("project", stripeForm.get().get("metadata[project]"))
                     .put("order", stripeForm.get().get("metadata[order]"));
             return checkout;
@@ -106,10 +112,15 @@ class StudioCorrectiveContractTest {
             assertEquals(402, browser.request("POST", "/examples.zip", request.toString(), true).statusCode());
             cents.set(500);
             assertEquals(402, browser.request("POST", "/examples.zip", request.deepCopy().put("language", "python").toString(), true).statusCode());
+            assertEquals(402, browser.request("POST", "/examples.zip", request.deepCopy().put("protocol", "MCP").toString(), true).statusCode());
+            var otherSelection = request.deepCopy();
+            otherSelection.putArray("operations").add("getExport");
+            assertEquals(402, browser.request("POST", "/examples.zip", otherSelection.toString(), true).statusCode());
             assertEquals(402, browser.request("POST", "/examples.zip", request.deepCopy()
                     .put("orderToken", "00000000000000000000000000000000").toString(), true).statusCode());
             var download = browser.download("/examples.zip", request.toString());
             assertEquals(200, download.statusCode());
+            assertEquals("2", download.headers().firstValue("X-Project-Downloads-Remaining").orElseThrow());
             var files = new HashMap<String, String>();
             try (var zip = new ZipInputStream(new ByteArrayInputStream(download.body()))) {
                 for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
@@ -118,6 +129,14 @@ class StudioCorrectiveContractTest {
             }
             assertEquals(1, files.keySet().stream().filter(name -> name.endsWith("/request.json")).count());
             assertEquals("getInventory", JSON.readTree(files.get("operations.json")).at("/operations/0/operationId").asText());
+            for (var remaining : List.of("1", "0")) {
+                var repeat = browser.download("/examples.zip", request.toString());
+                assertEquals(200, repeat.statusCode());
+                assertEquals(remaining, repeat.headers().firstValue("X-Project-Downloads-Remaining").orElseThrow());
+            }
+            var exhausted = browser.request("POST", "/examples.zip", request.toString(), true);
+            assertEquals(409, exhausted.statusCode());
+            assertEquals("DOWNLOAD_LIMIT_REACHED", JSON.readTree(exhausted.body()).path("code").asText());
         }
     }
 
