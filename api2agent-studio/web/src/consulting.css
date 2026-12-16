@@ -1,0 +1,114 @@
+.hero-copy { padding-block: 10px; }
+.consulting-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 5px 0;
+  border: none;
+  background: transparent;
+  color: #93f3de;
+  font-size: .9rem;
+  font-weight: 600;
+  text-align: left;
+}
+.consulting-link svg { width: 17px; height: 17px; flex-shrink: 0; }
+.consulting-link svg:last-child { width: 14px; }
+.consulting-link:hover { color: white; }
+.consulting-link:hover span { text-decoration: underline; text-underline-offset: 4px; }
+.consulting-link:focus-visible { outline-color: #93f3de; }
+
+body:has(.quote[open]) { overflow: hidden; }
+.quote {
+  width: min(510px, 100% - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: clamp(18px, 4vw, 30px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--ink);
+  background: #fffcff;
+  box-shadow: 0 24px 90px #140f2b4d;
+  overscroll-behavior: contain;
+}
+.quote::backdrop { background: #170e30a8; backdrop-filter: blur(4px); }
+.quote-close {
+  float: right;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -3px -4px 0 6px;
+  border-radius: 50%;
+  border: 0;
+  background: #eee8f6;
+  color: var(--ink);
+}
+.quote-close svg { width: 19px; }
+.quote-close:hover { background: #e1d4f3; }
+.quote h2 { margin: 0; font-size: clamp(1.25rem, 5vw, 1.65rem); letter-spacing: -.035em; line-height: 1.2; }
+.quote p { margin: 8px 0 0; color: var(--muted); font-size: .93rem; }
+.quote form { margin-top: 20px; }
+.quote fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.quote legend, .quote form > label { display: block; padding: 0; font-size: .9rem; font-weight: 650; }
+.quote form > label { margin-top: 14px; }
+.quote input { font: inherit; accent-color: var(--violet); }
+.quote-service {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 7px;
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: .82rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.quote-service:hover { border-color: #ac91d9; }
+.quote-service:has(:checked) { border-color: var(--violet); background: #f4efff; }
+.quote-service input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; }
+.quote-service strong { display: block; color: var(--ink); font-size: .9rem; }
+.quote input:not([type]), .quote textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 9px 11px;
+  border: 1px solid #cdbfdd;
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 400;
+  resize: vertical;
+}
+.quote input:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.quote textarea::placeholder { color: #726680; }
+.quote small, .quote form p { font-size: .8rem; color: var(--muted); }
+.quote form p { text-align: center; overflow-wrap: anywhere; }
+.quote-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.quote-actions a, .quote-actions button {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid #cdbfdd;
+  border-radius: 8px;
+  font-size: .9rem;
+  font-weight: 650;
+  text-decoration: none;
+  color: var(--ink);
+  background: #faf7fd;
+}
+.quote-actions svg { width: 17px; height: 17px; }
+.quote-actions a { flex-grow: 2; background: #372053; color: white; border-color: transparent; }
+.quote-actions a[href]:hover { background: #543480; }
+.quote-actions button:enabled:hover { background: #eee8f6; }
+.quote-actions :is(:disabled, [aria-disabled="true"]) { opacity: .55; }
+
+@media (max-width: 580px) {
+  .consulting-link { font-size: .8rem; gap: 4px; margin-top: 4px; }
+  .consulting-audience { display: none; }
+}

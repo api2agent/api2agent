@@ -423,3 +423,11 @@ The converter displays its existing layout icons with accessible radio labels an
 
 - The HTTP regression first failed because the server did not return download availability. The final Maven reactor build passed 25 Studio JVM tests, 24 frontend tests and the packaged CLI integration. The checkout tests cover durable counting, concurrent reservations, refunds and retry after an ambiguous Stripe response.
 - Chromium verified both icon-only layouts, the automatic first download, two repeat downloads, the disabled action after the third, and the checkout action for a changed language. The Stripe sandbox confirmed an actual £5 test payment, three authorized transfers and HTTP 409 on the fourth request. That payment also rejected changes to the language, protocol and operation selection. The npm runtime audit reported zero vulnerabilities.
+
+## A2A consulting requests on 16 December 2026
+
+SPEC-010/AC16 and AC17 add a quote request to the converter hero. Visitors choose turnkey delivery or a Forward Deployed Engineer and describe a task. The browser prepares a draft for the visitor to send or copy into webmail. Closing the dialog clears the form. No converter input or output is attached.
+
+- The browser regression first failed on the missing consulting action. The packaged Chrome run of `studio_browser.mjs` checked both service options, draft encoding, clipboard and manual copy, keyboard focus, dismissal and workspace isolation. Accessibility checks passed on ten screens. The dialog fit widths from 320 through 1440 px.
+- `mvn -o -B -ntp verify -Dtest=StudioHttpTest,HomepageSettingsTest,StudioCorrectiveContractTest,ProjectCheckoutTest -Dsurefire.failIfNoSpecifiedTests=false` passed 26 Studio tests, 24 frontend tests and the CLI integration test. The runtime npm audit reported zero vulnerabilities.
+- Before public promotion, provision and verify mail delivery for `support@api2agents.com`. DNS checks returned no MX, A or AAAA records for the domain. No message was sent during verification.
