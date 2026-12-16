@@ -95,6 +95,8 @@ class StudioCorrectiveContractTest {
             var receipt = browser.json("POST", "/project-checkout", request.toString());
             assertEquals("500", stripeForm.get().get("line_items[0][price_data][unit_amount]"));
             assertEquals("gbp", stripeForm.get().get("line_items[0][price_data][currency]"));
+            assertEquals("card", stripeForm.get().get("allowed_payment_method_types[0]"));
+            assertFalse(stripeForm.get().containsKey("payment_method_types[0]"));
             request.put("sessionId", receipt.path("sessionId").asText());
             assertEquals(402, browser.request("POST", "/examples.zip", request.toString(), true).statusCode());
             status.set("paid");

@@ -19,6 +19,8 @@ The free homepage generates one standalone project. Studio Pro packages the sele
 
 Set `API2AGENT_STRIPE_SECRET_KEY` on the trusted Studio server through its environment or secret store. Use the Api2Agent sandbox for test payments and keep keys out of repositories and browser code. A restricted key needs write access to Checkout Sessions and Payment Intents and permission to read and create refunds (shown under Charges for Stripe keys where Refunds is grouped with Charges). Checkout stays unavailable when the key is absent. See [Stripe API keys](https://docs.stripe.com/keys).
 
+Studio uses Stripe API version `2026-11-18.endive` for checkout, payment verification and refunds. Checkout limits payment methods through `allowed_payment_method_types` and keeps the total fixed at £5. See [Stripe's Checkout Sessions migration](https://docs.stripe.com/changelog/endive/2026-09-30/remove-payment-method-types-checkout-sessions).
+
 For a local run with PowerShell 7, enter the sandbox secret in the masked prompt. The key is passed to Studio only for this run.
 
 ```powershell

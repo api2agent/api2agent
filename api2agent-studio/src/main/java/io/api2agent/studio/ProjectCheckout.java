@@ -17,6 +17,7 @@ import java.util.stream.IntStream;
 final class ProjectCheckout {
     private static final int PRICE_PENCE = 500;
     private static final String API = "https://api.stripe.com/v1";
+    private static final String API_VERSION = "2026-11-18.endive";
     private static final String SESSIONS = "/checkout/sessions";
     private static final String FULFILLMENT = "api2agent_fulfillment";
     private static final String PREPARED = "prepared";
@@ -62,7 +63,7 @@ final class ProjectCheckout {
         var form = new TreeMap<String, String>();
         form.put("mode", "payment");
         form.put("adaptive_pricing[enabled]", "false");
-        form.put("payment_method_types[0]", "card");
+        form.put("allowed_payment_method_types[0]", "card");
         form.put("line_items[0][quantity]", "1");
         form.put("line_items[0][price_data][currency]", "gbp");
         form.put("line_items[0][price_data][unit_amount]", Integer.toString(PRICE_PENCE));
@@ -175,6 +176,7 @@ final class ProjectCheckout {
                                     String idempotencyKey) throws IOException {
         var builder = HttpRequest.newBuilder(URI.create(API + path.replace("[", "%5B").replace("]", "%5D")))
                 .timeout(Duration.ofSeconds(4)).header("Authorization", "Bearer " + key)
+                .header("Stripe-Version", API_VERSION)
                 .header("Accept", "application/json");
         if (idempotencyKey != null) {
             var body = form.entrySet().stream().map(entry -> encode(entry.getKey()) + "=" + encode(entry.getValue()))
