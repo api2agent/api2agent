@@ -401,3 +401,10 @@ The first sandbox request identified an incompatible Checkout Session parameter.
 - `mvn -o -B -ntp verify` with `ProjectCheckoutTest,StudioCorrectiveContractTest` and `surefire.failIfNoSpecifiedTests=false` passed and rebuilt the executable CLI archive.
 - Stripe Sandbox confirmed two £5 payments on Checkout Sessions created by Studio. The unpaid export requests returned HTTP 402. The first payment unlocked an A2A Java ZIP whose manifest contained all 19 Petstore operations. The second used a controlled archive failure after payment. Stripe confirmed one full refund of 500 GBP pence, and another download attempt returned HTTP 410 without issuing a duplicate refund.
 - The verification used Stripe's test payment fixture and injected the archive failure in a temporary Studio test instance. The released checkout and refund service handled the Stripe calls.
+
+## Studio navigation recovery on 16 December 2026
+
+The converter previously cleared the one-time launch value while retaining it in React memory. Reloading the converter before opening Studio lost administrator access. The converter now exchanges the launch value for an HttpOnly session before clearing it. Studio and the checkout return page link back to the converter.
+
+- Chromium first reproduced the sign-in screen after reloading the launched converter. The updated `studio_browser.mjs` passed reload and return navigation, checked that the imported workspace survived the round trip, and verified signed-out access denial. A separate run against the rebuilt CLI with Stripe Sandbox enabled passed the same navigation checks and both checkout return links.
+- `mvn -o -B -ntp verify` with `ProjectCheckoutTest,StudioBrowserFixture,StudioCorrectiveContractTest,StudioHttpTest` passed 23 JVM tests, 24 frontend tests and the packaged CLI integration. The npm runtime audit reported zero vulnerabilities.

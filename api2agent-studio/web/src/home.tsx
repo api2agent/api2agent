@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { downloadExample, StudioError, studioRequest, takeBootstrap } from './api'
+import { downloadExample, openStudioSession, studioBootstrap, StudioError, studioRequest } from './api'
 import { primaryLanguages, additionalLanguages, isAdditionalLanguage } from './quick-code'
 import type { Language, QuickConversion, QuickProtocol } from './quick-code'
 import { CookiePreferences } from './home-preferences'
@@ -102,7 +102,7 @@ function Home() {
   const [dragging, setDragging] = useState(false)
   const [notice, setNotice] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
-  const bootstrap = useRef<string | null>(null)
+  const startingSession = useRef<Promise<unknown> | null>(null)
   const uploadVersion = useRef(0)
   const [operation, setOperation] = useState<string>()
   const result = response?.input === input && response.protocol === protocol &&
@@ -114,7 +114,10 @@ function Home() {
   const remoteHttp = upstream?.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(upstream.hostname)
   const empty = !input.source.trim()
 
-  useEffect(() => { bootstrap.current = takeBootstrap() }, [])
+  useEffect(() => {
+    const bootstrap = studioBootstrap()
+    if (bootstrap) startingSession.current = openStudioSession(bootstrap).catch(() => undefined)
+  }, [])
 
   useEffect(() => {
     const update = () => setNarrow(narrowScreen.matches)
@@ -201,9 +204,9 @@ function Home() {
     }
   }
 
-  function openStudio() {
-    const token = bootstrap.current
-    bootstrap.current = null
+  async function openStudio() {
+    await startingSession.current
+    const token = studioBootstrap()
     window.location.assign(token ? '/studio/#bootstrap=' + encodeURIComponent(token) : '/studio/')
   }
 
@@ -239,7 +242,7 @@ function Home() {
           title={donationLink.startsWith('https://buy.stripe.com/test_') ? 'Stripe test checkout' : undefined}>
           <StudioIcon name="heart" />Support API2Agent
         </a>}
-        <button className="pro-button" type="button" onClick={openStudio}>Studio Pro <StudioIcon name="chevron" /></button>
+        <button className="pro-button" type="button" onClick={() => void openStudio()}>Studio Pro <StudioIcon name="chevron" /></button>
       </div>
     </header>
     <section className="home-hero" aria-labelledby="home-title">

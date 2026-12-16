@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { DeploymentControls } from './agent-delivery'
 import { productionA2a } from './a2a-client'
 import { downloadConfiguration, downloadDeployment, downloadLocalAgent, downloadLocalConnection, readStudioStateAfterInterruption,
-  recoverStudioResult, repeatStudioRequest, StudioError, studioRequest, takeBootstrap } from './api'
+  openStudioSession, recoverStudioResult, repeatStudioRequest, studioBootstrap, StudioError, studioRequest } from './api'
 import { ErrorNotice } from './controls'
 import { StudioInspection } from './inspection'
 import { draftResourcePath, fieldKey, knownPeers, newDraft, reviewChanges, reviewPayload, reviewable, sampleInput, sandboxPostAvailable,
@@ -41,10 +41,13 @@ function deploymentSettings(state: StudioState): AccessSettings {
 function Header({ connected, busy, mode, signOut }: { connected: boolean; busy: boolean; mode?: Mode; signOut: () => void }) {
   return <header className="masthead"><div className="masthead-inner">
     <div className="brand"><span className="brand-mark"><StudioIcon name="a2a" /></span><span>API2Agent <span className="brand-product">Studio</span></span></div>
-    {connected && <div className="session-actions">
-      {mode && <span className={`mode-chip mode-${mode.toLowerCase()}`}><StudioIcon name={mode === 'MOCK' ? 'box' : 'plug'} />{mode === 'MOCK' ? 'Mock' : 'Live'}</span>}
-      <button className="button quiet" type="button" disabled={busy} onClick={signOut}>Sign out</button>
-    </div>}
+    <div className="session-actions">
+      <a className="button quiet" href="/" aria-label="Back to converter">Converter</a>
+      {connected && <>
+        {mode && <span className={`mode-chip mode-${mode.toLowerCase()}`}><StudioIcon name={mode === 'MOCK' ? 'box' : 'plug'} />{mode === 'MOCK' ? 'Mock' : 'Live'}</span>}
+        <button className="button quiet" type="button" disabled={busy} onClick={signOut}>Sign out</button>
+      </>}
+    </div>
   </div></header>
 }
 
@@ -64,7 +67,8 @@ function App() {
       try {
         setLoading(true)
         setError('')
-        setState(bootstrap ? await studioRequest('/session', { method: 'POST', body: { bootstrap } }) : await studioRequest('/state'))
+        setState(bootstrap ? await openStudioSession(bootstrap)
+          : await studioRequest('/state', { signal: AbortSignal.timeout(5000) }))
       } catch (failure) {
         if (bootstrap || !(failure instanceof StudioError && failure.status === 401)) setError((failure as Error).message)
       } finally {
@@ -73,10 +77,10 @@ function App() {
       }
     }
     function launch() {
-      const bootstrap = takeBootstrap()
+      const bootstrap = studioBootstrap()
       if (bootstrap && !opening && !pending.current) void open(bootstrap)
     }
-    void open(takeBootstrap())
+    void open(studioBootstrap())
     window.addEventListener('hashchange', launch)
     return () => window.removeEventListener('hashchange', launch)
   }, [])
