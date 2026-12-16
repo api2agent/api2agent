@@ -45,6 +45,15 @@ Same-origin conversion requests share a bounded server-local request budget and 
 
 The homepage header shows **Support API2Agent** beside **Studio Pro**. It defaults to the Stripe sandbox contribution link. Set `API2AGENT_DONATION_URL` before starting Studio to use another HTTPS checkout link. The homepage contribution is optional. Studio Pro project exports use a separate fixed-price checkout for the selected bundle.
 
+## A2A consulting
+
+| ID | Acceptance |
+| --- | --- |
+| SPEC-010/AC16 | A company can request a quote from the homepage hero without importing an API or opening Studio Pro. The dialog explains turnkey A2A delivery and working with a Forward Deployed Engineer. A company name and a brief description of the desired agent task are sufficient. The dialog works on narrow screens and returns keyboard focus on dismissal. |
+| SPEC-010/AC17 | A visitor can review the request in their email client or copy it for webmail. Show the public recipient and explain that sending is a separate step. Keep the recipient and subject fixed, encode the bounded message body, and exclude converter data. The site does not store or submit inquiries. Closing the dialog clears its contents and preserves the workspace. |
+
+Verify both delivery options with synthetic input, including reserved URL characters. Check keyboard navigation, clipboard fallback and draft isolation in the packaged browser fixture without sending email.
+
 ## Run an example
 
 Paste or upload OpenAPI, select a protocol and language, then choose a read operation below the code. Download the project and unzip it. The README lists the required toolchain, upstream settings and run command. Start the upstream service first if the document uses a loopback URL.

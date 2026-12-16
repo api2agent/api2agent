@@ -4,6 +4,7 @@ import { downloadExample, openStudioSession, studioBootstrap, StudioError, studi
 import { primaryLanguages, additionalLanguages, isAdditionalLanguage } from './quick-code'
 import type { Language, QuickConversion, QuickProtocol } from './quick-code'
 import { CookiePreferences } from './home-preferences'
+import { Consulting } from './consulting'
 import { Highlight, SourceEditor } from './editor-syntax'
 import { formatJson, maxEditorBytes } from './json-format'
 import { StudioIcon } from './studio-icons'
@@ -246,7 +247,10 @@ function Home() {
       </div>
     </header>
     <section className="home-hero" aria-labelledby="home-title">
-      <h1 id="home-title">Turn an API into an agent</h1>
+      <div className="hero-copy">
+        <h1 id="home-title">Turn an API into an agent</h1>
+        <Consulting />
+      </div>
       <div className="agent-scene" key={protocol} aria-hidden="true">
         <img src={agents} alt="" width="300" height="124" />
         <span className="agent-streams" />
