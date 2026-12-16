@@ -554,22 +554,16 @@ final class StudioEndpoint extends HttpServlet {
             response.setStatus(404);
             return;
         }
-        if (path.equals("/payment")) {
-            response.setContentType("text/html;charset=UTF-8");
-            if (admin.method().equals("GET")) response.getWriter().write("""
-                    <!doctype html><html lang="en"><meta charset="utf-8"><title>Studio Pro checkout</title>
-                    <h1>Return to Studio Pro</h1>
-                    <p>Go back to the original Studio Pro tab and select Verify payment and download.</p>
-                    <p><a href="/studio/">Open Studio Pro</a> · <a href="/">Back to converter</a></p>
-                    """);
-            return;
-        }
-        boolean html = path.equals("/") || path.equals("/home.html");
+        boolean html = path.equals("/") || path.equals("/home.html") || path.equals("/payment");
         if (!html && !path.matches("/assets/[A-Za-z0-9_-]+\\.(js|css|png)")) {
             response.setStatus(404);
             return;
         }
-        var suffix = path.equals("/") ? "/index.html" : path;
+        var suffix = switch (path) {
+            case "/" -> "/index.html";
+            case "/payment" -> "/payment.html";
+            default -> path;
+        };
         try (var content = getClass().getResourceAsStream("/studio-web" + suffix)) {
             if (content == null) {
                 response.setStatus(404);

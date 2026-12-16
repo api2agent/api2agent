@@ -8,6 +8,7 @@ export default defineConfig({
       input: {
         studio: fileURLToPath(new URL('./index.html', import.meta.url)),
         home: fileURLToPath(new URL('./home.html', import.meta.url)),
+        payment: fileURLToPath(new URL('./payment.html', import.meta.url)),
       },
     },
   },

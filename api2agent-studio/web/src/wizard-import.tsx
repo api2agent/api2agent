@@ -6,12 +6,14 @@ import { StudioIcon } from './studio-icons'
 import { StepFooter } from './wizard-fields'
 import type { SourceSummary } from './wizard-fields'
 import { ProjectExport } from './project-export'
+import type { ProjectCheckout } from './project-checkout'
 
 const fileLimit = 64 * 1024
 const fileKinds = /\.(json|ya?ml)$/i
 
 export interface ImportStepProps {
   state: StudioState
+  checkout: ProjectCheckout
   busy: boolean
   error?: string
   source?: SourceSummary
@@ -23,7 +25,7 @@ export interface ImportStepProps {
   confirmReplace?: () => boolean
 }
 
-export function ImportStep({ state, busy, error = '', source, approvedSources, importFile, importUrl, loadDemo,
+export function ImportStep({ state, checkout, busy, error = '', source, approvedSources, importFile, importUrl, loadDemo,
   test, confirmReplace }: ImportStepProps) {
   const fileInput = useId()
   const urlInput = useId()
@@ -70,7 +72,7 @@ export function ImportStep({ state, busy, error = '', source, approvedSources, i
     return <div className="wizard-form">
       <SourceResult state={state} source={source} />
       {!!source?.examples?.mappings.length &&
-        <ProjectExport key={source.sha256 + source.label} sourceKey={source.sha256 + source.label} csrf={state.csrf}
+        <ProjectExport key={source.sha256 + source.label} checkout={checkout}
           mappings={source.examples.mappings} busy={busy} checkoutEnabled={!!state.projectCheckoutEnabled} testable={testable} test={test} />}
       <div className="wizard-inline-actions">
         <button className="button secondary" type="button" onClick={replace} disabled={busy}>Replace source</button>
