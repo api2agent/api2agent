@@ -687,5 +687,5 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 @media (max-width: 450px) {
   .website .home-actions { gap: 7px; }
   .website .home-wordmark { display: none; }
-  .local-note { font-size: .76rem; }
+  .local-note { display: none; }
 }

@@ -20,7 +20,11 @@ try {
     return route.abort()
   })
   assert.equal(await page.getByText('Studio Pro', { exact: true }).count(), 0)
-  assert.equal(await page.locator('a[href*="stripe.com"]').count(), 0)
+  const support = page.getByRole('link', { name: 'Support API2Agent' })
+  assert.equal(await support.count(), 1)
+  assert.equal(await support.getAttribute('href'), 'https://buy.stripe.com/9B6aEQgGv6Bn763avGdIA00')
+  assert.equal(await support.getAttribute('target'), '_blank')
+  assert.equal(await support.getAttribute('rel'), 'noopener noreferrer')
   await page.getByRole('button', { name: /A2A consulting/ }).click()
   await page.getByText('support@api2agents.com', { exact: true }).waitFor()
   await page.keyboard.press('Escape')
@@ -68,9 +72,10 @@ try {
       await page.locator('.code-surface').filter({ hasText: id }).waitFor()
     }
   }
-  for (const width of [390, 768, 1440]) {
+  for (const width of [320, 390, 540, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 })
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    assert.ok(await support.isVisible())
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, undefined, { timeout: 2000 })
   }
   assert.deepEqual(errors, [])
   assert.deepEqual(requests, [])

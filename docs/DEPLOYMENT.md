@@ -15,7 +15,7 @@ Open http://127.0.0.1:4173/ and stop the preview with Ctrl+C. The standalone out
 
 The website processes OpenAPI 3.0 and 3.1 files of up to 64 KiB and 256 operations in memory. It accepts a subset of parameter and body schemas and local references. Review diagnostics and the generated request before running a project. Browser conversion uses its own parser and the same project templates as Studio. A valid document can produce different eligibility results in the two builds.
 
-The public build excludes administrative features, Stripe and the local session flow. Its contact form only prepares an email draft. No production deployment or account activation is part of the preview command.
+The public build includes a live Stripe Payment Link for optional GBP contributions. Opening Support API2Agent navigates to Stripe in a separate tab, including during local preview. The build excludes administrative features, checkout credentials and the local session flow. The contact form only prepares an email draft.
 
 Run `node ../src/test/interoperability/website.mjs http://127.0.0.1:4173/ PLAYWRIGHT_MODULE CHROME_EXECUTABLE OUTPUT_DIRECTORY [PETSTORE_JSON]` with absolute paths to the Playwright entry point, browser, an existing output directory and optionally the 19-operation Petstore document. The check blocks network requests after loading the example.
 

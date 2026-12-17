@@ -242,8 +242,8 @@ function Home() {
           target="_blank" rel="noopener noreferrer" aria-label="Star API2Agent on GitHub">
           <StudioIcon name="github" /> Star
         </a>
-        {!website && donationLink && <a className="support-button" href={donationLink} target="_blank" rel="noopener noreferrer"
-          title={donationLink.startsWith('https://buy.stripe.com/test_') ? 'Stripe test checkout' : undefined}>
+        {donationLink && <a className="support-button" href={donationLink} target="_blank" rel="noopener noreferrer"
+          title={!website && donationLink.startsWith('https://buy.stripe.com/test_') ? 'Stripe test checkout' : undefined}>
           <StudioIcon name="heart" />Support API2Agent
         </a>}
         {website ? <span className="local-note"><StudioIcon name="shield" />Runs in your browser</span>
