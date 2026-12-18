@@ -38,7 +38,7 @@ export function ImportStep({ state, checkout, busy, error = '', source, approved
   const [originalSource, setOriginalSource] = useState<SourceSummary>()
   const loaded = source !== undefined || state.operations.length > 0
   const choosing = !loaded || replacing && originalSource === source
-  const testable = new Set(state.operations.filter(operation => reviewable(operation) || !state.demo && sandboxPostCandidate(operation))
+  const testable = new Set(state.hosted ? [] : state.operations.filter(operation => reviewable(operation) || !state.demo && sandboxPostCandidate(operation))
     .map(operation => operation.operationId))
   const address = url.trim()
   const invalidAddress = address.length > 0 && !/^https?:\/\/[^\s]+$/i.test(address)
@@ -122,7 +122,8 @@ export function ImportStep({ state, checkout, busy, error = '', source, approved
       </div>
       <ErrorNotice message={localError || error} />
       <div className="wizard-inline-actions">
-        <button className="button secondary" type="button" onClick={() => { if (confirm()) loadDemo() }}><StudioIcon name="play" />Try demo</button>
+        {state.hosted ? <small>Studio Pro processes your document on the server for this session. Remove secrets before importing.</small>
+          : <button className="button secondary" type="button" onClick={() => { if (confirm()) loadDemo() }}><StudioIcon name="play" />Try demo</button>}
         {loaded && <button className="button secondary" type="button" onClick={() => setReplacing(false)}>Cancel</button>}
       </div>
     </fieldset>

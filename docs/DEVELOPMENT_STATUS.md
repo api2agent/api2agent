@@ -443,3 +443,7 @@ SPEC-010/AC18 and AC19 introduce the [standalone build](DEPLOYMENT.md#browser-on
 ## Live support link on 17 December 2026
 
 SPEC-010/AC20 adds the verified GBP contribution link to the public website. The initial browser test found zero support links. The website build, TypeScript check, 24 frontend tests and npm runtime audit passed. Cloudflare deployed version 10ccc983. The public Chromium check passed the Petstore fixture, both protocols, six languages, archives and responsive layout after allowing resize to settle. Following the public support link opened Stripe with Google Pay available. No charge was submitted. Studio Pro checkout requires a separate server-side deployment.
+
+## 2026-12-18 - Hosted project export (SPEC-007/AC21)
+
+The isolated hosted entry point passed `mvn -o -pl api2agent-studio -am verify -q` with a simulated checkout. Live tunnel, production checkout and delivery verification remain pending.

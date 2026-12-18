@@ -241,7 +241,8 @@ final class StudioEndpoint extends HttpServlet {
                     return;
                 }
                 if ((path.equals("/api/project-checkout") || path.equals("/api/examples.zip")) && admin.method().equals("POST")) {
-                    projectExport(path, input, admin, session, csrf, response);
+                    projectExport(path, input, session.workspace(), admin.origins().getFirst(), projectCheckout,
+                            checkoutQuota, () -> boundary.permits(admin, session.guard(), csrf), response);
                     return;
                 }
                 if (path.equals("/api/deployment") && admin.method().equals("POST")) {
@@ -479,8 +480,9 @@ final class StudioEndpoint extends HttpServlet {
         return state;
     }
 
-    private void projectExport(String path, ObjectNode input, AdminBoundary.Request admin, Session session,
-                               List<String> csrf, HttpServletResponse response) throws IOException {
+    static void projectExport(String path, ObjectNode input, StudioWorkspace workspace, String origin,
+                              ProjectCheckout projectCheckout, ConversionQuota checkoutQuota,
+                              java.util.function.BooleanSupplier authorized, HttpServletResponse response) throws IOException {
         if (projectCheckout == null) {
             error(response, 503, "CHECKOUT_UNAVAILABLE", "Studio Pro payment is not configured on this server.");
             return;
@@ -495,18 +497,17 @@ final class StudioEndpoint extends HttpServlet {
         else fields(input, "protocol", "language", "operations", "orderToken", "sessionId");
         String token = text(input, "orderToken");
         if (!token.matches("[a-f0-9]{32}")) throw new IllegalArgumentException("Invalid export reference.");
-        var workspace = session.workspace();
         var project = workspace.projectSelection(input);
         String order = StudioWorkspace.digest((token + project.fingerprint()).getBytes(StandardCharsets.US_ASCII));
         if (start) {
             workspace.exportExamples(project);
-            if (!boundary.permits(admin, session.guard(), csrf)) {
+            if (!authorized.getAsBoolean()) {
                 error(response, 401, "SESSION_EXPIRED", "Start a new Studio session.");
                 return;
             }
             ProjectCheckout.Receipt receipt;
             try {
-                receipt = projectCheckout.start(project.fingerprint(), order, admin.origins().getFirst() + "/studio/payment");
+                receipt = projectCheckout.start(project.fingerprint(), order, origin + "/studio/payment");
             } catch (IOException unavailable) {
                 error(response, 502, "CHECKOUT_UNAVAILABLE", "Stripe could not open checkout. Try again with the same selection.");
                 return;
@@ -534,7 +535,7 @@ final class StudioEndpoint extends HttpServlet {
             case DOWNLOAD_LIMIT_REACHED -> error(response, 409, "DOWNLOAD_LIMIT_REACHED", "All 3 downloads for this payment have been used.");
         }
         if (delivery.status() != ProjectCheckout.DeliveryStatus.READY) return;
-        if (!boundary.permits(admin, session.guard(), csrf)) {
+        if (!authorized.getAsBoolean()) {
             error(response, 401, "SESSION_EXPIRED", "Start a new Studio session and reimport the same document to resume your download.");
             return;
         }
@@ -556,6 +557,10 @@ final class StudioEndpoint extends HttpServlet {
             response.setStatus(404);
             return;
         }
+        serveAsset(path, admin.method(), homepage, response);
+    }
+
+    static void serveAsset(String path, String method, HomepageSettings homepage, HttpServletResponse response) throws IOException {
         boolean html = path.equals("/") || path.equals("/home.html") || path.equals("/payment");
         if (!html && !path.matches("/assets/[A-Za-z0-9_-]+\\.(js|css|png)")) {
             response.setStatus(404);
@@ -566,7 +571,7 @@ final class StudioEndpoint extends HttpServlet {
             case "/payment" -> "/payment.html";
             default -> path;
         };
-        try (var content = getClass().getResourceAsStream("/studio-web" + suffix)) {
+        try (var content = StudioEndpoint.class.getResourceAsStream("/studio-web" + suffix)) {
             if (content == null) {
                 response.setStatus(404);
                 return;
@@ -574,7 +579,7 @@ final class StudioEndpoint extends HttpServlet {
             response.setContentType(html ? "text/html;charset=UTF-8"
                     : path.endsWith(".js") ? "text/javascript;charset=UTF-8"
                     : path.endsWith(".png") ? "image/png" : "text/css;charset=UTF-8");
-            if (admin.method().equals("GET")) {
+            if (method.equals("GET")) {
                 if (path.equals("/home.html")) {
                     var page = new String(content.readAllBytes(), StandardCharsets.UTF_8);
                     response.getOutputStream().write(homepage.render(page).getBytes(StandardCharsets.UTF_8));
@@ -621,26 +626,26 @@ final class StudioEndpoint extends HttpServlet {
         return values.size() == 1 && values.getFirst().matches("[A-Za-z0-9_-]{43}") ? values.getFirst() : null;
     }
 
-    private static boolean jsonContent(HttpServletRequest request) {
+    static boolean jsonContent(HttpServletRequest request) {
         var content = Collections.list(request.getHeaders("Content-Type"));
         return request.getHeader("Content-Encoding") == null && content.size() == 1
                 && content.getFirst().matches("(?i)application/json(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|\"utf-8\"))?");
     }
 
-    private static void headers(HttpServletResponse response) {
+    static void headers(HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("Content-Security-Policy", CSP);
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("Referrer-Policy", "no-referrer");
     }
 
-    private static void json(HttpServletResponse response, int status, JsonNode body) throws IOException {
+    static void json(HttpServletResponse response, int status, JsonNode body) throws IOException {
         response.setStatus(status);
         response.setContentType("application/json;charset=UTF-8");
         response.getWriter().write(body.toString());
     }
 
-    private static void error(HttpServletResponse response, int status, String code, String message) throws IOException {
+    static void error(HttpServletResponse response, int status, String code, String message) throws IOException {
         json(response, status, JSON.createObjectNode().put("code", code).put("message", message));
     }
 

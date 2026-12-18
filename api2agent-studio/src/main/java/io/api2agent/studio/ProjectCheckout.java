@@ -62,6 +62,10 @@ final class ProjectCheckout {
                 request(client, key, path, form, idempotencyKey));
     }
 
+    boolean live() {
+        return live;
+    }
+
     Receipt start(String project, String order, String returnUrl) throws IOException {
         var form = new TreeMap<String, String>();
         form.put("mode", "payment");

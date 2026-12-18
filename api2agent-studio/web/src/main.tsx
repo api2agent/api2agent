@@ -68,7 +68,9 @@ function App() {
       try {
         setLoading(true)
         setError('')
-        setState(bootstrap ? await openStudioSession(bootstrap)
+        setState(window.location.origin === 'https://studio.api2agents.com'
+          ? await studioRequest<StudioState>('/session', { method: 'POST', body: {}, signal: AbortSignal.timeout(10000) })
+          : bootstrap ? await openStudioSession(bootstrap)
           : await studioRequest('/state', { signal: AbortSignal.timeout(5000) }))
       } catch (failure) {
         if (bootstrap || !(failure instanceof StudioError && failure.status === 401)) setError((failure as Error).message)
@@ -116,8 +118,11 @@ function App() {
     {loading ? <main id="main-content" className="signin-wrapper"><p role="status">Opening Studio…</p></main> : state
       ? <Wizard key={state.csrf} state={state} setState={setState} busy={busy} error={error} run={run} setError={setError} showMode={setMode} />
       : <main id="main-content" className="signin-wrapper"><section className="signin-surface">
-        <span className="source-symbol"><StudioIcon name="lock" /></span><h1>Open your local Studio</h1>
-        <p>Start Studio from your terminal to open a browser session.</p><ErrorNotice message={error} />
+        <span className="source-symbol"><StudioIcon name="lock" /></span>
+        {window.location.origin === 'https://studio.api2agents.com'
+          ? <button className="button primary" onClick={() => window.location.reload()}>Open Studio Pro</button>
+          : <><h1>Open your local Studio</h1><p>Start Studio from your terminal to open a browser session.</p></>}
+        <ErrorNotice message={error} />
       </section></main>}
   </>
 }

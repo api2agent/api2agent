@@ -19,6 +19,12 @@ The public build includes a live Stripe Payment Link for optional GBP contributi
 
 Run `node ../src/test/interoperability/website.mjs http://127.0.0.1:4173/ PLAYWRIGHT_MODULE CHROME_EXECUTABLE OUTPUT_DIRECTORY [PETSTORE_JSON]` with absolute paths to the Playwright entry point, browser, an existing output directory and optionally the 19-operation Petstore document. The check blocks network requests after loading the example.
 
+## Hosted Studio Pro
+
+Run `java -jar api2agent-studio/target/api2agent-studio-0.1.0-SNAPSHOT-exec.jar hosted` behind a tunnel from https://studio.api2agents.com to http://127.0.0.1:8080. Supply a restricted live Stripe key through the service environment variable `API2AGENT_STRIPE_SECRET_KEY`. Keep it out of the website, shell history and source control.
+
+Use /studio/ to import a document, select operations and purchase a project. Sessions expire after 30 minutes of inactivity. The hosted service does not expose local administration, runtime tests or deployment. Verify the HTTPS route, secure session cookie and checkout return before publishing the website link.
+
 ## Planned interfaces
 
 `api2agent init openapi.yaml`, `api2agent doctor`, `api2agent serve`, `api2agent export --target docker`, `api2agent demo`, `api2agent studio`. Names and flags are proposed; freeze after SPEC-001/008. Interactive and non-interactive workflows; no mandatory local Java/Node for container. Runtime reads configuration and resolves secret refs, no source compilation. Versioned immutable images, pin digest for production. Proposed GHCR namespace `ghcr.io/api2agent/api2agent`; not verified or published.

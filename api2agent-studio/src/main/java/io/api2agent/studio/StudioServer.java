@@ -25,6 +25,12 @@ public final class StudioServer implements AutoCloseable {
     }
 
     public static void main(String[] args) throws Exception {
+        if (java.util.Arrays.equals(args, new String[]{"hosted"})) {
+            try (var studio = hosted(8080, ProjectCheckout.fromEnvironment())) {
+                studio.tomcat.getServer().await();
+            }
+            return;
+        }
         if (args.length != 0) {
             throw new IllegalArgumentException("Configure Studio through its documented Java system properties.");
         }
@@ -95,6 +101,19 @@ public final class StudioServer implements AutoCloseable {
 
     static StudioServer start(int port, StudioConnections connections, boolean demo, StudioDeployment deployment,
                               StudioLocalLauncher local, String runtimeImage, ProjectCheckout checkout) throws Exception {
+        return listen(port, connections, demo, deployment, local, runtimeImage, checkout, false);
+    }
+
+    static StudioServer hosted(int port, ProjectCheckout checkout) throws Exception {
+        if (checkout == null || !checkout.live()) {
+            throw new IllegalStateException("Hosted Studio requires live Stripe checkout.");
+        }
+        return listen(port, null, false, null, null, null, checkout, true);
+    }
+
+    private static StudioServer listen(int port, StudioConnections connections, boolean demo, StudioDeployment deployment,
+                                       StudioLocalLauncher local, String runtimeImage, ProjectCheckout checkout,
+                                       boolean hosted) throws Exception {
         if (port < 0 || port > 65_535) {
             throw new IllegalArgumentException("Invalid local Studio port.");
         }
@@ -110,10 +129,25 @@ public final class StudioServer implements AutoCloseable {
             connector.setProperty("connectionTimeout", "5000");
             tomcat.init();
             var origin = URI.create("http://127.0.0.1:" + connector.getLocalPort());
-            var login = new StudioLogin(origin);
-            var endpoint = new StudioEndpoint(login.boundary(), login::consume, connections, demo, deployment, local, runtimeImage, checkout);
+            var login = hosted ? null : new StudioLogin(origin);
+            var endpoint = hosted ? new HostedStudio(checkout)
+                    : new StudioEndpoint(login.boundary(), login::consume, connections, demo, deployment, local, runtimeImage, checkout);
             var context = tomcat.addContext("", base.toString());
             context.setParentClassLoader(StudioServer.class.getClassLoader());
+            if (hosted) {
+                var manager = new org.apache.catalina.session.StandardManager();
+                manager.setPathname(null);
+                manager.setMaxActiveSessions(128);
+                context.setManager(manager);
+                context.setSessionTimeout(30);
+                context.setSessionCookieName("__Host-API2AGENT");
+                context.setUseHttpOnly(true);
+                var processor = new org.apache.tomcat.util.http.Rfc6265CookieProcessor();
+                processor.setSameSiteCookies("strict");
+                context.setCookieProcessor(processor);
+                connector.setSecure(true);
+                connector.setScheme("https");
+            }
             var servlet = Tomcat.addServlet(context, "api2agentStudio", endpoint);
             servlet.setAsyncSupported(true);
             context.addServletMappingDecoded("/studio/*", "api2agentStudio", false);
