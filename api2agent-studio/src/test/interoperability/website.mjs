@@ -16,10 +16,21 @@ try {
   await page.goto(url)
   await page.locator('.code-surface').waitFor({ timeout: 10000 })
   await page.route('**/*', route => {
-    requests.push(new URL(route.request().url()).origin)
+    requests.push(new URL(route.request().url()).pathname)
     return route.abort()
   })
-  assert.equal(await page.getByText('Studio Pro', { exact: true }).count(), 0)
+  const studio = page.getByRole('link', { name: 'Studio Pro' })
+  assert.equal(await studio.count(), 1)
+  assert.equal(await studio.getAttribute('href'), 'https://studio.api2agents.com/studio/')
+  assert.equal(await page.getByText('Runs in your browser').count(), 0)
+  const contact = page.locator('footer').getByRole('link', { name: 'Contact us' })
+  assert.equal(await contact.getAttribute('href'), 'mailto:support@api2agents.com')
+  const agents = page.locator('.agent-scene img')
+  assert.ok(await agents.evaluate(image => image.complete && image.naturalWidth > 0))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  assert.equal(await agents.evaluate(image => getComputedStyle(image).animationName), 'agent-closeup')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  assert.equal(await agents.evaluate(image => getComputedStyle(image).animationName), 'none')
   const support = page.getByRole('link', { name: 'Support API2Agent' })
   assert.equal(await support.count(), 1)
   assert.equal(await support.getAttribute('href'), 'https://buy.stripe.com/9B6aEQgGv6Bn763avGdIA00')
@@ -74,7 +85,7 @@ try {
   }
   for (const width of [320, 390, 540, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 })
-    assert.ok(await support.isVisible())
+    for (const item of [support, studio, agents, contact]) assert.ok(await item.isVisible())
     await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, undefined, { timeout: 2000 })
   }
   assert.deepEqual(errors, [])

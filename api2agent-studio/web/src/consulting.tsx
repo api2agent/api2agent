@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { StudioIcon } from './studio-icons'
 import './consulting.css'
 
-const recipient = 'support@api2agents.com'
+export const consultingEmail = 'support@api2agents.com'
 const services = [
   { name: 'Turnkey integration', description: 'We build, test and deploy the A2A adapter for your API.' },
   { name: 'Forward Deployed Engineer', description: 'An engineer joins your team to build the integration together.' },
@@ -72,7 +72,7 @@ function QuoteRequest() {
     </label>
     <small id="quote-privacy">Leave out credentials, API files and customer data.</small>
     <div className="quote-actions">
-      <a aria-disabled={!ready} href={ready ? `mailto:${recipient}?${query}` : undefined}>
+      <a aria-disabled={!ready} href={ready ? `mailto:${consultingEmail}?${query}` : undefined}>
         <StudioIcon name="mail" />Open email draft
       </a>
       <button type="button" disabled={!ready} onClick={() => void copy()}>
@@ -81,7 +81,7 @@ function QuoteRequest() {
     </div>
     <p role="status">{copied === 'copied' ? 'Request copied. Paste it into an email to ' :
       copied === 'manual' ? 'Copy the text below and email it to ' : 'Review and send your email to '}
-      <strong>{recipient}</strong>
+      <strong>{consultingEmail}</strong>
     </p>
     {copied === 'manual' && <textarea readOnly aria-label="Request to copy" rows={6} value={body} onFocus={event => event.target.select()} />}
   </form>

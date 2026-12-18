@@ -14,7 +14,7 @@ for (const file of await readdir(directory, { recursive: true })) {
   const checked = file === 'index.html'
     ? source.replace(/<meta name="api2agent-donation-link" content="https:\/\/buy\.stripe\.com\/[a-zA-Z0-9]+">/, '')
     : source
-  if (/agents-.*\.png|buy\.stripe\.com|sk_(test|live)_|rk_(test|live)_|\/studio\/api|#bootstrap=/.test(file + checked)) {
+  if (/buy\.stripe\.com|sk_(test|live)_|rk_(test|live)_|\/studio\/api|#bootstrap=/.test(file + checked)) {
     throw Error('Local-only asset in website build: ' + file)
   }
 }

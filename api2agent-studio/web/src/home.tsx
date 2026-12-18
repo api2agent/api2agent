@@ -4,15 +4,15 @@ import { downloadExample, openStudioSession, studioBootstrap, StudioError, studi
 import { primaryLanguages, additionalLanguages, isAdditionalLanguage } from './quick-code'
 import type { Language, QuickConversion, QuickProtocol } from './quick-code'
 import { CookiePreferences } from './home-preferences'
-import { Consulting } from './consulting'
+import { Consulting, consultingEmail } from './consulting'
 import { Highlight, SourceEditor } from './editor-syntax'
 import { formatJson, maxEditorBytes } from './json-format'
 import { StudioIcon } from './studio-icons'
+import agents from './agents.png?no-inline'
 import swaggerIcon from './swagger.png?no-inline'
 import './home.css'
 
 const website = import.meta.env.MODE === 'website'
-const agents = website ? '' : (await import('./agents.png?no-inline')).default
 const example = {
   filename: 'example.json',
   source: `{
@@ -234,7 +234,7 @@ function Home() {
     downloadExample(conversion.project, protocol.toLowerCase() + '-' + language + '-agent.zip')
   }
 
-  return <main className={website ? 'home website' : 'home'}>
+  return <main className="home">
     <header className="home-header">
       <a className="home-brand" href="/" aria-label="API2Agent home"><span className="home-mark"><StudioIcon name="a2a" /></span><span className="home-wordmark">API2Agent</span></a>
       <div className="home-actions">
@@ -246,7 +246,7 @@ function Home() {
           title={!website && donationLink.startsWith('https://buy.stripe.com/test_') ? 'Stripe test checkout' : undefined}>
           <StudioIcon name="heart" />Support API2Agent
         </a>}
-        {website ? <span className="local-note"><StudioIcon name="shield" />Runs in your browser</span>
+        {website ? <a className="pro-button" href="https://studio.api2agents.com/studio/">Studio Pro <StudioIcon name="chevron" /></a>
           : <button className="pro-button" type="button" onClick={() => void openStudio()}>Studio Pro <StudioIcon name="chevron" /></button>}
       </div>
     </header>
@@ -255,10 +255,10 @@ function Home() {
         <h1 id="home-title">Turn an API into an agent</h1>
         <Consulting />
       </div>
-      {!website && <div className="agent-scene" key={protocol} aria-hidden="true">
+      <div className="agent-scene" aria-hidden="true">
         <img src={agents} alt="" width="300" height="124" />
-        <span className="agent-streams" />
-      </div>}
+        <span className="agent-streams" key={protocol} />
+      </div>
       <HeroArt protocol={protocol} />
     </section>
     <section className="workbench" aria-label="Quick converter">
@@ -415,7 +415,8 @@ function Home() {
     </section>
     <footer className="home-footer">
       Copyright © 2026 Api2Agent. All rights reserved.
-      {website ? <a href="/licenses.txt"> Open source licenses</a> : <CookiePreferences />}
+      <a href={`mailto:${consultingEmail}`}>Contact us</a>
+      {website ? <a href="/licenses.txt">Open source licenses</a> : <CookiePreferences />}
     </footer>
   </main>
 }

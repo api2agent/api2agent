@@ -4,17 +4,19 @@
   align-items: center;
   gap: 7px;
   margin-top: 8px;
-  padding: 5px 0;
-  border: none;
-  background: transparent;
-  color: #93f3de;
-  font-size: .9rem;
-  font-weight: 600;
+  padding: 8px 13px;
+  border: 1px solid #bafdef;
+  border-radius: 9px;
+  background: linear-gradient(110deg, #adffdf, #75e4df);
+  box-shadow: 0 3px 15px #43e6d522;
+  color: #112c36;
+  font-size: .92rem;
+  font-weight: 700;
   text-align: left;
 }
 .consulting-link svg { width: 17px; height: 17px; flex-shrink: 0; }
 .consulting-link svg:last-child { width: 14px; }
-.consulting-link:hover { color: white; }
+.consulting-link:hover { background: #c2ffec; }
 .consulting-link:hover span { text-decoration: underline; text-underline-offset: 4px; }
 .consulting-link:focus-visible { outline-color: #93f3de; }
 
@@ -109,6 +111,6 @@ body:has(.quote[open]) { overflow: hidden; }
 .quote-actions :is(:disabled, [aria-disabled="true"]) { opacity: .55; }
 
 @media (max-width: 580px) {
-  .consulting-link { font-size: .8rem; gap: 4px; margin-top: 4px; }
+  .consulting-link { font-size: .8rem; gap: 4px; margin-top: 4px; padding: 7px; }
   .consulting-audience { display: none; }
 }

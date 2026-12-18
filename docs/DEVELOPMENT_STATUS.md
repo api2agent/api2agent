@@ -447,3 +447,9 @@ SPEC-010/AC20 adds the verified GBP contribution link to the public website. The
 ## 2026-12-18 - Hosted project export (SPEC-007/AC21)
 
 The isolated hosted entry point passed `mvn -o -pl api2agent-studio -am verify -q` with a simulated checkout. Live tunnel, production checkout and delivery verification remain pending.
+
+## 2026-12-18 - Public homepage navigation (SPEC-010/AC21)
+
+The previous website failed the Studio Pro link assertion. The new build includes the agent image and respects reduced motion. Switching protocols restarts the stream effect without reloading the image. The consulting action opens the quote form and the footer opens an email draft.
+
+Passed npm run check, npm test (24 tests), npm run build:website, the offline website.mjs Chrome test with 19 Petstore operations and five viewport widths, and mvn -o -pl api2agent-studio -am verify -q (47 Studio tests). The public hosts responded over HTTPS. The Studio hostname did not resolve. Verify the tunnel and live checkout before deploying the nine website files.
