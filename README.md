@@ -1,33 +1,51 @@
 # API2Agent
 
-**Your APIs are already built. Make them agent-ready.**
+**Turn an OpenAPI spec into an A2A agent or an MCP server.**
 
-API2Agent exposes approved REST operations described by OpenAPI through A2A and MCP. It runs deterministic calls against the existing upstream API and preserves the upstream's business authorization.
+Already have a REST API? Paste your spec and pick a language. You get the source code, dependencies, and a sample request in one ZIP.
 
-## Status
+[**Try the converter →**](https://api2agents.com/) · [Run locally](#run-locally) · [Contribute](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
-The repository includes local OpenAPI conversion, MCP and A2A endpoints, Studio and a CLI that exports reviewed Docker Compose deployments. See [development status](docs/DEVELOPMENT_STATUS.md) for verification evidence and outstanding gates.
+[![API2Agent showing GET /health on the left and the generated Python agent on the right](docs/images/openapi-to-agent.png)](https://api2agents.com/)
 
-## Quickstart
+## Try it with one endpoint
 
-Build with JDK 25, Node.js 24.15.0 and npm. Run `.\mvnw.cmd -B -ntp clean verify` on Windows or `./mvnw -B -ntp clean verify` on Linux and macOS.
+Open the [converter](https://api2agents.com/) and click **Load example**. Select `GET /health` and switch between the two protocols.
+
+| Choose | What the generated code does |
+| --- | --- |
+| **A2A** · Agent2Agent | Lists `getHealth` as a skill in the Agent Card and handles requests at `/message:send`. |
+| **MCP** · Model Context Protocol | Exposes `getHealth` as a tool your MCP client can call over stdio. |
+
+Generate code for either protocol in **Python**, **Java**, **Node.js**, **Go**, **C#**, or **Rust**.
+
+The example uses a placeholder URL. To try your own API, paste OpenAPI 3.0 or 3.1 JSON, or upload a JSON or YAML file. Click **Download project**, follow the setup steps in the ZIP, then send the sample in `request.json`.
+
+The **free converter** runs in your browser and exports one operation at a time.
+
+Need several endpoints? [Studio Pro](https://studio.api2agents.com/studio/) bundles your selection for **£5**. It processes the spec on the server, so remove secrets before uploading.
+
+## Run locally
+
+Install JDK 25, Node.js 24.15.0, and npm. Run these commands from the repo root to open the converter.
 
 ```sh
-java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar demo
+./mvnw clean verify
+java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
 ```
 
-The `demo` command opens Studio with a synthetic REST fixture. Append `--check --json` for headless verification. Use `studio` to open the quick converter and paste or upload an OpenAPI document. Choose A2A or MCP and a language to see a runnable example for one operation. Copy the main file or download the project with its dependencies, run instructions and sample request. A2A supports Java, Python, Node.js, Go, C# and Rust. MCP supports Java, Python and Node.js. Select **Studio Pro** to review permissions, run Mock or Live tests, and configure deployment. Follow the [quick converter](docs/specs/010-quick-converter-home/spec.md), [Studio](docs/specs/007-studio-verification/usage.md) or [CLI and Docker](docs/specs/008-deployment-cli/usage.md) guide. See the [OpenAPI compatibility matrix](docs/OPENAPI_COMPATIBILITY.md) for supported inputs.
+On Windows, use `.\mvnw.cmd clean verify` for the first command.
 
-## Intended workflow
+You can also test both protocols with a built-in sample API. You'll see `DEMO_VERIFIED` if both calls pass.
 
-Import an OpenAPI document, review compatibility, configure upstream access, explicitly authorize operations, inspect generated capabilities, test in mock or live mode, and export a portable deployment. The runtime enforces policy and delegates final business authorization to the original API.
+```sh
+java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar demo --check --json
+```
 
-## Development
+Use [local Studio](docs/specs/007-studio-verification/usage.md) to review permissions, test calls, and export a deployment for [Docker Compose](docs/specs/008-deployment-cli/usage.md).
 
-With a Java 25 JDK, Node.js 24.15.0 and npm on the path, run `./mvnw clean verify` from the repository root, or `.\mvnw.cmd clean verify` on Windows. The first build downloads Maven and dependencies. The tests run without accounts or credentials.
+## Get involved
 
-Start with [AGENTS.md](AGENTS.md), [Project context](docs/PROJECT_CONTEXT.md), [Spec-driven development](docs/SPEC_DRIVEN_DEVELOPMENT.md), [MVP backlog](docs/MVP_BACKLOG.md) and [Development status](docs/DEVELOPMENT_STATUS.md). Feature specs are under `docs/specs/`; decisions under `docs/adr/`.
+Found an endpoint that doesn't convert? A small OpenAPI example with fake data helps us reproduce it. See [Contributing](CONTRIBUTING.md) or [report a security issue privately](SECURITY.md).
 
-Use the [contribution guide](CONTRIBUTING.md) for changes, the [security policy](SECURITY.md) for private reporting and the [local candidate guide](docs/specs/009-release-hardening/local-candidate.md) to build and verify an OCI candidate.
-
-The repository is private during initial development. No public release or package publication is authorized by this document.
+[OpenAPI support](docs/OPENAPI_COMPATIBILITY.md) · [Architecture](docs/ARCHITECTURE.md)

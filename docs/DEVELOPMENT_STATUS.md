@@ -453,3 +453,7 @@ The isolated hosted entry point passed `mvn -o -pl api2agent-studio -am verify -
 The previous website failed the Studio Pro link assertion. The new build includes the agent image and respects reduced motion. Switching protocols restarts the stream effect without reloading the image. The consulting action opens the quote form and the footer opens an email draft.
 
 Passed npm run check, npm test (24 tests), npm run build:website, the offline website.mjs Chrome test with 19 Petstore operations and five viewport widths, and mvn -o -pl api2agent-studio -am verify -q (47 Studio tests). The public hosts responded over HTTPS. The Studio hostname did not resolve. Verify the tunnel and live checkout before deploying the nine website files.
+
+## 2026-12-18 - README quickstart (SPEC-010/AC9, AC21)
+
+The README shows the converter with the built-in Status API and Python selected. Checked the A2A and MCP downloads for getHealth, verified the local Markdown links and confirmed HTTP 200 for the converter and hosted Studio. The CLI demo --check --json returned DEMO_VERIFIED with the existing build. This documentation change did not require a new runtime build.
