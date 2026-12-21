@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>OpenAPI to A2A: build an agent from a REST endpoint | API2Agent</title>
+    <meta name="description" content="Generate an Agent2Agent (A2A) project, inspect its Agent Card and send a message to call GET /health.">
+    <link rel="canonical" href="https://api2agents.com/openapi-to-a2a/">
+    <link rel="stylesheet" href="/guide.css">
+  </head>
+  <body>
+    <a href="/">API2Agent</a>
+    <main>
+      <h1>OpenAPI to A2A: build an agent from a REST endpoint</h1>
+      <p>Generate an Agent2Agent (A2A) project, inspect its Agent Card and send a message to call GET /health.</p>
+      <h2>1. Pick a REST operation</h2>
+      <p>In the <a href="/">converter</a>, select <strong>Load example</strong> and choose <strong>A2A</strong>. The OpenAPI document gives <code>GET /health</code> the operation ID <code>getHealth</code>. This becomes the skill ID in your Agent Card. This endpoint takes no arguments.</p>
+      <h2>2. Connect your API</h2>
+      <p>Replace <code>https://api.example.test</code> in the editor with your test service URL. The example expects a JSON response such as <code>{"status":"ok"}</code>. Keep credentials out of the document.</p>
+      <p>Select <strong>getHealth</strong>, choose a language and click <strong>Download project</strong>. Unzip the project and follow <code>README.md</code> for dependencies and environment settings. For a remote host, set <code>AGENT_UPSTREAM_PEERS</code> to its approved public IPv4 addresses.</p>
+      <h2>3. Inspect the Agent Card</h2>
+      <p>Start the agent with the command in the README. In another terminal, check that the skills list includes <code>getHealth</code>.</p>
+      <pre><code>curl http://127.0.0.1:8080/.well-known/agent-card.json</code></pre>
+      <h2>4. Send a message</h2>
+      <p>Send the included <code>request.json</code> to <code>POST /message:send</code>. The first message part selects the operation using this data object.</p>
+      <pre><code>{"operation": "getHealth", "arguments": {}}</code></pre>
+      <p>Fetching the card only describes the agent. Sending the message calls the API.</p>
+    </main>
+    <nav><a href="/">Open converter</a><a href="/openapi-to-mcp/">OpenAPI to MCP</a></nav>
+  </body>
+</html>

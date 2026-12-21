@@ -457,3 +457,7 @@ Passed npm run check, npm test (24 tests), npm run build:website, the offline we
 ## 2026-12-18 - README quickstart (SPEC-010/AC9, AC21)
 
 The README shows the converter with the built-in Status API and Python selected. Checked the A2A and MCP downloads for getHealth, verified the local Markdown links and confirmed HTTP 200 for the converter and hosted Studio. The CLI demo --check --json returned DEMO_VERIFIED with the existing build. This documentation change did not require a new runtime build.
+
+### SPEC-010/AC22 · Public search discovery
+
+The public converter and both protocol guides have canonical URLs and static HTML. Keep the public verification tag in place. The packaging check failed on missing robots.txt before implementation. The final npm run check, npm test (24 tests) and npm run build:website passed. Chrome preview at 375 px served all three pages with and without JavaScript. Production HTTPS checks returned 200 on both hostnames. Search Console verified the URL prefix and read the sitemap successfully with three pages discovered. Check indexing and search impressions after processing. Discovery does not establish ranking or citations.

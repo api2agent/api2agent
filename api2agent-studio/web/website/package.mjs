@@ -7,8 +7,8 @@ notices.push('../src/main/resources/META-INF/swagger-ui/LICENSE', '../src/main/r
 const content = await Promise.all(notices.map(async path => path.split('/').at(-2) + '\n' + await readFile(path, 'utf8')))
 await writeFile(join(directory, 'licenses.txt'), content.join('\n\n'))
 for (const file of await readdir(directory, { recursive: true })) {
-  if (file === 'assets') continue
-  if (!/^(?:index\.html|404\.html|_headers|licenses\.txt|assets[\\/][\w-]+\.(?:css|js|png))$/.test(file)) throw Error(file)
+  if (['assets', 'openapi-to-a2a', 'openapi-to-mcp'].includes(file)) continue
+  if (!/^(?:index\.html|404\.html|_headers|robots\.txt|sitemap\.xml|guide\.css|openapi-to-(?:a2a|mcp)[\\/]index\.html|licenses\.txt|assets[\\/][\w-]+\.(?:css|js|png))$/.test(file)) throw Error(file)
   const bytes = await readFile(join(directory, file))
   const source = bytes.toString()
   const checked = file === 'index.html'
@@ -18,3 +18,21 @@ for (const file of await readdir(directory, { recursive: true })) {
     throw Error('Local-only asset in website build: ' + file)
   }
 }
+
+const origin = 'https://api2agents.com'
+const robots = await readFile(join(directory, 'robots.txt'), 'utf8')
+if (!robots.includes('Sitemap: ' + origin + '/sitemap.xml') || !/User-agent: [*]\s+Allow: \/\s/.test(robots)) throw Error('Search access')
+const sitemap = await readFile(join(directory, 'sitemap.xml'), 'utf8')
+const home = await readFile(join(directory, 'index.html'), 'utf8')
+const titles = new Set()
+for (const path of ['/', '/openapi-to-a2a/', '/openapi-to-mcp/']) {
+  const html = await readFile(join(directory, path, 'index.html'), 'utf8')
+  const title = html.match(/<title>([^<]+)<\/title>/)?.[1]
+  if (!title || titles.has(title) || !html.includes('<link rel="canonical" href="' + origin + path + '">')
+      || !sitemap.includes('<loc>' + origin + path + '</loc>') || !/<h1[^>]*>OpenAPI/.test(html)
+      || !html.includes('getHealth') || /noindex/i.test(html)
+      || (path !== '/' && (!home.includes('href="' + path + '"') || !html.includes('href="/"')))) throw Error(path)
+  titles.add(title)
+}
+const app = JSON.parse(home.match(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/)?.[1] ?? '{}')
+if (app['@type'] !== 'WebApplication' || app.url !== origin + '/' || app.name !== 'API2Agent') throw Error('Converter metadata')
