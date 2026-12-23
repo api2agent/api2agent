@@ -25,7 +25,8 @@ public final class Cli {
                            [--operation ID] [--output FILE.zip] [--list] [--json]
               serve a2a|mcp FILE [--operation ID] [--check | --peers IP[,IP...]] [--json]
 
-            Defaults: one Python A2A project, mock serving. Live serving requires --operation and --peers.
+            Conversion defaults to all eligible operations in one Python A2A ZIP. Use --operation ID for one.
+            Serving defaults to mock. Live serving requires --operation and --peers.
             Examples:
               api2agent convert examples/health.yaml
               api2agent serve a2a examples/health.yaml --check

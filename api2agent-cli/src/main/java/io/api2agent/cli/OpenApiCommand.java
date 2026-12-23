@@ -63,18 +63,30 @@ final class OpenApiCommand {
             throw new CliProblem("OUTPUT_FAILED", "Choose a writable directory with enough free space.");
         }
         var summary = PackageJson.JSON.createObjectNode().put("ok", true).put("code", "PROJECT_WRITTEN")
-                .put("protocol", protocol).put("language", language).put("operation", result.path("operation").asText())
+                .put("protocol", protocol).put("language", language)
                 .put("eligible", result.path("mappings").size()).put("excluded", result.path("excluded").size())
                 .put("output", target.toString());
-        if (json) out.println(summary);
-        else {
-            out.printf("%s / %s / %s -> %s%n", protocol, language, safe(result.path("operation").asText()), safe(target.toString()));
-            if (summary.path("eligible").asInt() > 1 || summary.path("excluded").asInt() > 0) {
-                out.printf("Exported one operation (%d eligible, %d excluded). Use --list or --operation ID.%n",
-                        summary.path("eligible").asInt(), summary.path("excluded").asInt());
-            }
-            out.println("Unzip the project and follow README.md. Sample request: request.json");
+        var operations = summary.putArray("operations");
+        if (result.has("operation")) {
+            summary.set("operation", result.get("operation"));
+            operations.add(result.get("operation"));
+        } else {
+            result.path("mappings").forEach(mapping -> operations.add(mapping.get("operation")));
         }
+        summary.put("exported", operations.size());
+        if (json) {
+            out.println(summary);
+            return;
+        }
+        boolean single = operations.size() == 1;
+        var label = single ? safe(operations.get(0).asText()) : operations.size() + " operations";
+        out.printf("%s / %s / %s -> %s%n", protocol, language, label, safe(target.toString()));
+        int excluded = result.path("excluded").size();
+        out.printf("Exported %d of %d eligible operations (%d excluded).%n",
+                operations.size(), result.path("mappings").size(), excluded);
+        if (excluded > 0) out.println("Use --list to see why operations were excluded.");
+        out.println(single ? "Unzip the project and follow README.md. Sample request: request.json"
+                : "Unzip and open README.md or operations.json. Each folder in operations/ is a standalone project.");
     }
 
     private static void list(ObjectNode result, PrintStream out, boolean json) {

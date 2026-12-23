@@ -13,18 +13,18 @@ Already have a REST API? Paste your spec and pick a language. You get the source
 Install with npm from GitHub Releases. You need Node.js 22+ and JDK 25.
 
 ```sh
-npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v0.1.1/api2agent.tgz
+npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v0.1.2/api2agent.tgz
 api2agent convert --example
 ```
 
-You get **a2a-python.zip** with the source, setup steps and a sample request for `getHealth`. Replace `--example` with your OpenAPI file to convert your own endpoint.
+You get **a2a-python.zip** with the source, setup steps and a sample request for `getHealth`. Replace `--example` with your OpenAPI file to convert every eligible operation. For multiple operations, open `operations.json` to find each project in `operations/`. Add `--operation getHealth` to export just one by ID.
 
 ```sh
 api2agent serve a2a --example --check
 api2agent convert openapi.yaml --protocol mcp --language java
 ```
 
-The first command verifies A2A against a simulated API. The second creates an MCP project from your file.
+The first command verifies A2A against a simulated API. The second creates a ZIP with an MCP project for each eligible operation.
 
 [**A2A walkthrough**](https://api2agents.com/cli-a2a/) · [MCP walkthrough](https://api2agents.com/cli-mcp/) · [CLI reference and source build](docs/CLI.md)
 
@@ -43,7 +43,7 @@ The example uses a placeholder URL. To try your own API, paste OpenAPI 3.0 or 3.
 
 The **free converter** runs in your browser and exports one operation at a time.
 
-Need several endpoints? [Studio Pro](https://studio.api2agents.com/studio/) bundles your selection for **£5**. It processes the spec on the server, so remove secrets before uploading.
+Prefer to select endpoints in your browser? [Studio Pro](https://studio.api2agents.com/studio/) bundles your selection for **£5**. It processes the spec on the server, so remove secrets before uploading.
 
 ## Run locally
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,6 +31,18 @@ try {
   assert.match(cli(['convert', '--example', '--output', 'my agent.zip']), /getHealth/)
   assert.equal(readFileSync(join(cwd, 'my agent.zip')).toString('ascii', 0, 2), 'PK')
   assert.match(cli(['convert', '--example', '--output', 'my agent.zip', '--json'], 1), /OUTPUT_EXISTS/)
+  const paths = Object.fromEntries(Array.from({ length: 19 }, (_, i) => [
+    '/items/' + i, { get: { operationId: 'item' + i, responses: { 200: { description: 'OK' } } } }
+  ]))
+  writeFileSync(join(cwd, 'store.json'), JSON.stringify({
+    openapi: '3.0.4', info: { title: 'Store', version: '1' }, servers: [{ url: 'https://api.example.test' }], paths
+  }))
+  const bundle = JSON.parse(cli(['convert', 'store.json', '--json']))
+  assert.equal(bundle.exported, 19)
+  assert.equal(bundle.eligible, 19)
+  assert.equal(bundle.excluded, 0)
+  assert.equal(new Set(bundle.operations).size, 19)
+  assert.equal(bundle.output, 'a2a-python.zip')
   for (const protocol of ['a2a', 'mcp']) {
     assert.equal(cli(['serve', protocol, '--example', '--check']).trim(),
       'MOCK_VERIFIED ' + protocol.toUpperCase() + ' getHealth passed locally.')

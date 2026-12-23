@@ -76,13 +76,14 @@ function page(key) {
         ${command('api2agent convert --example --protocol ' + key + ' --language python', 'convert')}
         <p aria-live="polite">Unzip <strong id="zip">${key}-python.zip</strong> and follow <code>README.md</code>. ${a2a ? 'The agent exposes an Agent Card and handles messages at <code>/message:send</code>.' : 'Configure the start command in your MCP client. The exported server uses stdio.'}</p>
         <p>The sample uses a placeholder server. For real calls replace <code>--example</code> with the path to your JSON or YAML file (up to 64 KiB). Keep credentials out of the file.</p>
+        <p>By default the ZIP includes all eligible operations. If there are several, open <code>operations.json</code> to find each standalone project under <code>operations/</code>.</p>
       </li>
     </ol>
     <details>
       <summary>How do I choose an endpoint?</summary>
       <p>Run this in the folder containing your file. Replace <code>openapi.yaml</code> with its name.</p>
       ${command('api2agent convert openapi.yaml --protocol ' + key + ' --list')}
-      <p>Append <code>--operation getHealth</code> to the conversion command, replacing <code>getHealth</code> with an ID from the list. Each ZIP contains one operation.</p>
+      <p>Append <code>--operation getHealth</code> to the conversion command, replacing <code>getHealth</code> with an ID from the list. This exports just that project at the ZIP root.</p>
     </details>
     <details>
       <summary>How do I keep the local ${a2a ? 'agent' : 'server'} running?</summary>

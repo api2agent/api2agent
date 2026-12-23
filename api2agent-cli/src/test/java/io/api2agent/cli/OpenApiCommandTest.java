@@ -1,10 +1,12 @@
 package io.api2agent.cli;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.api2agent.studio.QuickConversion;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.zip.ZipFile;
@@ -68,6 +70,48 @@ class OpenApiCommandTest {
     }
 
     @Test
+    void bundlesAllEligibleOperationsAndReportsExactlyWhatWasWritten() throws Exception {
+        var spec = (ObjectNode) PackageJson.JSON.readTree(SPEC);
+        var paths = spec.withObject("/paths");
+        for (int i = 1; i <= 18; i++) {
+            var operation = paths.putObject("/pet" + i).putObject(i == 1 ? "post" : "get");
+            operation.put("operationId", "pet" + i).putObject("responses").putObject("200").put("description", "OK");
+        }
+        var blocked = paths.putObject("/blocked").putObject("post").put("operationId", "blocked");
+        blocked.putArray("servers").addObject().put("url", "http://api.example.test");
+        blocked.putObject("responses").putObject("200").put("description", "OK");
+        var source = Files.writeString(directory.resolve("store.json"), spec.toString()).toString();
+        for (var protocol : new String[]{"a2a", "mcp"}) {
+            var output = directory.resolve(protocol + ".zip");
+            var report = PackageJson.JSON.readTree(invoke(0, "convert", source, "--protocol", protocol,
+                    "--output", output.toString(), "--json"));
+            assertEquals(19, report.path("exported").asInt());
+            assertEquals(19, report.path("eligible").asInt());
+            assertEquals(1, report.path("excluded").asInt());
+            assertFalse(report.has("operation"));
+            try (var zip = new ZipFile(output.toFile())) {
+                var index = PackageJson.JSON.readTree(zip.getInputStream(zip.getEntry("operations.json")));
+                assertEquals(19, index.path("operations").size());
+                assertNotNull(zip.getEntry("README.md"));
+                var names = new HashSet<String>();
+                int position = 0;
+                for (var entry : index.path("operations")) {
+                    var id = entry.path("operationId").asText();
+                    assertTrue(names.add(id));
+                    assertEquals(id, report.path("operations").get(position++).asText());
+                    var folder = entry.path("project").asText() + "/";
+                    assertNotNull(zip.getEntry(folder + "agent.py"));
+                    assertNotNull(zip.getEntry(folder + "README.md"));
+                    var request = new String(zip.getInputStream(zip.getEntry(folder + "request.json")).readAllBytes());
+                    assertTrue(request.contains(id));
+                }
+                assertFalse(names.contains("blocked"));
+                assertTrue(names.contains("pet1"));
+            }
+        }
+    }
+
+    @Test
     void listsAndSelectsAnOperationForMcp() throws Exception {
         var source = Files.writeString(directory.resolve("two.json"), SPEC.replace("\"/health\":",
                 "\"/ping\":{\"get\":{\"operationId\":\"ping\",\"responses\":{\"204\":{\"description\":\"OK\"}}}},\"/health\":")).toString();
@@ -81,7 +125,10 @@ class OpenApiCommandTest {
         var output = directory.resolve("tool.zip");
         invoke(1, "convert", source, "--operation", "absent", "--output", output.toString());
         assertFalse(Files.exists(output));
-        invoke(0, "convert", source, "--protocol", "mcp", "--language", "node", "--operation", "ping", "--output", output.toString());
+        var summary = invoke(0, "convert", source, "--protocol", "mcp", "--language", "node", "--operation", "ping",
+                "--output", output.toString(), "--json");
+        assertEquals(1, PackageJson.JSON.readTree(summary).path("exported").asInt());
+        assertEquals("ping", PackageJson.JSON.readTree(summary).path("operation").asText());
         try (var zip = new ZipFile(output.toFile())) {
             assertNotNull(zip.getEntry("agent.mjs"));
             var request = PackageJson.JSON.readTree(zip.getInputStream(zip.getEntry("request.json")));

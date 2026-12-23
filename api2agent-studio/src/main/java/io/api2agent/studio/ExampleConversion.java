@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +38,20 @@ final class ExampleConversion {
         boolean legacy = language == null;
         var target = ExampleProject.target(legacy ? "java" : language, protocol);
         var conversion = prepare(filename, source, protocol, legacy, sourceOrigin);
+        return preview(conversion, target, requested, legacy);
+    }
+
+    static ObjectNode allProjects(String filename, String source, String protocol, String language) throws IOException {
+        var target = ExampleProject.target(language, protocol);
+        var conversion = prepare(filename, source, protocol, false, null);
+        if (conversion.routes().size() <= 1) return preview(conversion, target, null, false);
+        var digest = StudioWorkspace.digest(source.getBytes(StandardCharsets.UTF_8));
+        var bytes = archive(conversion, target, conversion.routes(), digest);
+        return conversion.report().put("project", Base64.getEncoder().encodeToString(bytes));
+    }
+
+    private static ObjectNode preview(Conversion conversion, ExampleProject target, String requested, boolean legacy)
+            throws IOException {
         var routes = conversion.routes();
         if (requested != null) {
             routes = routes.stream().filter(route -> route.operation().operationId().equals(requested)).toList();
@@ -68,6 +83,11 @@ final class ExampleConversion {
         if (routes.isEmpty() || routes.size() != selected.size()) {
             throw new IllegalArgumentException("Some selected operations cannot be exported for this protocol.");
         }
+        return archive(conversion, target, routes, sourceSha256);
+    }
+
+    private static byte[] archive(Conversion conversion, ExampleProject target, List<Route> routes, String sourceSha256)
+            throws IOException {
         var readme = new StringBuilder("""
                 # Exported OpenAPI operations
 
@@ -82,7 +102,8 @@ final class ExampleConversion {
                 ## Operations
 
                 """);
-        var manifest = JSON.createObjectNode().put("openApiSha256", sourceSha256).put("protocol", protocol).put("language", language);
+        var manifest = JSON.createObjectNode().put("openApiSha256", sourceSha256)
+                .put("protocol", target.protocol()).put("language", target.language());
         var operations = manifest.putArray("operations");
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {

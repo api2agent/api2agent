@@ -487,3 +487,9 @@ The targeted offline Maven verify run passed 14 tests across OpenApiCommandTest,
 ### SPEC-010/AC28 - CLI 0.1.1
 
 On Windows, node distribution/verify.mjs also caught a timing warning when Tomcat took 108 ms to initialize its session random generator. Default check logging excludes that method's warning without a throwable. Severe records, exceptions and other methods remain visible. The targeted offline Maven verify run passed 15 tests. The rebuilt npm archive passed node distribution/pack.mjs and node distribution/verify.mjs for both protocols in text and JSON modes. The website build produced 18 files with both guides pointing to cli-v0.1.1. Verify the public archive and Windows installation after publication.
+
+### SPEC-010/AC29 - CLI 0.1.2
+
+The CLI used the preview's default selection and exported one project for a 19-operation input. The regression test failed on the missing exported count. Conversion now shares the Studio archive writer for multiple eligible operations. Single projects keep their original ZIP layout. The local command does not start Studio, contact a checkout service, invoke upstream routes or change the web download flow.
+
+Targeted offline Maven verify passed 19 tests across OpenApiCommandTest, ProjectCheckoutTest, QuickOperationCoverageTest, QuickReadCoverageTest, StudioProtocolRuntimeTest and PackagedStudioIT. The npm archive passed node distribution/pack.mjs and node distribution/verify.mjs outside the checkout. Local Petstore 3.0.4 conversion produced 19 matching projects and zero exclusions for A2A and MCP in all six languages. Checks covered IDs, methods, paths, source, sample requests, setup files, ZIP integrity and Python parsing. No live requests or generated projects ran. Recheck the installed package after release.

@@ -31,8 +31,9 @@ public final class QuickConversion {
     public static ObjectNode example(String filename, String source, String protocol, String language, String operation,
                                      boolean list) throws IOException {
         if (!PROTOCOLS.contains(protocol) || language == null) throw new IllegalArgumentException();
-        return list ? ExampleConversion.coverage(filename, source, protocol, null)
-                : ExampleConversion.preview(filename, source, protocol, language, operation, null);
+        if (list) return ExampleConversion.coverage(filename, source, protocol, null);
+        if (operation == null) return ExampleConversion.allProjects(filename, source, protocol, language);
+        return ExampleConversion.preview(filename, source, protocol, language, operation, null);
     }
 
     static ObjectNode preview(ObjectNode input) throws Exception {
