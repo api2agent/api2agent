@@ -473,3 +473,7 @@ PowerShell and Git Bash exercised the packaged JAR on Windows. The health fixtur
 The isolated install test failed before packaging. After node distribution/pack.mjs and node distribution/verify.mjs, npm installed the six-file tarball offline on Windows. Both mock protocols passed, including output path and overwrite checks. The release job requires matching cli-v tags and a successful Linux verification including the Docker test with an explicit fixture subnet. Verify the public release URL before linking it from the guides.
 
 The first Linux distribution run passed the offline npm checks and reached Docker. Its upstream fixture timed out after network creation. The CI fixture process now runs as the owner of its mode-0600 temporary files, keeping all capabilities dropped. Recheck Docker on the hosted runner.
+
+### SPEC-010/AC27 · CLI walkthroughs
+
+The website packaging test failed on the missing A2A guide before implementation. npm run check, npm test (24 tests) and npm run build:website passed. Chrome exercised both guides at widths of 320, 375 and 1100 pixels including clipboard and language selection. CI checks the website package alongside the CLI archive. Confirm the release download and public deployment before promoting the links.

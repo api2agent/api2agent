@@ -67,6 +67,7 @@ Verify both delivery options with synthetic input, including reserved URL charac
 | SPEC-010/AC24 | Serve one anonymous read locally over A2A or MCP using the existing restricted runtime. Default to synthetic responses, support a one-shot protocol check, and require explicit operation and approved peers for live access. Keep package serving and quick plans compatible. |
 | SPEC-010/AC25 | npm installs a self-contained CLI package with the executable JAR, license, launcher and health example. No install scripts or source checkout are needed. Forward arguments directly and preserve the current directory, process status and standard streams. Test the packed archive outside the repository with both protocols. |
 | SPEC-010/AC26 | Versioned CLI tags publish the tested npm archive and SHA-256 checksum to GitHub Releases after verification. The Docker acceptance fixture declares a subnet for its pinned test peer on CI. |
+| SPEC-010/AC27 | Publish two accessible CLI walkthroughs, A2A first and MCP second. Show a tested install, local check, conversion and expected output without JavaScript. Enhance with copy controls, language selection and a sample or local file switch. Include the pages in navigation and the sitemap. |
 
 Build a separate static entry, validate the generated files and security headers, and run the browser suite with network requests blocked after startup. Check the public domain and support route after deployment.
 

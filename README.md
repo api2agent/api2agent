@@ -10,34 +10,23 @@ Already have a REST API? Paste your spec and pick a language. You get the source
 
 ## Convert from the terminal
 
-From the repo root, run one command. The first run builds the CLI with JDK 25, Node.js 24.15.0 and npm.
-
-**macOS / Linux**
+Install with npm from GitHub Releases. You need Node.js 22+ and JDK 25.
 
 ```sh
-./api2agent convert examples/health.yaml
+npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v0.1.0/api2agent.tgz
+api2agent convert --example
 ```
 
-**Windows PowerShell**
-
-```powershell
-.\api2agent.cmd convert examples/health.yaml
-```
-
-You get **a2a-python.zip** with the source, setup steps and a sample request for `getHealth`. Replace `examples/health.yaml` with your OpenAPI file to convert your own endpoint. The CLI never overwrites an existing ZIP.
-
-For a Java MCP project, run `./api2agent convert examples/health.yaml --protocol mcp --language java`.
-
-Want to test the protocol right away? These commands make a local call using a simulated API response and exit.
+You get **a2a-python.zip** with the source, setup steps and a sample request for `getHealth`. Replace `--example` with your OpenAPI file to convert your own endpoint.
 
 ```sh
-./api2agent serve a2a examples/health.yaml --check
-./api2agent serve mcp examples/health.yaml --check
+api2agent serve a2a --example --check
+api2agent convert openapi.yaml --protocol mcp --language java
 ```
 
-Look for `MOCK_VERIFIED`. Omit `--check` to keep the server running. On Windows, use `.\api2agent.cmd` in place of `./api2agent` throughout.
+The first command verifies A2A against a simulated API. The second creates an MCP project from your file.
 
-[Choose a language, select an operation or connect to a live API →](docs/CLI.md)
+[**A2A walkthrough**](https://api2agents.com/cli-a2a/) · [MCP walkthrough](https://api2agents.com/cli-mcp/) · [CLI reference and source build](docs/CLI.md)
 
 ## Try it with one endpoint
 
@@ -58,10 +47,10 @@ Need several endpoints? [Studio Pro](https://studio.api2agents.com/studio/) bund
 
 ## Run locally
 
-To open the browser UI from the same checkout, run:
+To open the browser UI with the installed CLI, run:
 
 ```sh
-./api2agent studio
+api2agent studio
 ```
 
 Use [local Studio](docs/specs/007-studio-verification/usage.md) to review permissions, test calls, and export a deployment for [Docker Compose](docs/specs/008-deployment-cli/usage.md).

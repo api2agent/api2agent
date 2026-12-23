@@ -19,6 +19,8 @@ jobs:
           node-version: '24.15.0'
           package-manager-cache: false
       - run: ./mvnw --batch-mode --no-transfer-progress clean verify
+      - run: npm run build:website
+        working-directory: api2agent-studio/web
       - name: Test the npm archive outside the checkout
         run: |
           node distribution/pack.mjs

@@ -1,14 +1,16 @@
+import { writeGuides } from './cli-pages.mjs'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const directory = 'website/dist'
+await writeGuides(directory)
 const notices = ['react', 'react-dom', 'scheduler', 'fflate', 'yaml'].map(name => 'node_modules/' + name + '/LICENSE')
 notices.push('../src/main/resources/META-INF/swagger-ui/LICENSE', '../src/main/resources/META-INF/swagger-ui/NOTICE')
 const content = await Promise.all(notices.map(async path => path.split('/').at(-2) + '\n' + await readFile(path, 'utf8')))
 await writeFile(join(directory, 'licenses.txt'), content.join('\n\n'))
 for (const file of await readdir(directory, { recursive: true })) {
-  if (['assets', 'openapi-to-a2a', 'openapi-to-mcp'].includes(file)) continue
-  if (!/^(?:index\.html|404\.html|_headers|robots\.txt|sitemap\.xml|guide\.css|openapi-to-(?:a2a|mcp)[\\/]index\.html|licenses\.txt|assets[\\/][\w-]+\.(?:css|js|png))$/.test(file)) throw Error(file)
+  if (['assets', 'cli-a2a', 'cli-mcp', 'openapi-to-a2a', 'openapi-to-mcp'].includes(file)) continue
+  if (!/^(?:index\.html|404\.html|_headers|robots\.txt|sitemap\.xml|guide\.css|cli\.(?:css|js)|(?:openapi-to|cli)-(?:a2a|mcp)[\\/]index\.html|licenses\.txt|assets[\\/][\w-]+\.(?:css|js|png))$/.test(file)) throw Error(file)
   const bytes = await readFile(join(directory, file))
   const source = bytes.toString()
   const checked = file === 'index.html'
@@ -36,3 +38,18 @@ for (const path of ['/', '/openapi-to-a2a/', '/openapi-to-mcp/']) {
 }
 const app = JSON.parse(home.match(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/)?.[1] ?? '{}')
 if (app['@type'] !== 'WebApplication' || app.url !== origin + '/' || app.name !== 'API2Agent') throw Error('Converter metadata')
+
+for (const protocol of ['a2a', 'mcp']) {
+  const path = '/cli-' + protocol + '/'
+  const html = await readFile(join(directory, path, 'index.html'), 'utf8')
+  const title = html.match(/<title>([^<]+)<\/title>/)?.[1]
+  const checks = [
+    '<link rel="canonical" href="' + origin + path + '">',
+    'api2agent serve ' + protocol + ' --example --check',
+    'api2agent convert --example --protocol ' + protocol + ' --language python',
+    protocol + '-python.zip', 'MOCK_VERIFIED', 'getHealth', 'href="/"', 'href="/openapi-to-' + protocol + '/"'
+  ]
+  if (!title || titles.has(title) || checks.some(value => !html.includes(value))
+      || !sitemap.includes('<loc>' + origin + path + '</loc>') || !home.includes('href="' + path + '"')) throw Error(path)
+  titles.add(title)
+}

@@ -684,3 +684,9 @@ input:focus-visible + span { outline: 2px solid #8648dc; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   .editor { transition: none; }
 }
+
+.home-actions .cli-guide { color: var(--violet); }
+.cli-guide span { font: bold 1rem var(--mono); }
+@media (max-width: 720px) {
+  .home-actions .cli-guide { display: none; }
+}

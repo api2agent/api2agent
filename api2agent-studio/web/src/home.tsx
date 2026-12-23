@@ -238,6 +238,9 @@ function Home() {
     <header className="home-header">
       <a className="home-brand" href="/" aria-label="API2Agent home"><span className="home-mark"><StudioIcon name="a2a" /></span><span className="home-wordmark">API2Agent</span></a>
       <div className="home-actions">
+        {website && <a className="star-button cli-guide" href={protocol === 'A2A' ? '/cli-a2a/' : '/cli-mcp/'}>
+          <span aria-hidden="true">&gt;_</span> CLI guide
+        </a>}
         <a className="star-button" href="https://github.com/api2agent/api2agent"
           target="_blank" rel="noopener noreferrer" aria-label="Star API2Agent on GitHub">
           <StudioIcon name="github" /> Star

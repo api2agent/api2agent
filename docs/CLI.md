@@ -2,7 +2,21 @@
 
 Use `convert` for source code. Use `serve` for a local protocol endpoint.
 
-## First run
+## Install with npm
+
+Install Node.js 22+ and JDK 25. Run these commands in PowerShell, bash or zsh.
+
+```sh
+npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v0.1.0/api2agent.tgz
+api2agent serve a2a --example --check
+api2agent convert --example
+```
+
+The [GitHub release](https://github.com/api2agent/api2agent/releases/tag/cli-v0.1.0) includes the compiled JAR and a sample. The check prints `MOCK_VERIFIED` and the conversion writes `a2a-python.zip`. No clone or build is required. If PowerShell blocks scripts, use `npm.cmd` and `api2agent.cmd`.
+
+[Illustrated A2A guide](https://api2agents.com/cli-a2a/) · [Illustrated MCP guide](https://api2agents.com/cli-mcp/)
+
+## Build from source
 
 Install JDK 25, Node.js 24.15.0 and npm. The first command downloads build dependencies and packages the CLI. Later runs reuse the JAR.
 
@@ -12,15 +26,17 @@ cd api2agent
 ./api2agent convert examples/health.yaml
 ```
 
-On Windows, replace `./api2agent` with `.\api2agent.cmd`. No PowerShell script is needed. After updating an existing checkout, rebuild with `./mvnw -pl api2agent-cli -am package` or `.\mvnw.cmd -pl api2agent-cli -am package`.
+For a checkout, replace `./api2agent` with `.\api2agent.cmd` on Windows. No PowerShell script is needed. After updating an existing checkout, rebuild with `./mvnw -pl api2agent-cli -am package` or `.\mvnw.cmd -pl api2agent-cli -am package`.
+
+The remaining examples use the installed CLI. In a checkout, use `./api2agent` instead of `api2agent` and `examples/health.yaml` instead of `--example`.
 
 ## Generate a project
 
 The example creates `a2a-python.zip` in your current directory. The sample host `api.example.test` is a placeholder. To call a real service, put your server URL in the spec before converting.
 
 ```sh
-./api2agent convert openapi.json --list
-./api2agent convert openapi.json --operation getProduct --protocol mcp --language java --output product.zip
+api2agent convert openapi.json --list
+api2agent convert openapi.json --operation getProduct --protocol mcp --language java --output product.zip
 ```
 
 Use an operation ID from the list in place of `getProduct`. Without an ID the converter picks one eligible operation, preferring one without caller protection. It prints the chosen ID. The list also explains exclusions.
@@ -37,18 +53,18 @@ Use a regular UTF-8 OpenAPI 3.0 or 3.1 JSON or YAML file up to 64 KiB with local
 ## Serve a local endpoint
 
 ```sh
-./api2agent serve a2a examples/health.yaml
+api2agent serve a2a --example
 ```
 
 This starts a temporary HTTPS listener on 127.0.0.1. It prints the Agent Card, endpoint URL and connection file path. In another terminal, replace the quoted path below with the printed path.
 
 ```sh
-./api2agent local-call --connection "PATH_TO_CONNECTION_FILE" --operation getHealth
+api2agent local-call --connection "PATH_TO_CONNECTION_FILE" --operation getHealth
 ```
 
 The sample returns `{"status":200,"body":{"status":"ok"}}`.
 
-For MCP, run `./api2agent serve mcp examples/health.yaml`. The temporary server uses HTTPS. The MCP projects from `convert` use stdio.
+For MCP, run `api2agent serve mcp --example`. The temporary server uses HTTPS. The MCP projects from `convert` use stdio.
 
 - **Mock by default.** The listener uses a synthetic response from the declared schema. Add `--check` to invoke the operation once and exit. This tests the built-in runtime independently of the generated ZIP.
 - **One read.** Choose an anonymous GET or HEAD with a single HTTPS server, no body, path variables or required inputs. If several qualify, add `--operation ID`. Use `convert` for parameterized or protected operations and writes.
