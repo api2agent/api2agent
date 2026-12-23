@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 public final class Cli {
@@ -48,13 +49,24 @@ public final class Cli {
                 && System.getProperty("java.util.logging.config.file") == null
                 && System.getProperty("java.util.logging.config.class") == null) {
             for (var handler : Logger.getLogger("").getHandlers()) {
-                if (handler instanceof ConsoleHandler) handler.setLevel(Level.WARNING);
+                if (handler instanceof ConsoleHandler) {
+                    handler.setLevel(Level.WARNING);
+                    var previous = handler.getFilter();
+                    handler.setFilter(record -> !sessionStartupTiming(record)
+                            && (previous == null || previous.isLoggable(record)));
+                }
             }
         }
         int exit = run(arguments, System.out, System.err);
         if (exit != 0) {
             System.exit(exit);
         }
+    }
+
+    static boolean sessionStartupTiming(LogRecord record) {
+        return record.getLevel() == Level.WARNING && record.getThrown() == null
+                && "org.apache.catalina.util.SessionIdGeneratorBase".equals(record.getSourceClassName())
+                && "createSecureRandom".equals(record.getSourceMethodName());
     }
 
     static int run(String[] arguments, PrintStream output, PrintStream errors) {

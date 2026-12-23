@@ -7,12 +7,12 @@ Use `convert` for source code. Use `serve` for a local protocol endpoint.
 Install Node.js 22+ and JDK 25. Run these commands in PowerShell, bash or zsh.
 
 ```sh
-npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v0.1.0/api2agent.tgz
+npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v0.1.1/api2agent.tgz
 api2agent serve a2a --example --check
 api2agent convert --example
 ```
 
-The [GitHub release](https://github.com/api2agent/api2agent/releases/tag/cli-v0.1.0) includes the compiled JAR and a sample. The check prints `MOCK_VERIFIED` and the conversion writes `a2a-python.zip`. No clone or build is required. If PowerShell blocks scripts, use `npm.cmd` and `api2agent.cmd`.
+The [GitHub release](https://github.com/api2agent/api2agent/releases/tag/cli-v0.1.1) includes the compiled JAR and a sample. The check prints `MOCK_VERIFIED` and the conversion writes `a2a-python.zip`. No clone or build is required. If PowerShell blocks scripts, use `npm.cmd` and `api2agent.cmd`.
 
 [Illustrated A2A guide](https://api2agents.com/cli-a2a/) · [Illustrated MCP guide](https://api2agents.com/cli-mcp/)
 

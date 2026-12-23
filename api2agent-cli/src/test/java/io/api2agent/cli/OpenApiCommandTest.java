@@ -5,6 +5,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.zip.ZipFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,6 +27,22 @@ class OpenApiCommandTest {
         var stream = new PrintStream(bytes);
         assertEquals(expected, Cli.run(args, stream, stream), bytes::toString);
         return bytes.toString();
+    }
+
+    @Test
+    void excludesOnlyTheSessionGeneratorTimingWarningFromChecks() {
+        var record = new LogRecord(Level.WARNING, "SecureRandom initialization time");
+        record.setSourceClassName("org.apache.catalina.util.SessionIdGeneratorBase");
+        record.setSourceMethodName("createSecureRandom");
+        assertTrue(Cli.sessionStartupTiming(record));
+        record.setThrown(new IllegalStateException());
+        assertFalse(Cli.sessionStartupTiming(record));
+        record.setThrown(null);
+        record.setLevel(Level.SEVERE);
+        assertFalse(Cli.sessionStartupTiming(record));
+        record.setLevel(Level.WARNING);
+        record.setSourceMethodName("getDefaultAlgorithm");
+        assertFalse(Cli.sessionStartupTiming(record));
     }
 
     @Test

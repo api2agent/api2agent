@@ -13,7 +13,7 @@ Already have a REST API? Paste your spec and pick a language. You get the source
 Install with npm from GitHub Releases. You need Node.js 22+ and JDK 25.
 
 ```sh
-npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v0.1.0/api2agent.tgz
+npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v0.1.1/api2agent.tgz
 api2agent convert --example
 ```
 
