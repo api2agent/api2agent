@@ -30,7 +30,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/api2agent-clients"
           "$RUNNER_TEMP/api2agent-clients/bin/python" -m pip install --disable-pip-version-check -r api2agent-cli/src/test/interoperability/requirements.txt
-          "$RUNNER_TEMP/api2agent-clients/bin/python" api2agent-cli/src/test/interoperability/verify_deployment.py --image api2agent:verification --subnet 172.30.246.0/24
+          "$RUNNER_TEMP/api2agent-clients/bin/python" api2agent-cli/src/test/interoperability/verify_deployment.py --image api2agent:verification --subnet 172.30.246.0/24 --fixture-owner
       - name: Check CLI tag and archive
         if: startsWith(github.ref, 'refs/tags/cli-v')
         run: |

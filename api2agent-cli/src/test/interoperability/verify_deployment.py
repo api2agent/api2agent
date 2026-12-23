@@ -213,7 +213,8 @@ def run_acceptance(options):
         secret.chmod(0o444)
         assert not any(key in path.read_text(encoding="utf-8") for path in package.iterdir() if path.is_file())
 
-        run("run", "--detach", "--name", upstream, "--network", network, "--ip", peer,
+        owner = ["--user", f"{os.getuid()}:{os.getgid()}"] if options.fixture_owner else []
+        run("run", "--detach", *owner, "--name", upstream, "--network", network, "--ip", peer,
             "--mount", mount(workspace / "upstream", "/fixture"), "--read-only",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             UPSTREAM_IMAGE, "python", "-B", "/fixture/upstream.py")
@@ -267,6 +268,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--engine", choices=["docker", "podman"], default="docker")
     parser.add_argument("--image", required=True)
+    parser.add_argument("--fixture-owner", action="store_true")
     parser.add_argument("--subnet", type=ipaddress.IPv4Network)
     parser.add_argument("--no-compose", action="store_true")
     parser.add_argument("--samples", type=int, choices=range(1, 21), default=5)
