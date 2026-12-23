@@ -69,7 +69,7 @@ try {
   const source = page.getByRole('textbox', { name: 'OpenAPI document' })
   const originalSource = await source.inputValue()
   const originalCode = await generated.textContent()
-  const consulting = page.getByRole('button', { name: 'A2A consulting for teams' })
+  const consulting = page.getByRole('button', { name: 'Talk to an A2A expert' })
   assert.ok(await consulting.isVisible(), 'The homepage offers A2A consulting')
   await consulting.focus()
   await page.keyboard.press('Enter')

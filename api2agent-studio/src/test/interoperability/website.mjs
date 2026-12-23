@@ -36,7 +36,9 @@ try {
   assert.equal(await support.getAttribute('href'), 'https://buy.stripe.com/9B6aEQgGv6Bn763avGdIA00')
   assert.equal(await support.getAttribute('target'), '_blank')
   assert.equal(await support.getAttribute('rel'), 'noopener noreferrer')
-  await page.getByRole('button', { name: /A2A consulting/ }).click()
+  const consulting = page.locator('header').getByRole('button', { name: 'Talk to an A2A expert' })
+  const guide = page.locator('.protocol-rail').getByRole('link', { name: 'CLI', exact: true })
+  await consulting.click({ timeout: 3000 })
   await page.getByText('support@api2agents.com', { exact: true }).waitFor()
   await page.keyboard.press('Escape')
   const source = page.getByRole('textbox', { name: 'OpenAPI document' })
@@ -47,6 +49,7 @@ try {
   await source.fill(JSON.stringify(spec))
   for (const protocol of ['A2A', 'MCP']) {
     await page.getByRole('radio', { name: protocol, exact: true }).check()
+    assert.equal(await guide.getAttribute('href'), '/cli-' + protocol.toLowerCase() + '/')
     for (const language of ['Java', 'Python', 'Node.js', 'go', 'dotnet', 'rust']) {
       if (language === language.toLowerCase()) await page.getByLabel('More languages').selectOption(language)
       else await page.getByRole('radio', { name: language, exact: true }).check()
@@ -85,7 +88,7 @@ try {
   }
   for (const width of [320, 390, 540, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 })
-    for (const item of [support, studio, agents, contact]) assert.ok(await item.isVisible())
+    for (const item of [support, studio, agents, contact, consulting, guide]) assert.ok(await item.isVisible())
     await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, undefined, { timeout: 2000 })
   }
   assert.deepEqual(errors, [])

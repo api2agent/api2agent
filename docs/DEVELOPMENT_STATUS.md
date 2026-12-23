@@ -499,3 +499,9 @@ Targeted offline Maven verify passed 19 tests across OpenApiCommandTest, Project
 The static guides pair the Petstore 3 example with a ZIP preview. A2A opens in Python and MCP opens in Java. The selector changes the example command, language, project count and output tree. The README illustrates the conversion and the sample request for order 1.
 
 The new packaging checks initially failed against the old A2A guide. npm run build:website now produces 18 files. npm run check and npm test passed (24 tests). Local Chrome checks covered both protocols at 320, 390, 768, 920, 1024 and 1280 px, all language selections, copy text with a simulated clipboard, and script-free examples. The installed CLI produced 19 projects, one order project or a listing for each protocol. The README rendered with local assets in light and dark themes. Changes are for review on develop. Production and main remain unchanged.
+
+### SPEC-010/AC31 - Converter navigation and project support
+
+The header now opens the existing quote dialog from Talk to an A2A expert. The protocol rail links to the corresponding CLI guide. Both guides and the README point to the same public support checkout. The website build checks the expected checkout link and the favicon declaration on all six HTML pages.
+
+The initial packaging check failed for the missing icon in 404.html. npm run build:website now produces 19 public files. npm run check and all 24 web tests passed. Local Chrome checks covered 320 to 1440 px, the quote dialog, both guide destinations, the README support image and links, and favicon delivery. The offline website browser fixture passed conversion, ZIP content, invalid input and Petstore checks. No payment or inquiry was submitted.

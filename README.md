@@ -7,6 +7,10 @@
   <a href="docs/CLI.md">CLI&nbsp;reference</a>
 </p>
 
+<p align="center">
+  <a href="https://buy.stripe.com/9B6aEQgGv6Bn763avGdIA00"><img src="docs/images/support.svg" width="264" height="50" alt="Support API2Agent"></a>
+</p>
+
 ## Your API, one project per operation
 
 Give the CLI an OpenAPI file. Get a ZIP with **source code, dependencies and a sample request** for each eligible operation. Conversion runs locally and never calls your API.

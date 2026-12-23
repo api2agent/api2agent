@@ -238,17 +238,17 @@ function Home() {
     <header className="home-header">
       <a className="home-brand" href="/" aria-label="API2Agent home"><span className="home-mark"><StudioIcon name="a2a" /></span><span className="home-wordmark">API2Agent</span></a>
       <div className="home-actions">
-        {website && <a className="star-button cli-guide" href={protocol === 'A2A' ? '/cli-a2a/' : '/cli-mcp/'}>
-          <span aria-hidden="true">&gt;_</span> CLI guide
-        </a>}
         <a className="star-button" href="https://github.com/api2agent/api2agent"
           target="_blank" rel="noopener noreferrer" aria-label="Star API2Agent on GitHub">
           <StudioIcon name="github" /> Star
         </a>
-        {donationLink && <a className="support-button" href={donationLink} target="_blank" rel="noopener noreferrer"
-          title={!website && donationLink.startsWith('https://buy.stripe.com/test_') ? 'Stripe test checkout' : undefined}>
-          <StudioIcon name="heart" />Support API2Agent
-        </a>}
+        <div className="home-outreach">
+          <Consulting />
+          {donationLink && <a className="support-button" href={donationLink} target="_blank" rel="noopener noreferrer"
+            title={!website && donationLink.startsWith('https://buy.stripe.com/test_') ? 'Stripe test checkout' : undefined}>
+            <StudioIcon name="heart" />Support API2Agent
+          </a>}
+        </div>
         {website ? <a className="pro-button" href="https://studio.api2agents.com/studio/">Studio Pro <StudioIcon name="chevron" /></a>
           : <button className="pro-button" type="button" onClick={() => void openStudio()}>Studio Pro <StudioIcon name="chevron" /></button>}
       </div>
@@ -256,7 +256,6 @@ function Home() {
     <section className="home-hero" aria-labelledby="home-title">
       <div className="hero-copy">
         <h1 id="home-title">Turn an API into an agent</h1>
-        <Consulting />
       </div>
       <div className="agent-scene" aria-hidden="true">
         <img src={agents} alt="" width="300" height="124" />
@@ -266,6 +265,10 @@ function Home() {
     </section>
     <section className="workbench" aria-label="Quick converter">
       <div className="protocol-rail">
+        <a className="cli-guide" href={`${website ? '' : 'https://api2agents.com'}/cli-${protocol.toLowerCase()}/`}
+          title={`Open the ${protocol} command-line guide`}>
+          <StudioIcon name="terminal" />CLI
+        </a>
         <fieldset className="protocol-choice">
           <legend className="sr-only">Target protocol</legend>
           {(['A2A', 'MCP'] as const).map(item => <label key={item}>

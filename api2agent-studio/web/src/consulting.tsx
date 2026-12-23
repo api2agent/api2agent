@@ -17,8 +17,7 @@ export function Consulting() {
       setOpen(true)
       dialog.current?.showModal()
     }}>
-      <StudioIcon name="chat" /><span>A2A consulting<span className="consulting-audience"> for teams</span></span>
-      <StudioIcon name="chevron" />
+      <StudioIcon name="chat" />Talk to an A2A expert
     </button>
     <dialog ref={dialog} className="quote" aria-labelledby="quote-title" onClose={() => setOpen(false)}>
       <button type="button" className="quote-close" aria-label="Close" onClick={() => dialog.current?.close()}>

@@ -49,7 +49,7 @@ The homepage header shows **Support API2Agent** beside **Studio Pro**. It defaul
 
 | ID | Acceptance |
 | --- | --- |
-| SPEC-010/AC16 | A company can request a quote from the homepage hero without importing an API or opening Studio Pro. The dialog explains turnkey A2A delivery and working with a Forward Deployed Engineer. A company name and a brief description of the desired agent task are sufficient. The dialog works on narrow screens and returns keyboard focus on dismissal. |
+| SPEC-010/AC16 | A company can request a quote from the homepage header without importing an API or opening Studio Pro. The dialog explains turnkey A2A delivery and working with a Forward Deployed Engineer. A company name and a brief description of the desired agent task are sufficient. The dialog works on narrow screens and returns keyboard focus on dismissal. |
 | SPEC-010/AC17 | A visitor can review the request in their email client or copy it for webmail. Show the public recipient and explain that sending is a separate step. Keep the recipient and subject fixed, encode the bounded message body, and exclude converter data. The site does not store or submit inquiries. Closing the dialog clears its contents and preserves the workspace. |
 
 Verify both delivery options with synthetic input, including reserved URL characters. Check keyboard navigation, clipboard fallback and draft isolation in the packaged browser fixture without sending email.
@@ -71,6 +71,7 @@ Verify both delivery options with synthetic input, including reserved URL charac
 | SPEC-010/AC28 | The installed A2A and MCP example checks exit zero with one success line after listener shutdown and no framework diagnostics on stderr under standard JVM settings. Preserve real failure diagnostics and JSON exit semantics. |
 | SPEC-010/AC29 | CLI convert exports every eligible operation by default. Multiple operations share one ZIP with README.md, operations.json and one standalone project per operation. A single eligible operation or --operation ID keeps the flat project layout. Report exported, eligible and excluded counts, expose IDs in JSON, keep --list read-only and preserve runtime and web policies. |
 | SPEC-010/AC30 | Illustrated A2A and MCP CLI guides show Petstore 3 with 19 eligible operations, single selection and listing. Keep installation, mock check and examples readable without scripts. Language and scope controls update the copyable command and illustrative output together. Use accessible, responsive layouts and local assets. The English repository README illustrates the conversion and preserves runnable commands and links. |
+| SPEC-010/AC31 | Keep consulting alongside header actions. Link the CLI shortcut in the protocol bar to the current A2A or MCP guide. Both CLI guides and the repository README link to the public support checkout. Every public HTML page declares the API2Agent favicon. Keep checkout and quote requests explicit. |
 
 Build a separate static entry, validate the generated files and security headers, and run the browser suite with network requests blocked after startup. Check the public domain and support route after deployment.
 

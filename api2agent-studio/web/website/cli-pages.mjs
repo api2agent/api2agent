@@ -7,6 +7,7 @@ const languages = { python: 'Python', java: 'Java', node: 'Node.js', go: 'Go', d
 const picture = await readFile(new URL('./flow.svg', import.meta.url), 'utf8')
 const paths = {
   logo: 'M8 6H16a3 3 0 1 1 0 6H8a3 3 0 1 0 0 6h8M8 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M21 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+  heart: 'M20.4 4.8a5 5 0 0 0-7.1 0L12 6.1l-1.3-1.3a5 5 0 0 0-7.1 7.1L12 20.3l8.4-8.4a5 5 0 0 0 0-7.1Z',
   terminal: 'm5 6 6 6-6 6m8 0h7',
   link: 'M6 18 18 6M7 6h11v11',
   folder: 'M2 7V5h8l2 3h10v12H2ZM2 10h20',
@@ -58,7 +59,7 @@ getOrderById GET  /api/v3/store/order/{orderId}
   </aside>`
 }
 
-function page(key) {
+function page(key, support) {
   const a2a = key === 'a2a'
   const protocol = key.toUpperCase()
   const title = 'OpenAPI to ' + protocol + ' from the command line'
@@ -72,6 +73,7 @@ function page(key) {
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} | API2Agent</title>
   <meta name="description" content="${description}">
@@ -83,7 +85,10 @@ function page(key) {
   <header>
     <a class="brand" href="/">${icon('logo')}API2Agent</a>
     <nav aria-label="CLI guides">${tab('a2a')}${tab('mcp')}</nav>
-    <a class="web" href="/">Open converter ${icon('link')}</a>
+    <div class="actions">
+      <a class="support" href="${support}" target="_blank" rel="noopener noreferrer">${icon('heart')}Support API2Agent</a>
+      <a class="web" href="/">Open converter ${icon('link')}</a>
+    </div>
   </header>
   <main>
     <div class="intro">
@@ -154,10 +159,10 @@ function page(key) {
 `
 }
 
-export async function writeGuides(directory) {
+export async function writeGuides(directory, support) {
   for (const key of ['a2a', 'mcp']) {
     const dir = join(directory, 'cli-' + key)
     await mkdir(dir, { recursive: true })
-    await writeFile(join(dir, 'index.html'), page(key))
+    await writeFile(join(dir, 'index.html'), page(key, support))
   }
 }

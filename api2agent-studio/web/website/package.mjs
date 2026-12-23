@@ -3,19 +3,26 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const directory = 'website/dist'
-await writeGuides(directory)
+const support = 'https://buy.stripe.com/9B6aEQgGv6Bn763avGdIA00'
+await writeGuides(directory, support)
 const notices = ['react', 'react-dom', 'scheduler', 'fflate', 'yaml'].map(name => 'node_modules/' + name + '/LICENSE')
 notices.push('../src/main/resources/META-INF/swagger-ui/LICENSE', '../src/main/resources/META-INF/swagger-ui/NOTICE')
 const content = await Promise.all(notices.map(async path => path.split('/').at(-2) + '\n' + await readFile(path, 'utf8')))
 await writeFile(join(directory, 'licenses.txt'), content.join('\n\n'))
 for (const file of await readdir(directory, { recursive: true })) {
   if (['assets', 'cli-a2a', 'cli-mcp', 'openapi-to-a2a', 'openapi-to-mcp'].includes(file)) continue
-  if (!/^(?:index\.html|404\.html|_headers|robots\.txt|sitemap\.xml|guide\.css|cli\.(?:css|js)|(?:openapi-to|cli)-(?:a2a|mcp)[\\/]index\.html|licenses\.txt|assets[\\/][\w-]+\.(?:css|js|png))$/.test(file)) throw Error(file)
+  if (!/^(?:index\.html|404\.html|favicon\.svg|_headers|robots\.txt|sitemap\.xml|guide\.css|cli\.(?:css|js)|(?:openapi-to|cli)-(?:a2a|mcp)[\\/]index\.html|licenses\.txt|assets[\\/][\w-]+\.(?:css|js|png))$/.test(file)) throw Error(file)
   const bytes = await readFile(join(directory, file))
   const source = bytes.toString()
-  const checked = file === 'index.html'
-    ? source.replace(/<meta name="api2agent-donation-link" content="https:\/\/buy\.stripe\.com\/[a-zA-Z0-9]+">/, '')
-    : source
+  if (file.endsWith('.html') && !source.includes('href="/favicon.svg"')) throw Error('Missing favicon in ' + file)
+  let checked = source
+  if (file === 'index.html') {
+    checked = source.replace(`<meta name="api2agent-donation-link" content="${support}">`, '')
+    if (checked === source) throw Error('Unexpected support link')
+  } else if (/^cli-(?:a2a|mcp)[\\/]index\.html$/.test(file)) {
+    checked = source.replace(`<a class="support" href="${support}" target="_blank" rel="noopener noreferrer">`, '')
+    if (checked === source) throw Error('Unexpected guide support link')
+  }
   if (/buy\.stripe\.com|sk_(test|live)_|rk_(test|live)_|\/studio\/api|#bootstrap=/.test(file + checked)) {
     throw Error('Local-only asset in website build: ' + file)
   }
@@ -48,6 +55,7 @@ for (const protocol of ['a2a', 'mcp']) {
     'api2agent serve ' + protocol + ' --example --check',
     'api2agent convert --example --protocol ' + protocol + ' --language python',
     'api2agent convert openapi.json' + (protocol === 'mcp' ? ' --protocol mcp --language java' : ''),
+    'Support API2Agent', `href="${support}"`,
     '--operation getOrderById', '--list', 'operations.json', 'Petstore', '19 projects',
     protocol + '-python.zip', 'MOCK_VERIFIED', 'getHealth', 'href="/"', 'href="/openapi-to-' + protocol + '/"'
   ]
