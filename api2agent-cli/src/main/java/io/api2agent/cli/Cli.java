@@ -13,6 +13,9 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.logging.ConsoleHandler;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public final class Cli {
     private static final String USAGE = """
@@ -41,6 +44,13 @@ public final class Cli {
     private Cli() {}
 
     public static void main(String[] arguments) {
+        if (arguments.length > 0 && "serve".equals(arguments[0]) && Arrays.asList(arguments).contains("--check")
+                && System.getProperty("java.util.logging.config.file") == null
+                && System.getProperty("java.util.logging.config.class") == null) {
+            for (var handler : Logger.getLogger("").getHandlers()) {
+                if (handler instanceof ConsoleHandler) handler.setLevel(Level.WARNING);
+            }
+        }
         int exit = run(arguments, System.out, System.err);
         if (exit != 0) {
             System.exit(exit);

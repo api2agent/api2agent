@@ -112,7 +112,6 @@ final class OpenApiCommand {
                 if (!"PASSED".equals(report.path("status").asText())) {
                     throw new CliProblem("MOCK_FAILED", "Could not verify the synthetic response for this operation.");
                 }
-                Cli.diagnostic(out, json, true, "MOCK_VERIFIED", protocol + " " + safe(name) + " passed locally.");
             } else {
                 LocalAgent.listen(agent, out, json, "MOCK", name);
             }
@@ -120,7 +119,8 @@ final class OpenApiCommand {
         ObjectNode plan;
         try {
             if (peers == null) {
-                QuickConversion.withMock(path.getFileName().toString(), source, protocol, operation, mock);
+                var name = QuickConversion.withMock(path.getFileName().toString(), source, protocol, operation, mock);
+                if (check) Cli.diagnostic(out, json, true, "MOCK_VERIFIED", protocol + " " + safe(name) + " passed locally.");
                 return;
             }
             plan = QuickConversion.livePlan(path.getFileName().toString(), source, protocol, operation);

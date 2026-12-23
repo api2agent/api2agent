@@ -48,6 +48,7 @@ import org.a2aproject.sdk.grpc.SendMessageConfiguration;
 import org.a2aproject.sdk.grpc.SendMessageRequest;
 import org.a2aproject.sdk.grpc.SendMessageResponse;
 import org.apache.catalina.ThreadBindingListener;
+import org.apache.catalina.core.StandardContext;
 import org.apache.catalina.startup.Tomcat;
 
 final class StudioProtocolRuntime implements AutoCloseable {
@@ -119,6 +120,12 @@ final class StudioProtocolRuntime implements AutoCloseable {
             mcpResource = origin.resolve(McpEndpoint.PATH);
             a2aResource = origin.resolve(A2aEndpoint.PATH);
             var context = tomcat.addContext("", directory.toString());
+            context.setParentClassLoader(StudioProtocolRuntime.class.getClassLoader());
+            if (context instanceof StandardContext standard) {
+                var tomcatModule = StandardContext.class.getModule();
+                standard.setClearReferencesThreadLocals(Thread.class.getModule().isOpen("java.lang", tomcatModule));
+                standard.setClearReferencesRmiTargets(java.rmi.Remote.class.getModule().isOpen("sun.rmi.transport", tomcatModule));
+            }
             context.setThreadBindingListener(new ThreadBindingListener() {
                 @Override
                 public void bind() {

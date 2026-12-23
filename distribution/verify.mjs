@@ -14,6 +14,7 @@ function run(command, args, expected = 0) {
     env: { ...process.env, API2AGENT_TEST_ARCHIVE: archive } })
   assert.ifError(result.error)
   assert.equal(result.status, expected, result.stderr + result.stdout)
+  if (args.includes('--check')) assert.equal(result.stderr.trim(), '')
   return result.stdout
 }
 
@@ -31,6 +32,8 @@ try {
   assert.equal(readFileSync(join(cwd, 'my agent.zip')).toString('ascii', 0, 2), 'PK')
   assert.match(cli(['convert', '--example', '--output', 'my agent.zip', '--json'], 1), /OUTPUT_EXISTS/)
   for (const protocol of ['a2a', 'mcp']) {
+    assert.equal(cli(['serve', protocol, '--example', '--check']).trim(),
+      'MOCK_VERIFIED ' + protocol.toUpperCase() + ' getHealth passed locally.')
     const result = JSON.parse(cli(['serve', protocol, '--example', '--check', '--json']))
     assert.equal(result.code, 'MOCK_VERIFIED')
     console.log(result.message)

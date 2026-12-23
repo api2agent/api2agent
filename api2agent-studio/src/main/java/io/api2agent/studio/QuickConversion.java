@@ -78,11 +78,12 @@ public final class QuickConversion {
         }
     }
 
-    public static void withMock(String filename, String source, String protocol, String requested, Session session)
+    public static String withMock(String filename, String source, String protocol, String requested, Session session)
             throws Exception {
         try (var workspace = new StudioWorkspace(new StudioConnections(Set.of(), Set.of(), Map.of()))) {
             var name = selectRead(workspace, filename, source, protocol, requested);
             workspace.withMock(name, protocol, session);
+            return name;
         }
     }
 

@@ -477,3 +477,9 @@ The first Linux distribution run passed the offline npm checks and reached Docke
 ### SPEC-010/AC27 · CLI walkthroughs
 
 The website packaging test failed on the missing A2A guide before implementation. npm run check, npm test (24 tests) and npm run build:website passed. Chrome exercised both guides at widths of 320, 375 and 1100 pixels including clipboard and language selection. CI checks the website package alongside the CLI archive. Confirm the release download and public deployment before promoting the links.
+
+### SPEC-010/AC28 · Clean shutdown of packaged CLI checks
+
+The installed 0.1.0 A2A check returned exit code zero and HTTP 200, then Tomcat failed to resolve JdbcLeakPrevention.class at shutdown. The package test initially failed on stderr. The protocol context now uses the application class loader, matches optional leak inspections to open JVM modules, and explicitly enables TLS 1.3 and 1.2. The CLI uses the managed SLF4J JUL provider. The default check console keeps warnings and errors, and success follows shutdown.
+
+The targeted offline Maven verify run passed 14 tests across OpenApiCommandTest, StudioProtocolRuntimeTest, DeploymentRuntimeTest and PackagedStudioIT. The standalone Studio test classpath still reports a missing SLF4J provider. The packaged CLI passed node distribution/pack.mjs and node distribution/verify.mjs on Windows in both text and JSON modes with empty stderr. A missing input still returned INPUT_UNAVAILABLE with status 1. Recheck the published package after the next CLI release.
