@@ -53,7 +53,11 @@ final class ExampleConversion {
     }
 
     static ObjectNode coverage(String filename, String source, String sourceOrigin) throws IOException {
-        return prepare(filename, source, "A2A", false, sourceOrigin).report();
+        return coverage(filename, source, "A2A", sourceOrigin);
+    }
+
+    static ObjectNode coverage(String filename, String source, String protocol, String sourceOrigin) throws IOException {
+        return prepare(filename, source, protocol, false, sourceOrigin).report();
     }
 
     static byte[] archive(String filename, String source, String protocol, String language, String sourceOrigin,

@@ -881,6 +881,16 @@ final class StudioWorkspace implements AutoCloseable {
         postConfirmations.add(id);
     }
 
+    void withMock(String name, String protocol, QuickConversion.Session session) throws Exception {
+        var selection = approved(name);
+        var audit = new RuntimeAudit(System.getLogger("io.api2agent.studio.audit"));
+        try (var mock = new StudioMock(artifact, name, selection.grant().concretePath());
+             var agent = StudioLocalAgent.start(executor(name, selection, mock, new ConcurrentLinkedQueue<>(),
+                     audit, JSON.createObjectNode()), Set.of(protocol))) {
+            session.run(name, agent);
+        }
+    }
+
     private RestExecutor executor(String name, Selection selection, StudioMock fixture, ConcurrentLinkedQueue<String> observed,
                                   RestExecutor.Audit audit, ObjectNode arguments)
             throws Exception {

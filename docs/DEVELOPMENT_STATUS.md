@@ -461,3 +461,9 @@ The README shows the converter with the built-in Status API and Python selected.
 ### SPEC-010/AC22 · Public search discovery
 
 The public converter and both protocol guides have canonical URLs and static HTML. Keep the public verification tag in place. The packaging check failed on missing robots.txt before implementation. The final npm run check, npm test (24 tests) and npm run build:website passed. Chrome preview at 375 px served all three pages with and without JavaScript. Production HTTPS checks returned 200 on both hostnames. Search Console verified the URL prefix and read the sitemap successfully with three pages discovered. Check indexing and search impressions after processing. Discovery does not establish ranking or citations.
+
+### SPEC-010/AC23–24 · Command-line conversion and local serving
+
+The checkout launchers build the CLI on first use. The CLI shares the Studio example generator and local protocol runtime. Four new CLI tests initially failed with INVALID_USAGE. All five final command tests passed in ./mvnw.cmd --batch-mode --no-transfer-progress verify, including one-operation live plan validation without outbound traffic.
+
+PowerShell and Git Bash exercised the packaged JAR on Windows. The health fixture passed both mock checks and a separate A2A local-call returned HTTP 200 with status ok. All twelve language and protocol ZIPs passed integrity, source and request checks. A repeated export preserved the existing file. Native macOS and Linux launch, generated project execution and external live calls remain separate checks. The next step is to exercise the checkout launchers on clean CI hosts.

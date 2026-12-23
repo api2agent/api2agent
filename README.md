@@ -4,9 +4,40 @@
 
 Already have a REST API? Paste your spec and pick a language. You get the source code, dependencies, and a sample request in one ZIP.
 
-[**Try the converter →**](https://api2agents.com/) · [Run locally](#run-locally) · [Contribute](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+[**Try the converter →**](https://api2agents.com/) · [CLI quick start](#convert-from-the-terminal) · [Run locally](#run-locally) · [Contribute](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
 [![API2Agent showing GET /health on the left and the generated Python agent on the right](docs/images/openapi-to-agent.png)](https://api2agents.com/)
+
+## Convert from the terminal
+
+From the repo root, run one command. The first run builds the CLI with JDK 25, Node.js 24.15.0 and npm.
+
+**macOS / Linux**
+
+```sh
+./api2agent convert examples/health.yaml
+```
+
+**Windows PowerShell**
+
+```powershell
+.\api2agent.cmd convert examples/health.yaml
+```
+
+You get **a2a-python.zip** with the source, setup steps and a sample request for `getHealth`. Replace `examples/health.yaml` with your OpenAPI file to convert your own endpoint. The CLI never overwrites an existing ZIP.
+
+For a Java MCP project, run `./api2agent convert examples/health.yaml --protocol mcp --language java`.
+
+Want to test the protocol right away? These commands make a local call using a simulated API response and exit.
+
+```sh
+./api2agent serve a2a examples/health.yaml --check
+./api2agent serve mcp examples/health.yaml --check
+```
+
+Look for `MOCK_VERIFIED`. Omit `--check` to keep the server running. On Windows, use `.\api2agent.cmd` in place of `./api2agent` throughout.
+
+[Choose a language, select an operation or connect to a live API →](docs/CLI.md)
 
 ## Try it with one endpoint
 
@@ -27,19 +58,10 @@ Need several endpoints? [Studio Pro](https://studio.api2agents.com/studio/) bund
 
 ## Run locally
 
-Install JDK 25, Node.js 24.15.0, and npm. Run these commands from the repo root to open the converter.
+To open the browser UI from the same checkout, run:
 
 ```sh
-./mvnw clean verify
-java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
-```
-
-On Windows, use `.\mvnw.cmd clean verify` for the first command.
-
-You can also test both protocols with a built-in sample API. You'll see `DEMO_VERIFIED` if both calls pass.
-
-```sh
-java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar demo --check --json
+./api2agent studio
 ```
 
 Use [local Studio](docs/specs/007-studio-verification/usage.md) to review permissions, test calls, and export a deployment for [Docker Compose](docs/specs/008-deployment-cli/usage.md).
