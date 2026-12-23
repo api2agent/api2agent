@@ -44,7 +44,7 @@ final class LocalTls {
             Files.deleteIfExists(path);
         }
         var host = new SSLHostConfig();
-        host.setProtocols("TLSv1.3,TLSv1.2");
+        host.setProtocols("+TLSv1.3,+TLSv1.2");
         var certificate = new SSLHostConfigCertificate(host, SSLHostConfigCertificate.Type.RSA);
         certificate.setCertificateKeystore(keys);
         certificate.setCertificateKeystorePassword(password);

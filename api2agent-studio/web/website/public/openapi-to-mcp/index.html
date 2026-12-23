@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>OpenAPI to MCP: turn a REST endpoint into a tool | API2Agent</title>
+    <meta name="description" content="Generate a Model Context Protocol (MCP) server and call GET /health from an MCP client over stdio.">
+    <link rel="canonical" href="https://api2agents.com/openapi-to-mcp/">
+    <link rel="stylesheet" href="/guide.css">
+  </head>
+  <body>
+    <a href="/">API2Agent</a>
+    <main>
+      <h1>OpenAPI to MCP: turn a REST endpoint into a tool</h1>
+      <p>Generate a Model Context Protocol (MCP) server and call GET /health from an MCP client over stdio.</p>
+      <h2>1. Pick a REST operation</h2>
+      <p>In the <a href="/">converter</a>, select <strong>Load example</strong> and choose <strong>MCP</strong>. The OpenAPI document gives <code>GET /health</code> the operation ID <code>getHealth</code>. This becomes the tool name your client can discover. This endpoint takes no arguments.</p>
+      <h2>2. Connect your API</h2>
+      <p>Replace <code>https://api.example.test</code> in the editor with your test service URL. The example expects a JSON response such as <code>{"status":"ok"}</code>. Keep credentials out of the document.</p>
+      <p>Select <strong>getHealth</strong>, choose a language and click <strong>Download project</strong>. Unzip the project and follow <code>README.md</code> for dependencies and environment settings. For a remote host, set <code>AGENT_UPSTREAM_PEERS</code> to its approved public IPv4 addresses.</p>
+      <h2>3. Register the server</h2>
+      <p>Set the command and arguments from the README in your MCP client. Use the extracted project as its working directory. The client starts the process and communicates over standard input and output.</p>
+      <h2>4. Call the tool</h2>
+      <p>After initialization, use <code>tools/list</code> to find <code>getHealth</code>. The included <code>request.json</code> shows the call your client sends.</p>
+      <pre><code>{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": { "name": "getHealth", "arguments": {} }
+}</code></pre>
+      <p>If discovery works but the call fails, check the upstream URL and environment variables passed to the server process.</p>
+    </main>
+    <nav><a href="/">Open converter</a><a href="/openapi-to-a2a/">OpenAPI to A2A</a><a href="/cli-mcp/">Use the CLI</a></nav>
+  </body>
+</html>

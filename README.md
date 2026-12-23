@@ -1,51 +1,60 @@
-# API2Agent
+[![API2Agent — Generate A2A agents or MCP servers from OpenAPI](docs/images/api2agent.svg)](https://api2agents.com/)
 
-**Turn an OpenAPI spec into an A2A agent or an MCP server.**
+<p align="center">
+  <a href="https://api2agents.com/"><strong>Try the converter</strong></a> &nbsp;·&nbsp;
+  <a href="https://api2agents.com/cli-a2a/">A2A&nbsp;guide</a> &nbsp;·&nbsp;
+  <a href="https://api2agents.com/cli-mcp/">MCP&nbsp;guide</a> &nbsp;·&nbsp;
+  <a href="docs/CLI.md">CLI&nbsp;reference</a>
+</p>
 
-Already have a REST API? Paste your spec and pick a language. You get the source code, dependencies, and a sample request in one ZIP.
+<p align="center">
+  <a href="https://buy.stripe.com/9B6aEQgGv6Bn763avGdIA00"><img src="docs/images/support.svg" width="264" height="50" alt="Support API2Agent"></a>
+</p>
 
-[**Try the converter →**](https://api2agents.com/) · [Run locally](#run-locally) · [Contribute](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+## Your API, one project per operation
 
-[![API2Agent showing GET /health on the left and the generated Python agent on the right](docs/images/openapi-to-agent.png)](https://api2agents.com/)
+Give the CLI an OpenAPI file. Get a ZIP with **source code, dependencies and a sample request** for each eligible operation. Conversion runs locally and never calls your API.
 
-## Try it with one endpoint
+**Python** · **Java** · **Node.js** · **Go** · **C#** · **Rust**
 
-Open the [converter](https://api2agents.com/) and click **Load example**. Select `GET /health` and switch between the two protocols.
+### Try it in your terminal
 
-| Choose | What the generated code does |
+With [Node.js 22+](https://nodejs.org/en/download) and [JDK 25](https://adoptium.net/temurin/releases/?version=25), install the CLI and run the built-in check.
+
+```sh
+npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v0.1.2/api2agent.tgz
+api2agent serve a2a --example --check
+```
+
+> ✓ `MOCK_VERIFIED A2A getHealth passed locally.`
+
+### Take Petstore for a spin
+
+Save [Petstore 3](https://petstore3.swagger.io/api/v3/openapi.json) as `openapi.json` or use your own file.
+
+```sh
+api2agent convert openapi.json
+```
+
+![Petstore produces 19 Python projects. Inside the getOrderById project, request.json asks for order 1.](docs/images/petstore.svg)
+
+Unzip **a2a-python.zip**. Pick a folder under `operations/`, open its README and fill in the settings before running it.
+
+| Want to… | Run |
 | --- | --- |
-| **A2A** · Agent2Agent | Lists `getHealth` as a skill in the Agent Card and handles requests at `/message:send`. |
-| **MCP** · Model Context Protocol | Exposes `getHealth` as a tool your MCP client can call over stdio. |
+| See every operation and any exclusions | `api2agent convert openapi.json --list` |
+| Export just one A2A skill | `api2agent convert openapi.json --operation getOrderById --output order.zip` |
+| Generate MCP servers in Java | `api2agent convert openapi.json --protocol mcp --language java` |
 
-Generate code for either protocol in **Python**, **Java**, **Node.js**, **Go**, **C#**, or **Rust**.
+<details>
+<summary><strong>Prefer a browser?</strong></summary>
 
-The example uses a placeholder URL. To try your own API, paste OpenAPI 3.0 or 3.1 JSON, or upload a JSON or YAML file. Click **Download project**, follow the setup steps in the ZIP, then send the sample in `request.json`.
+[Open the converter](https://api2agents.com/), load the example and pick a language. Download one endpoint at a time or use [Studio Pro](https://studio.api2agents.com/studio/) to bundle a selection for £5. Remove secrets before uploading.
 
-The **free converter** runs in your browser and exports one operation at a time.
+[![A REST endpoint and the generated agent code side by side](docs/images/openapi-to-agent.png)](https://api2agents.com/)
 
-Need several endpoints? [Studio Pro](https://studio.api2agents.com/studio/) bundles your selection for **£5**. It processes the spec on the server, so remove secrets before uploading.
+Run `api2agent studio` for [local testing](docs/specs/007-studio-verification/usage.md) and [Docker deployment](docs/specs/008-deployment-cli/usage.md).
 
-## Run locally
+</details>
 
-Install JDK 25, Node.js 24.15.0, and npm. Run these commands from the repo root to open the converter.
-
-```sh
-./mvnw clean verify
-java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar studio
-```
-
-On Windows, use `.\mvnw.cmd clean verify` for the first command.
-
-You can also test both protocols with a built-in sample API. You'll see `DEMO_VERIFIED` if both calls pass.
-
-```sh
-java -jar api2agent-cli/target/api2agent-cli-0.1.0-SNAPSHOT-exec.jar demo --check --json
-```
-
-Use [local Studio](docs/specs/007-studio-verification/usage.md) to review permissions, test calls, and export a deployment for [Docker Compose](docs/specs/008-deployment-cli/usage.md).
-
-## Get involved
-
-Found an endpoint that doesn't convert? A small OpenAPI example with fake data helps us reproduce it. See [Contributing](CONTRIBUTING.md) or [report a security issue privately](SECURITY.md).
-
-[OpenAPI support](docs/OPENAPI_COMPATIBILITY.md) · [Architecture](docs/ARCHITECTURE.md)
+[OpenAPI support](docs/OPENAPI_COMPATIBILITY.md) · [Architecture](docs/ARCHITECTURE.md) · [Apache 2.0](LICENSE) · [Contribute](CONTRIBUTING.md) · [Report a security issue](SECURITY.md)

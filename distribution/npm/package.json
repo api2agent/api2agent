@@ -1,0 +1,12 @@
+{
+  "name": "api2agent",
+  "version": "0.1.2",
+  "description": "Convert OpenAPI operations into A2A or MCP projects and test a read locally.",
+  "license": "Apache-2.0",
+  "repository": "github:api2agent/api2agent",
+  "homepage": "https://api2agents.com/",
+  "keywords": ["openapi", "a2a", "mcp", "swagger", "cli"],
+  "bin": { "api2agent": "api2agent.mjs" },
+  "engines": { "node": ">=22" },
+  "files": ["api2agent.mjs", "api2agent.jar", "health.yaml", "LICENSE", "README.md"]
+}

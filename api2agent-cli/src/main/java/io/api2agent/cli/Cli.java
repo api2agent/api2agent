@@ -13,10 +13,25 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.logging.ConsoleHandler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 public final class Cli {
     private static final String USAGE = """
             API2Agent
+              convert FILE [--protocol a2a|mcp] [--language python|java|node|go|dotnet|rust]
+                           [--operation ID] [--output FILE.zip] [--list] [--json]
+              serve a2a|mcp FILE [--operation ID] [--check | --peers IP[,IP...]] [--json]
+
+            Conversion defaults to all eligible operations in one Python A2A ZIP. Use --operation ID for one.
+            Serving defaults to mock. Live serving requires --operation and --peers.
+            Examples:
+              api2agent convert examples/health.yaml
+              api2agent serve a2a examples/health.yaml --check
+
+            Studio and deployment:
               studio [--json]
               demo [--check] [--json]
               local --review FILE [--ui | --json]
@@ -31,14 +46,33 @@ public final class Cli {
     private Cli() {}
 
     public static void main(String[] arguments) {
+        if (arguments.length > 0 && "serve".equals(arguments[0]) && Arrays.asList(arguments).contains("--check")
+                && System.getProperty("java.util.logging.config.file") == null
+                && System.getProperty("java.util.logging.config.class") == null) {
+            for (var handler : Logger.getLogger("").getHandlers()) {
+                if (handler instanceof ConsoleHandler) {
+                    handler.setLevel(Level.WARNING);
+                    var previous = handler.getFilter();
+                    handler.setFilter(record -> !sessionStartupTiming(record)
+                            && (previous == null || previous.isLoggable(record)));
+                }
+            }
+        }
         int exit = run(arguments, System.out, System.err);
         if (exit != 0) {
             System.exit(exit);
         }
     }
 
+    static boolean sessionStartupTiming(LogRecord record) {
+        return record.getLevel() == Level.WARNING && record.getThrown() == null
+                && "org.apache.catalina.util.SessionIdGeneratorBase".equals(record.getSourceClassName())
+                && "createSecureRandom".equals(record.getSourceMethodName());
+    }
+
     static int run(String[] arguments, PrintStream output, PrintStream errors) {
-        if (arguments.length == 0 || arguments.length == 1 && Set.of("--help", "help").contains(arguments[0])) {
+        if (arguments.length == 0 || arguments.length == 1 && Set.of("--help", "help").contains(arguments[0])
+                || arguments.length == 2 && Set.of("convert", "serve").contains(arguments[0]) && "--help".equals(arguments[1])) {
             output.print(USAGE);
             return 0;
         }
@@ -63,6 +97,12 @@ public final class Cli {
 
     private static int execute(String[] arguments, PrintStream output, boolean json) throws Exception {
         switch (arguments[0]) {
+            case "convert" -> {
+                if (arguments.length < 2 || arguments[1].startsWith("--")) throw usage();
+                var options = options(Arrays.copyOfRange(arguments, 1, arguments.length),
+                        Set.of("protocol", "language", "operation", "output"), Set.of("list", "json"));
+                OpenApiCommand.convert(arguments[1], options, output, json);
+            }
             case "studio" -> {
                 options(arguments, Set.of(), Set.of("json"));
                 var configuredImage = System.getProperty("api2agent.studio.runtimeImage");
@@ -122,6 +162,12 @@ public final class Cli {
                 }
             }
             case "serve" -> {
+                if (arguments.length >= 3 && !arguments[1].startsWith("--") && !arguments[2].startsWith("--")) {
+                    var options = options(Arrays.copyOfRange(arguments, 2, arguments.length),
+                            Set.of("operation", "peers"), Set.of("check", "json"));
+                    OpenApiCommand.serve(arguments[1], arguments[2], options, output, json);
+                    return 0;
+                }
                 var options = options(arguments, Set.of("package", "secrets", "bind", "port"), Set.of("json"));
                 int port = port(options);
                 String bind = options.getOrDefault("bind", "127.0.0.1");
@@ -239,7 +285,7 @@ public final class Cli {
         return Path.of(options.get(key));
     }
 
-    private static void diagnostic(PrintStream console, boolean json, boolean ok, String code, String message) {
+    static void diagnostic(PrintStream console, boolean json, boolean ok, String code, String message) {
         if (json) {
             console.println(PackageJson.JSON.createObjectNode().put("ok", ok).put("code", code).put("message", message));
         } else {
@@ -247,7 +293,7 @@ public final class Cli {
         }
     }
 
-    private static CliProblem usage() {
+    static CliProblem usage() {
         return new CliProblem("INVALID_USAGE", "Use --help for the supported commands and options.");
     }
 }

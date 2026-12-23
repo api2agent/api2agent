@@ -457,3 +457,51 @@ Passed npm run check, npm test (24 tests), npm run build:website, the offline we
 ## 2026-12-18 - README quickstart (SPEC-010/AC9, AC21)
 
 The README shows the converter with the built-in Status API and Python selected. Checked the A2A and MCP downloads for getHealth, verified the local Markdown links and confirmed HTTP 200 for the converter and hosted Studio. The CLI demo --check --json returned DEMO_VERIFIED with the existing build. This documentation change did not require a new runtime build.
+
+### SPEC-010/AC22 · Public search discovery
+
+The public converter and both protocol guides have canonical URLs and static HTML. Keep the public verification tag in place. The packaging check failed on missing robots.txt before implementation. The final npm run check, npm test (24 tests) and npm run build:website passed. Chrome preview at 375 px served all three pages with and without JavaScript. Production HTTPS checks returned 200 on both hostnames. Search Console verified the URL prefix and read the sitemap successfully with three pages discovered. Check indexing and search impressions after processing. Discovery does not establish ranking or citations.
+
+### SPEC-010/AC23–24 · Command-line conversion and local serving
+
+The checkout launchers build the CLI on first use. The CLI shares the Studio example generator and local protocol runtime. Four new CLI tests initially failed with INVALID_USAGE. All five final command tests passed in ./mvnw.cmd --batch-mode --no-transfer-progress verify, including one-operation live plan validation without outbound traffic.
+
+PowerShell and Git Bash exercised the packaged JAR on Windows. The health fixture passed both mock checks and a separate A2A local-call returned HTTP 200 with status ok. All twelve language and protocol ZIPs passed integrity, source and request checks. A repeated export preserved the existing file. Native macOS and Linux launch, generated project execution and external live calls remain separate checks. The next step is to exercise the checkout launchers on clean CI hosts.
+
+### SPEC-010/AC25–26 · npm distribution
+
+The isolated install test failed before packaging. After node distribution/pack.mjs and node distribution/verify.mjs, npm installed the six-file tarball offline on Windows. Both mock protocols passed, including output path and overwrite checks. The release job requires matching cli-v tags and a successful Linux verification including the Docker test with an explicit fixture subnet. Verify the public release URL before linking it from the guides.
+
+The first Linux distribution run passed the offline npm checks and reached Docker. Its upstream fixture timed out after network creation. The CI fixture process now runs as the owner of its mode-0600 temporary files, keeping all capabilities dropped. Recheck Docker on the hosted runner.
+
+### SPEC-010/AC27 · CLI walkthroughs
+
+The website packaging test failed on the missing A2A guide before implementation. npm run check, npm test (24 tests) and npm run build:website passed. Chrome exercised both guides at widths of 320, 375 and 1100 pixels including clipboard and language selection. CI checks the website package alongside the CLI archive. Confirm the release download and public deployment before promoting the links.
+
+### SPEC-010/AC28 · Clean shutdown of packaged CLI checks
+
+The installed 0.1.0 A2A check returned exit code zero and HTTP 200, then Tomcat failed to resolve JdbcLeakPrevention.class at shutdown. The package test initially failed on stderr. The protocol context now uses the application class loader, matches optional leak inspections to open JVM modules, and explicitly enables TLS 1.3 and 1.2. The CLI uses the managed SLF4J JUL provider. The default check console keeps warnings and errors, and success follows shutdown.
+
+The targeted offline Maven verify run passed 14 tests across OpenApiCommandTest, StudioProtocolRuntimeTest, DeploymentRuntimeTest and PackagedStudioIT. The standalone Studio test classpath still reports a missing SLF4J provider. The packaged CLI passed node distribution/pack.mjs and node distribution/verify.mjs on Windows in both text and JSON modes with empty stderr. A missing input still returned INPUT_UNAVAILABLE with status 1.
+
+### SPEC-010/AC28 - CLI 0.1.1
+
+On Windows, node distribution/verify.mjs also caught a timing warning when Tomcat took 108 ms to initialize its session random generator. Default check logging excludes that method's warning without a throwable. Severe records, exceptions and other methods remain visible. The targeted offline Maven verify run passed 15 tests. The rebuilt npm archive passed node distribution/pack.mjs and node distribution/verify.mjs for both protocols in text and JSON modes. The website build produced 18 files with both guides pointing to cli-v0.1.1. Verify the public archive and Windows installation after publication.
+
+### SPEC-010/AC29 - CLI 0.1.2
+
+The CLI used the preview's default selection and exported one project for a 19-operation input. The regression test failed on the missing exported count. Conversion now shares the Studio archive writer for multiple eligible operations. Single projects keep their original ZIP layout. The local command does not start Studio, contact a checkout service, invoke upstream routes or change the web download flow.
+
+Targeted offline Maven verify passed 19 tests across OpenApiCommandTest, ProjectCheckoutTest, QuickOperationCoverageTest, QuickReadCoverageTest, StudioProtocolRuntimeTest and PackagedStudioIT. The npm archive passed node distribution/pack.mjs and node distribution/verify.mjs outside the checkout. Local Petstore 3.0.4 conversion produced 19 matching projects and zero exclusions for A2A and MCP in all six languages. Checks covered IDs, methods, paths, source, sample requests, setup files, ZIP integrity and Python parsing. No live requests or generated projects ran. Recheck the installed package after release.
+
+### SPEC-010/AC30 - Illustrated CLI guides and README
+
+The static guides pair the Petstore 3 example with a ZIP preview. A2A opens in Python and MCP opens in Java. The selector changes the example command, language, project count and output tree. The README illustrates the conversion and the sample request for order 1.
+
+The new packaging checks initially failed against the old A2A guide. npm run build:website now produces 18 files. npm run check and npm test passed (24 tests). Local Chrome checks covered both protocols at 320, 390, 768, 920, 1024 and 1280 px, all language selections, copy text with a simulated clipboard, and script-free examples. The installed CLI produced 19 projects, one order project or a listing for each protocol. The README rendered with local assets in light and dark themes. Changes are for review on develop. Production and main remain unchanged.
+
+### SPEC-010/AC31 - Converter navigation and project support
+
+The header now opens the existing quote dialog from Talk to an A2A expert. The protocol rail links to the corresponding CLI guide. Both guides and the README point to the same public support checkout. The website build checks the expected checkout link and the favicon declaration on all six HTML pages.
+
+The initial packaging check failed for the missing icon in 404.html. npm run build:website now produces 19 public files. npm run check and all 24 web tests passed. Local Chrome checks covered 320 to 1440 px, the quote dialog, both guide destinations, the README support image and links, and favicon delivery. The offline website browser fixture passed conversion, ZIP content, invalid input and Petstore checks. No payment or inquiry was submitted.

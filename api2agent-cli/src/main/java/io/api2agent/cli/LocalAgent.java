@@ -200,35 +200,40 @@ final class LocalAgent implements StudioLocalLauncher {
 
     void run(JsonNode review, PrintStream output, boolean json) throws Exception {
         try (var agent = start(review)) {
-            var home = Path.of(System.getProperty("user.home"));
-            var directory = Files.createTempDirectory(home, ".api2agent-local-");
-            var connection = directory.resolve("connection.json");
-            var shutdown = Thread.ofPlatform().unstarted(() -> {
-                try {
-                    agent.close();
-                } catch (IOException ignored) {
-                } finally {
-                    removeConnection(connection, directory);
-                }
-            });
+            listen(agent, output, json, null, null);
+        }
+    }
+
+    static void listen(StudioLocalAgent agent, PrintStream output, boolean json, String mode, String operation) throws Exception {
+        var home = Path.of(System.getProperty("user.home"));
+        var directory = Files.createTempDirectory(home, ".api2agent-local-");
+        var connection = directory.resolve("connection.json");
+        var shutdown = Thread.ofPlatform().unstarted(() -> {
             try {
-                Runtime.getRuntime().addShutdownHook(shutdown);
-                var acl = Files.getFileAttributeView(directory, AclFileAttributeView.class);
-                if (acl != null) {
-                    var owner = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(acl.getOwner())
-                            .setPermissions(EnumSet.allOf(AclEntryPermission.class)).setFlags(AclEntryFlag.FILE_INHERIT).build();
-                    acl.setAcl(List.of(owner));
-                }
-                Files.write(connection, bytes(agent.connection()), StandardOpenOption.CREATE_NEW);
-                var addresses = agent.addresses().put("connectionFile", connection.toString());
-                if (json) output.println(addresses);
-                else addresses.properties().forEach(entry -> output.println(entry.getKey() + ": " + entry.getValue().asText()));
-                output.flush();
-                Thread.sleep(LEASE);
+                agent.close();
+            } catch (IOException ignored) {
             } finally {
-                Runtime.getRuntime().removeShutdownHook(shutdown);
                 removeConnection(connection, directory);
             }
+        });
+        try {
+            Runtime.getRuntime().addShutdownHook(shutdown);
+            var acl = Files.getFileAttributeView(directory, AclFileAttributeView.class);
+            if (acl != null) {
+                var owner = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(acl.getOwner())
+                        .setPermissions(EnumSet.allOf(AclEntryPermission.class)).setFlags(AclEntryFlag.FILE_INHERIT).build();
+                acl.setAcl(List.of(owner));
+            }
+            Files.write(connection, bytes(agent.connection()), StandardOpenOption.CREATE_NEW);
+            var addresses = agent.addresses().put("connectionFile", connection.toString());
+            if (mode != null) addresses.put("mode", mode).put("operation", operation).put("expiresInSeconds", LEASE.toSeconds());
+            if (json) output.println(addresses);
+            else addresses.properties().forEach(entry -> output.println(entry.getKey() + ": " + entry.getValue().asText()));
+            output.flush();
+            Thread.sleep(LEASE);
+        } finally {
+            Runtime.getRuntime().removeShutdownHook(shutdown);
+            removeConnection(connection, directory);
         }
     }
 

@@ -107,9 +107,15 @@ public final class LocalOpenApiConverter {
     }
 
     private static JsonNode read(Path file) throws IOException {
+        return readDocument(file.getFileName().toString(), readSource(file));
+    }
+
+    public static byte[] readSource(Path file) throws IOException {
         file = checkedFile(file);
         try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            return readDocument(file.getFileName().toString(), input.readNBytes(MAX_BYTES + 1));
+            var bytes = input.readNBytes(MAX_BYTES + 1);
+            if (bytes.length > MAX_BYTES) throw new InvalidOpenApiException("Document exceeds the 64 KiB limit.");
+            return bytes;
         }
     }
 
