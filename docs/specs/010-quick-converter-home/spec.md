@@ -65,6 +65,8 @@ Verify both delivery options with synthetic input, including reserved URL charac
 | SPEC-010/AC22 | The public HTML describes the converter and links to static A2A and MCP walkthroughs without requiring JavaScript. Each page has a unique title and canonical URL, is listed in the sitemap and permits search crawling. The free converter has matching structured metadata. |
 | SPEC-010/AC23 | From a checkout, one command converts a local UTF-8 OpenAPI JSON or YAML file up to 64 KiB to one native project ZIP. Default to A2A and Python, support the six website languages, list operations, identify the selected operation and never overwrite files. Conversion must not call the API or launch generated code. |
 | SPEC-010/AC24 | Serve one anonymous read locally over A2A or MCP using the existing restricted runtime. Default to synthetic responses, support a one-shot protocol check, and require explicit operation and approved peers for live access. Keep package serving and quick plans compatible. |
+| SPEC-010/AC25 | npm installs a self-contained CLI package with the executable JAR, license, launcher and health example. No install scripts or source checkout are needed. Forward arguments directly and preserve the current directory, process status and standard streams. Test the packed archive outside the repository with both protocols. |
+| SPEC-010/AC26 | Versioned CLI tags publish the tested npm archive and SHA-256 checksum to GitHub Releases after verification. The Docker acceptance fixture declares a subnet for its pinned test peer on CI. |
 
 Build a separate static entry, validate the generated files and security headers, and run the browser suite with network requests blocked after startup. Check the public domain and support route after deployment.
 

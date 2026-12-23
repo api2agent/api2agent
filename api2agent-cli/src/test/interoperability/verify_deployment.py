@@ -200,7 +200,8 @@ def run_acceptance(options):
 
     with TemporaryDirectory(prefix="api2agent-deployment-") as directory, ExitStack() as cleanup:
         workspace = Path(directory)
-        run("network", "create", network)
+        network_flags = ["--subnet", str(options.subnet)] if options.subnet else []
+        run("network", "create", *network_flags, network)
         cleanup.callback(run, "network", "rm", network, check=False)
         peer = fixture_peer(inspect(run, network, "network"))
         signer, key, artifact_digest, trustfile = prepare(workspace, peer, image_reference, options.benchmark)
@@ -266,6 +267,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--engine", choices=["docker", "podman"], default="docker")
     parser.add_argument("--image", required=True)
+    parser.add_argument("--subnet", type=ipaddress.IPv4Network)
     parser.add_argument("--no-compose", action="store_true")
     parser.add_argument("--samples", type=int, choices=range(1, 21), default=5)
     parser.add_argument("--benchmark", action="store_true")

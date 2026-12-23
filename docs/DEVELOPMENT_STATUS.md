@@ -467,3 +467,7 @@ The public converter and both protocol guides have canonical URLs and static HTM
 The checkout launchers build the CLI on first use. The CLI shares the Studio example generator and local protocol runtime. Four new CLI tests initially failed with INVALID_USAGE. All five final command tests passed in ./mvnw.cmd --batch-mode --no-transfer-progress verify, including one-operation live plan validation without outbound traffic.
 
 PowerShell and Git Bash exercised the packaged JAR on Windows. The health fixture passed both mock checks and a separate A2A local-call returned HTTP 200 with status ok. All twelve language and protocol ZIPs passed integrity, source and request checks. A repeated export preserved the existing file. Native macOS and Linux launch, generated project execution and external live calls remain separate checks. The next step is to exercise the checkout launchers on clean CI hosts.
+
+### SPEC-010/AC25–26 · npm distribution
+
+The isolated install test failed before packaging. After node distribution/pack.mjs and node distribution/verify.mjs, npm installed the six-file tarball offline on Windows. Both mock protocols passed, including output path and overwrite checks. The release job requires matching cli-v tags and a successful Linux verification including the Docker test with an explicit fixture subnet. Verify the public release URL before linking it from the guides.
