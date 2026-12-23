@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="440" viewBox="0 0 1200 440" role="img" aria-labelledby="title desc">
+  <title id="title">Petstore 3.0.4 converted to Python A2A projects</title>
+  <desc id="desc">The ZIP has 19 projects. Open operations/10-getOrderById/request.json to find the sample request for order 1.</desc>
+  <defs>
+    <linearGradient id="base" x2="1" y2=".6"><stop stop-color="#f6f3ff"/><stop offset="1" stop-color="#e4dcfc"/></linearGradient>
+    <path id="folder" d="M0 1h9l3 4h13v15H0Z" fill="#cdbaff" stroke="#6f43cf" stroke-width="1.6" stroke-linejoin="round"/>
+    <path id="file" d="M0 0h11l6 6v16H0ZM11 0v6h6M4 11h9M4 15h7" fill="white" stroke="#756991" stroke-width="1.6" stroke-linejoin="round"/>
+  </defs>
+  <rect width="1200" height="440" rx="22" fill="url(#base)"/>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" fill="#241d39">
+    <text x="39" y="59" font-weight="700" font-size="33" letter-spacing="-1">Petstore 3</text>
+    <g font-size="23" font-weight="600">
+      <text x="248" y="57" fill="#625480">13 paths</text>
+      <path d="M369 49h41m-9-9 9 9-9 9" fill="none" stroke="#9b87bd" stroke-width="2.5"/>
+      <text x="436" y="57">19 operations</text>
+      <path d="M622 49h41m-9-9 9 9-9 9" fill="none" stroke="#9b87bd" stroke-width="2.5"/>
+      <text x="690" y="57" fill="#5e30bb">19 projects</text>
+      <circle cx="975" cy="49" r="14" fill="#047861"/>
+      <path d="m968 49 5 5 9-10" stroke="white" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <text x="1000" y="57" fill="#006650">0 excluded</text>
+    </g>
+  </g>
+  <g font-family="Consolas, 'Liberation Mono', monospace" font-size="22">
+    <rect x="38" y="90" width="1124" height="318" rx="16" fill="white" stroke="#d0c7e7"/>
+    <g fill="#33294d">
+      <use xlink:href="#folder" x="68" y="118"/>
+      <text x="109" y="137" font-weight="bold">a2a-python.zip</text>
+      <path d="M80 149v118h24m-24-80h24m-24 40h24m13 58v79h25m-25-40h25" fill="none" stroke="#c3b9db" stroke-width="2"/>
+      <use xlink:href="#file" x="113" y="175"/><text x="151" y="194">README.md</text>
+      <use xlink:href="#file" x="113" y="215"/><text x="151" y="234">operations.json</text>
+      <use xlink:href="#folder" x="109" y="255"/><text x="151" y="274">operations/</text>
+      <rect x="132" y="299" width="326" height="43" rx="8" fill="#eee8ff"/>
+      <use xlink:href="#folder" x="146" y="310"/>
+      <text x="183" y="329" font-weight="bold" fill="#5426a6">10-getOrderById/</text>
+      <use xlink:href="#file" x="150" y="354"/>
+      <text x="184" y="373" fill="#534771">18 other projects</text>
+    </g>
+    <rect x="502" y="90" width="660" height="318" fill="#1e1931" rx="16"/>
+    <path d="M502 147h660" stroke="#483e5c"/>
+    <path d="M448 319h41q13 0 13-13v-54" fill="none" stroke="#8460df" stroke-width="2.5"/>
+    <circle cx="448" cy="319" r="5" fill="#8051db"/>
+    <circle cx="502" cy="252" r="6" fill="#ba9eff"/>
+    <text x="532" y="127" font-size="20" fill="#e6d6ff">request.json</text>
+    <path d="M523 146h163" stroke="#b597fb" stroke-width="3"/>
+    <text x="721" y="127" font-size="19" fill="#b4aac9">agent.py</text>
+    <text x="869" y="127" font-size="19" fill="#b4aac9">requirements.txt</text>
+    <g fill="#f5f3fc" font-size="21">
+      <text x="533" y="188" fill="#b5aacd">message.parts[0].data</text>
+      <text x="533" y="231">{</text>
+      <text x="563" y="267"><tspan fill="#cbb1ff">"operation"</tspan> : <tspan fill="#8debc5">"getOrderById"</tspan>,</text>
+      <text x="563" y="303"><tspan fill="#cbb1ff">"arguments"</tspan> : { <tspan fill="#cbb1ff">"orderId"</tspan> : <tspan fill="#ffc97f">1</tspan> }</text>
+      <text x="533" y="339">}</text>
+      <text x="533" y="383" fill="#8debc5" font-weight="bold">GET<tspan fill="#e2dbf5" font-weight="normal"> /api/v3/store/order/1</tspan></text>
+    </g>
+  </g>
+</svg>

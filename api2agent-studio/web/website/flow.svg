@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 204" class="flow" aria-hidden="true">
+  <defs>
+    <linearGradient id="surface" x2=".8" y2="1">
+      <stop stop-color="#ad94ff"/><stop offset=".46" stop-color="#8154ed"/><stop offset="1" stop-color="#5023ad"/>
+    </linearGradient>
+    <linearGradient id="edge"><stop stop-color="#6140bd"/><stop offset=".52" stop-color="#381483"/><stop offset="1" stop-color="#8365df"/></linearGradient>
+    <linearGradient id="paper" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#ede9ff"/></linearGradient>
+    <linearGradient id="cover" x2="1" y2="1"><stop stop-color="#d6ccff"/><stop offset="1" stop-color="#8862f3"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#7646f1" stop-opacity=".34"/><stop offset="1" stop-color="#7646f1" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="32" height="18" patternUnits="userSpaceOnUse">
+      <path d="M0 9 16 0 32 9 16 18Z" fill="none" stroke="#8674b6" opacity=".19" stroke-width=".75"/>
+    </pattern>
+    <radialGradient id="fade"><stop offset=".42" stop-color="white"/><stop offset="1"/></radialGradient>
+    <mask id="wash"><rect width="560" height="204" fill="url(#fade)"/></mask>
+    <path id="tile" d="M-65-7-11-36Q0-42 11-36L65-7Q77 0 65 7L11 36Q0 42-11 36L-65 7Q-77 0-65-7Z"/>
+    <g id="endpoint">
+      <rect y="4" width="153" height="34" rx="9" fill="#dcd6f2" stroke="#c7bedf"/>
+      <rect width="153" height="34" rx="9" fill="url(#paper)" stroke="#cbc2e6"/>
+      <circle cx="144" cy="17" r="3.2" fill="#a89bcd"/>
+    </g>
+  </defs>
+  <rect width="560" height="204" fill="url(#grid)" mask="url(#wash)"/>
+  <ellipse cx="283" cy="134" rx="132" ry="64" fill="url(#glow)"/>
+  <g fill="none" stroke="#a797d6" stroke-width="1.7">
+    <path d="M153 52H171Q182 52 190 65L208 92Q214 102 229 102H146M153 152H171Q182 152 190 139L208 112Q214 102 229 102"/>
+    <path d="M337 102H448M337 102H361Q371 102 380 89L390 73Q395 65 407 65H449M337 102H361Q371 102 380 115L390 131Q395 139 407 139H448"/>
+    <path class="signal" d="M164 52H171Q182 52 190 65L208 92Q214 102 229 102H365Q373 102 380 89L390 73Q395 65 407 65H442" stroke="#7240ed" stroke-width="3" stroke-linecap="round" stroke-dasharray="12 52"/>
+  </g>
+  <g font-family="Consolas, monospace" font-size="13" font-weight="bold" fill="#342254" text-anchor="middle">
+    <g transform="translate(18 35)"><use href="#endpoint"/><rect x="8" y="6" width="48" height="22" rx="5" fill="#d0f5eb"/><text x="32" y="21" fill="#00745a">GET</text><text x="97" y="21" font-size="11">/pet/{petId}</text></g>
+    <g transform="translate(4 85)"><use href="#endpoint"/><rect x="8" y="6" width="48" height="22" rx="5" fill="#e0eaff"/><text x="32" y="21" fill="#225cb8">POST</text><text x="89" y="21">/user</text></g>
+    <g transform="translate(18 135)"><use href="#endpoint"/><rect x="8" y="6" width="48" height="22" rx="5" fill="#ffebce"/><text x="32" y="21" fill="#9a4c0d">PUT</text><text x="85" y="21">/pet</text></g>
+  </g>
+  <g transform="translate(284 83)">
+    <use href="#tile" y="37" fill="#c7b6f4" stroke="#9f8ee3"/>
+    <use href="#tile" y="31" fill="url(#paper)" stroke="#fff"/>
+    <use href="#tile" y="22" fill="#9773fb"/>
+    <use href="#tile" y="18" fill="#e9dfff" stroke="#fff"/>
+    <path d="M-71 0V11Q-71 14-65 18L-11 47Q0 53 11 47L65 18Q71 14 71 11V0" fill="url(#edge)"/>
+    <use href="#tile" fill="url(#surface)" stroke="#ece2ff" stroke-width="1.6"/>
+    <use href="#tile" transform="scale(.9)" fill="none" stroke="#fff" opacity=".36"/>
+    <g transform="matrix(1.86 1 -1.86 1 0 -24)" fill="none" stroke="white" stroke-width="2.35" stroke-linecap="round">
+      <circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H16a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h7.5"/>
+    </g>
+  </g>
+  <g transform="translate(409 58) skewY(-9)">
+    <ellipse cx="60" cy="112" rx="84" ry="25" fill="url(#glow)"/>
+    <path d="M0 11Q0 0 10 0H45L58 13H106Q116 13 116 23V95H0Z" fill="url(#edge)"/>
+    <rect x="10" y="20" width="100" height="68" rx="6" fill="#dfd8fe" stroke="#b6a3ed"/>
+    <rect x="16" y="27" width="100" height="68" rx="6" fill="white" stroke="#d5cbff"/>
+    <path d="M0 95 10 46Q11 39 20 39H125Q133 39 131 48L120 101Q119 107 110 107H9Q-2 107 0 95" fill="url(#cover)" stroke="#7855d1"/>
+    <path d="M13 46Q14 41 22 41H125" stroke="white" fill="none" stroke-width="2"/>
+    <path d="M52 63 39 73 49 83M84 63 94 73 81 83M74 57 59 89" stroke="#452293" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+</svg>

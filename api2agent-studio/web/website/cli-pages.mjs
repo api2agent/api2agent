@@ -1,35 +1,73 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import manifest from '../../../distribution/npm/package.json' with { type: 'json' }
 
 const install = 'npm install -g https://github.com/api2agent/api2agent/releases/download/cli-v' + manifest.version + '/api2agent.tgz'
 const languages = { python: 'Python', java: 'Java', node: 'Node.js', go: 'Go', dotnet: 'C#', rust: 'Rust' }
-
+const picture = await readFile(new URL('./flow.svg', import.meta.url), 'utf8')
+const paths = {
+  logo: 'M8 6H16a3 3 0 1 1 0 6H8a3 3 0 1 0 0 6h8M8 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M21 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+  terminal: 'm5 6 6 6-6 6m8 0h7',
+  link: 'M6 18 18 6M7 6h11v11',
+  folder: 'M2 7V5h8l2 3h10v12H2ZM2 10h20',
+  file: 'M5 2h9l5 5v15H5ZM14 2v6h5M9 13h6m-6 4h5',
+  zip: 'M5 2h9l5 5v15H5ZM14 2v6h5M10 3h1m-1 3h1m-1 3h1m-2 3h3v4H9Z',
+  check: 'm4 12 5 5 11-11',
+  copy: 'M9 9h11v12H9ZM5 15H3V3h11v2'
+}
+function icon(name) {
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+}
 function command(value, id = '') {
-  return `<div class="command"><code${id ? ' id="' + id + '"' : ''}>${value}</code></div>`
+  const display = value === install ? value.replace('/releases/', '/<wbr>releases/') : value
+  return `<div class="command"><code${id ? ' id="' + id + '"' : ''}>${display}</code>
+    <button hidden type="button">${icon('copy')}<span>Copy</span></button></div>`
 }
 
-function diagram(a2a) {
-  return `<figure aria-label="GET /health becomes a ${a2a ? 'skill' : 'tool'} named getHealth">
-    <div class="source"><b>GET</b> /health</div>
-    <svg viewBox="0 0 112 60" aria-hidden="true">
-      <path d="M0 30H112" stroke="currentColor" stroke-dasharray="3 4"/>
-      <rect x="31" y="5" width="50" height="50" rx="13" fill="currentColor"/>
-      <path d="M44 21l9 9-9 9m12-1h12" stroke="white" stroke-width="3" stroke-linecap="round" fill="none"/>
-    </svg>
-    <div class="destination"><strong>${a2a ? 'Agent Card' : 'MCP server'}</strong>
-      <span>${a2a ? 'Skill' : 'Tool'}</span><b>getHealth</b>
+function preview(key, language) {
+  return `<aside aria-label="Example output">
+    <div class="bar"><strong>Petstore 3 preview</strong><span>OpenAPI 3.0.4</span></div>
+    <div id="preview" aria-live="polite" aria-atomic="true">
+      <section id="archive">
+        <h3>${icon('zip')}<span id="zip">${key}-${language}.zip</span></h3>
+        <ul class="tree">
+          <li>${icon('file')}README.md</li>
+          <li class="multi">${icon('file')}operations.json</li>
+          <li class="multi">${icon('folder')}operations/
+            <ul>
+              <li>${icon('folder')}1-addPet/</li>
+              <li>${icon('folder')}2-createUser/</li>
+              <li class="more">17 more folders</li>
+            </ul>
+          </li>
+          <li class="single" hidden>${icon('file')}<span id="main"></span></li>
+          <li class="single" hidden>${icon('file')}request.json</li>
+        </ul>
+      </section>
+      <section id="listing" hidden>
+        <h3>${icon('terminal')}Terminal output</h3>
+        <pre>addPet       POST /api/v3/pet
+createUser   POST /api/v3/user
+…
+getOrderById GET  /api/v3/store/order/{orderId}
+…</pre>
+      </section>
+      <div class="total">${icon('check')}<strong id="count">19 projects</strong><span>0 excluded</span></div>
     </div>
-  </figure>`
+    <p id="hint">Unzip and open the README in any project folder.</p>
+  </aside>`
 }
 
 function page(key) {
   const a2a = key === 'a2a'
   const protocol = key.toUpperCase()
-  const subject = a2a ? 'an A2A agent' : 'an MCP server'
   const title = 'OpenAPI to ' + protocol + ' from the command line'
-  const description = 'Install API2Agent with npm, test GET /health locally and generate ' + subject + ' from your OpenAPI file.'
+  const subject = a2a ? 'A2A agent' : 'MCP server'
+  const description = `Convert Petstore or your own OpenAPI file into ${protocol} projects with API2Agent CLI. Install, test locally and export all eligible operations or just one.`
   const tab = id => `<a href="/cli-${id}/"${id === key ? ' aria-current="page"' : ''}>${id.toUpperCase()}</a>`
+  const language = a2a ? 'python' : 'java'
+  const base = 'api2agent convert openapi.json' + (a2a ? '' : ' --protocol mcp')
+  const initial = base + (a2a ? '' : ' --language java')
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -43,63 +81,74 @@ function page(key) {
 </head>
 <body data-protocol="${key}">
   <header>
-    <a class="brand" href="/"><span aria-hidden="true">&gt;_</span> API2Agent</a>
+    <a class="brand" href="/">${icon('logo')}API2Agent</a>
     <nav aria-label="CLI guides">${tab('a2a')}${tab('mcp')}</nav>
-    <a href="/">Open converter</a>
+    <a class="web" href="/">Open converter ${icon('link')}</a>
   </header>
   <main>
-    <section class="intro">
+    <div class="intro">
       <div>
-        <h1>OpenAPI to ${protocol}<br>from the terminal</h1>
-        <p>Turn a REST endpoint into ${subject}. Try the built-in sample first, then use your own API.</p>
+        <span class="terminal">${icon('terminal')}Command line</span>
+        <h1>OpenAPI to ${protocol}</h1>
+        <p>Generate one ${subject} project per eligible operation.</p>
       </div>
-      ${diagram(a2a)}
-    </section>
-    <ol>
-      <li>
-        <h2>Install the CLI</h2>
-        <p>Use <a href="https://nodejs.org/en/download">Node.js 22+</a> and <a href="https://adoptium.net/temurin/releases/?version=25">JDK 25</a>. Run this once in PowerShell, bash or zsh.</p>
-        ${command(install)}
-      </li>
-      <li>
-        <h2>Test ${a2a ? 'the agent' : 'the tool'}</h2>
-        <p>This calls <code>getHealth</code> with a simulated response on your computer. No API key needed.</p>
-        ${command('api2agent serve ' + key + ' --example --check')}
-        <p class="result">Expected output <samp>MOCK_VERIFIED ${protocol} getHealth passed locally.</samp></p>
-      </li>
-      <li>
-        <h2>Generate your project</h2>
-        <div hidden id="controls">
-          <label>OpenAPI <select id="input"><option value="--example">Built-in sample</option><option value="openapi.yaml">My file</option></select></label>
-          <label>Language <select id="language">${Object.entries(languages).map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('')}</select></label>
-        </div>
-        ${command('api2agent convert --example --protocol ' + key + ' --language python', 'convert')}
-        <p aria-live="polite">Unzip <strong id="zip">${key}-python.zip</strong> and follow <code>README.md</code>. ${a2a ? 'The agent exposes an Agent Card and handles messages at <code>/message:send</code>.' : 'Configure the start command in your MCP client. The exported server uses stdio.'}</p>
-        <p>The sample uses a placeholder server. For real calls replace <code>--example</code> with the path to your JSON or YAML file (up to 64 KiB). Keep credentials out of the file.</p>
-        <p>By default the ZIP includes all eligible operations. If there are several, open <code>operations.json</code> to find each standalone project under <code>operations/</code>.</p>
-      </li>
-    </ol>
+      ${picture}
+    </div>
+    <div class="workspace">
+      <ol role="list">
+        <li>
+          <div class="row"><h2>Install the CLI</h2>
+            <div class="requirements"><a href="https://nodejs.org/en/download">Node.js 22+</a> &amp; <a href="https://adoptium.net/temurin/releases/?version=25">JDK 25</a></div>
+          </div>
+          ${command(install)}
+        </li>
+        <li>
+          <div class="row"><h2>Check locally</h2><span>Mock response</span></div>
+          ${command('api2agent serve ' + key + ' --example --check')}
+          <samp>${icon('check')}MOCK_VERIFIED ${protocol} getHealth passed locally.</samp>
+        </li>
+        <li>
+          <h2>Convert Petstore</h2>
+          <p>Save <a href="https://petstore3.swagger.io/api/v3/openapi.json" target="_blank" rel="noopener noreferrer">Petstore 3 ${icon('link')}</a> as <code>openapi.json</code> or use your own file.</p>
+          <div id="controls" hidden data-base="${base}">
+            <div role="group" aria-label="Operations">
+              <button type="button" value="all" aria-pressed="true">All operations</button>
+              <button type="button" value="one" aria-pressed="false">One</button>
+              <button type="button" value="list" aria-pressed="false">List</button>
+            </div>
+            <select id="language" aria-label="Project language">${Object.entries(languages).map(([id, name]) => '<option value="' + id + '"' + (id === language ? ' selected' : '') + '>' + name + '</option>').join('')}</select>
+          </div>
+          ${command(initial, 'convert')}
+          <noscript>${command(initial + ' --operation getOrderById --output order.zip')}${command(base + ' --list')}</noscript>
+        </li>
+      </ol>
+      ${preview(key, language)}
+    </div>
     <details>
-      <summary>How do I choose an endpoint?</summary>
-      <p>Run this in the folder containing your file. Replace <code>openapi.yaml</code> with its name.</p>
-      ${command('api2agent convert openapi.yaml --protocol ' + key + ' --list')}
-      <p>Append <code>--operation getHealth</code> to the conversion command, replacing <code>getHealth</code> with an ID from the list. This exports just that project at the ZIP root.</p>
+      <summary>Convert the built-in sample</summary>
+      ${command('api2agent convert --example --protocol ' + key + ' --language python')}
+      <p>Unzip <code>${key}-python.zip</code> and follow <code>README.md</code>. ${a2a ? 'The Agent Card lists getHealth. Send request.json to /message:send.' : 'Call getHealth over stdio using the tools/call example in request.json.'}</p>
     </details>
     <details>
-      <summary>How do I keep the local ${a2a ? 'agent' : 'server'} running?</summary>
+      <summary>Convert your own file</summary>
+      <p>Use a local OpenAPI 3.0 or 3.1 file in JSON or YAML, up to 64 KiB. Keep secrets out of the file.</p>
+      ${command('api2agent convert openapi.yaml --protocol ' + key + ' --language java --output projects.zip')}
+      <p>Use <code>--list</code> for IDs and exclusions. Substitute your ID in <code>--operation getOrderById</code>. Choose a fresh ZIP name for each export.</p>
+    </details>
+    <details>
+      <summary>Run locally</summary>
       ${command('api2agent serve ' + key + ' --example')}
-      <p>Keep the terminal open for a temporary HTTPS session. It stops after 15 minutes or when you press Ctrl+C. Keep the connection file private.</p>
-      ${a2a ? `<p>In a second terminal, use the printed connection file path to fetch the Agent Card and invoke the skill.</p>
-      ${command('api2agent local-call --connection "PATH_TO_CONNECTION_FILE" --operation getHealth')}
-      <p>Expected response <samp>{"status":200,"body":{"status":"ok"}}</samp></p>` :
-      '<p>This temporary listener uses HTTPS. For a stdio client, use the project generated above and the sample <code>tools/call</code> in <code>request.json</code>.</p>'}
+      <p>Temporary HTTPS session · 15 minutes · Ctrl+C to stop. Keep the connection file private.</p>
+      ${a2a ? `<p>In another terminal, use the connection file printed above.</p>
+      ${command('api2agent local-call --connection "PATH_TO_CONNECTION_FILE" --operation getHealth')}` :
+      '<p>For stdio, use the generated MCP server instead.</p>'}
     </details>
     <details>
-      <summary>What if PowerShell blocks scripts?</summary>
-      <p>Use <code>npm.cmd</code> in the install command and <code>api2agent.cmd</code> in the other commands. You can keep your current execution policy.</p>
+      <summary>PowerShell blocked a script?</summary>
+      <p>Use <code>npm.cmd</code> and <code>api2agent.cmd</code> with your current execution policy.</p>
     </details>
   </main>
-  <footer><a href="/openapi-to-${key}/">Use the web converter for ${protocol}</a><a href="https://github.com/api2agent/api2agent/blob/develop/docs/CLI.md">CLI reference</a></footer>
+  <footer><a href="/openapi-to-${key}/">${protocol} web guide</a><a href="https://github.com/api2agent/api2agent/blob/develop/docs/CLI.md">CLI reference ${icon('link')}</a></footer>
 </body>
 </html>
 `

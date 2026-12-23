@@ -47,6 +47,8 @@ for (const protocol of ['a2a', 'mcp']) {
     '<link rel="canonical" href="' + origin + path + '">',
     'api2agent serve ' + protocol + ' --example --check',
     'api2agent convert --example --protocol ' + protocol + ' --language python',
+    'api2agent convert openapi.json' + (protocol === 'mcp' ? ' --protocol mcp --language java' : ''),
+    '--operation getOrderById', '--list', 'operations.json', 'Petstore', '19 projects',
     protocol + '-python.zip', 'MOCK_VERIFIED', 'getHealth', 'href="/"', 'href="/openapi-to-' + protocol + '/"'
   ]
   if (!title || titles.has(title) || checks.some(value => !html.includes(value))

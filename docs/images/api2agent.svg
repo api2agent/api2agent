@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">API2Agent</title>
+  <desc id="desc">Generate A2A agents or MCP servers from OpenAPI. REST operations flow through API2Agent into source projects.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".35"><stop stop-color="#18142d"/><stop offset="1" stop-color="#261944"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#9558ff" stop-opacity=".48"/><stop offset="1" stop-color="#673fd2" stop-opacity="0"/></radialGradient>
+    <linearGradient id="face" x2=".9" y2="1"><stop stop-color="#ecdaff"/><stop offset=".37" stop-color="#ad81ff"/><stop offset="1" stop-color="#6236d3"/></linearGradient>
+    <linearGradient id="side"><stop stop-color="#975bff"/><stop offset=".5" stop-color="#472693"/><stop offset="1" stop-color="#ab7bff"/></linearGradient>
+    <linearGradient id="wire"><stop stop-color="#9984d7"/><stop offset=".45" stop-color="#d2baff"/><stop offset="1" stop-color="#99f5de"/></linearGradient>
+    <linearGradient id="fade"><stop offset=".32"/><stop offset=".67" stop-color="white"/></linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.25" fill="#c2abff" opacity=".26"/></pattern>
+    <mask id="veil"><rect width="1200" height="360" fill="url(#fade)"/></mask>
+    <clipPath id="frame"><rect width="1200" height="360" rx="24"/></clipPath>
+    <path id="layer" d="M-98-10-17-56Q0-65 17-56L98-10Q116 0 98 10L17 56Q0 65-17 56L-98 10Q-116 0-98-10"/>
+    <path id="rim" d="M-107 0v17q0 6 9 10l81 46q17 9 34 0l81-46q9-4 9-10V0"/>
+    <g id="route" fill="none" stroke-linecap="round" stroke-width="2.3" stroke="currentColor">
+      <circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M8.5 6H16a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h7.5"/>
+    </g>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="360" fill="url(#sky)"/>
+    <rect width="1200" height="360" fill="url(#dots)" mask="url(#veil)"/>
+    <ellipse cx="849" cy="201" rx="380" ry="283" fill="url(#halo)"/>
+    <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+      <text x="52" y="120" font-size="77" letter-spacing="-4" font-weight="750" fill="white">API2Agent</text>
+      <text x="56" y="177" fill="#e6dbff" font-size="29">From OpenAPI to runnable</text>
+      <text x="56" y="215" fill="#e6dbff" font-size="29">A2A agents or MCP servers.</text>
+      <g font-size="19" font-family="Consolas, monospace">
+        <rect x="56" y="250" width="394" height="54" rx="11" fill="#100e21" stroke="#483961"/>
+        <text x="75" y="284" fill="#9cf4d9">$<tspan fill="#f5f1ff"> api2agent convert openapi.json</tspan></text>
+      </g>
+    </g>
+    <g fill="none" stroke="#ad91ff" opacity=".35" stroke-width="1.4">
+      <path d="m453 0 381 218L1200 5M533 0l300 174L1134 0M468 360l364-211 368 214M560 360l274-160 273 160"/>
+      <path d="M611 173 834 44l223 129-223 129Z" stroke-dasharray="4 7"/>
+    </g>
+    <g fill="none" stroke="url(#wire)" stroke-width="2.4">
+      <path d="M607 100h45q17 0 29 17l30 43q11 17 28 17h196q20 0 35-21l12-17q12-17 31-17h45"/>
+      <path d="M607 254h45q17 0 29-17l30-43q11-17 28-17h196q20 0 35 21l12 17q12 17 31 17h45"/>
+      <path d="M607 177h145v.1"/>
+    </g>
+    <g font-family="Consolas, monospace" text-anchor="middle" font-size="21" font-weight="bold">
+      <rect x="519" y="78" width="100" height="44" rx="10" fill="#19363c" stroke="#56cab3"/>
+      <text x="569" y="107" fill="#98f5d6">GET</text>
+      <rect x="549" y="155" width="100" height="44" rx="10" fill="#2c2a59" stroke="#a190fc"/>
+      <text x="599" y="184" fill="#d1c5ff">POST</text>
+      <rect x="519" y="232" width="100" height="44" rx="10" fill="#3d2b38" stroke="#e5a36e"/>
+      <text x="569" y="261" fill="#ffd29c">PUT</text>
+      <rect x="1020" y="94" width="127" height="56" rx="13" fill="#36255b" stroke="#ad8fff"/>
+      <text x="1084" y="130" fill="#f0eaff" font-size="25">A2A</text>
+      <rect x="1020" y="204" width="127" height="56" rx="13" fill="#19343e" stroke="#66e2c3"/>
+      <text x="1084" y="240" fill="#acf7e5" font-size="25">MCP</text>
+    </g>
+    <g fill="#fcf5ff" stroke="#bda5ff" stroke-width="2">
+      <circle cx="675" cy="110" r="4"/><circle cx="692" cy="177" r="4"/><circle cx="655" cy="254" r="4"/>
+      <circle cx="987" cy="133" r="4"/><circle cx="976" cy="207" r="4"/>
+    </g>
+    <g transform="translate(834 135)">
+      <use xlink:href="#layer" y="94" fill="#231044" stroke="#a585f6" opacity=".7"/>
+      <use xlink:href="#rim" y="68" fill="url(#side)" stroke="#a985ff"/>
+      <use xlink:href="#layer" y="68" fill="#402575" stroke="#a985ff"/>
+      <use xlink:href="#layer" y="54" fill="#98ffe4" stroke="white" stroke-width="2"/>
+      <use xlink:href="#rim" y="33" fill="url(#side)" stroke="#9c74e7"/>
+      <use xlink:href="#layer" y="33" fill="#583293" stroke="#c1adff"/>
+      <use xlink:href="#layer" y="24" fill="#ebdbff" stroke="white" stroke-width="2"/>
+      <use xlink:href="#rim" fill="url(#side)" stroke="#b695ff"/>
+      <use xlink:href="#layer" fill="url(#face)" stroke="#e8d6ff" stroke-width="2"/>
+      <use xlink:href="#layer" transform="scale(.91)" fill="none" stroke="white" opacity=".55"/>
+      <use xlink:href="#route" color="white" transform="matrix(3 1.68 -3 1.68 0 -40)"/>
+    </g>
+  </g>
+</svg>
