@@ -105,7 +105,7 @@ function page(key, support) {
           <div class="row"><h2>Install the CLI</h2>
             <div class="requirements"><a href="https://nodejs.org/en/download">Node.js 22+</a> &amp; <a href="https://adoptium.net/temurin/releases/?version=25">JDK 25</a></div>
           </div>
-          ${command(install)}
+          ${command(install, 'install')}
         </li>
         <li>
           <div class="row"><h2>Check locally</h2><span>Mock response</span></div>

@@ -39,7 +39,7 @@ Implementation proceeds from the shared operation selector and generation tests 
 
 The homepage uses a compact 56 px navigation bar and shows the secondary language selector in both protocol modes. The navigation always includes a Star link to the API2Agent GitHub repository.
 
-The cookie controls record a first-party preference and allow it to be changed from the footer. The existing Studio session cookie is used for authenticated Studio access. Choices are independent of conversion and do not enable analytics or external cookie scripts.
+The cookie controls record a first-party preference and allow it to be changed from the footer. The existing Studio session cookie is used for authenticated Studio access. These local Studio choices are independent of conversion and never authorize public website analytics.
 
 Same-origin conversion requests share a bounded server-local request budget and return HTTP 429 with `Retry-After` when depleted. Parsing retains the 64 KiB source limit, rejects external references, and bounds expanded schemas and generated sample requests.
 
@@ -72,6 +72,7 @@ Verify both delivery options with synthetic input, including reserved URL charac
 | SPEC-010/AC29 | CLI convert exports every eligible operation by default. Multiple operations share one ZIP with README.md, operations.json and one standalone project per operation. A single eligible operation or --operation ID keeps the flat project layout. Report exported, eligible and excluded counts, expose IDs in JSON, keep --list read-only and preserve runtime and web policies. |
 | SPEC-010/AC30 | Illustrated A2A and MCP CLI guides show Petstore 3 with 19 eligible operations, single selection and listing. Keep installation, mock check and examples readable without scripts. Language and scope controls update the copyable command and illustrative output together. Use accessible, responsive layouts and local assets. The English repository README illustrates the conversion and preserves runnable commands and links. |
 | SPEC-010/AC31 | Keep consulting alongside header actions. Link the CLI shortcut in the protocol bar to the current A2A or MCP guide. Both CLI guides and the repository README link to the public support checkout. Every public HTML page declares the API2Agent favicon. Keep checkout and quote requests explicit. |
+| SPEC-010/AC32 | Only the public site may offer optional GA4 on its five canonical pages when configured with a public measurement ID. Require explicit, revocable consent before any tag request. Keep the converter isolated from third-party scripts. Limit measurement to page views, successful user conversions, protocol and language selections, successful copies, project download requests and Studio, contact and support clicks. Exclude document data, names, URLs supplied by visitors, query strings, referrers, generated code and form contents. Default to no measurement when disabled or blocked. |
 
 Build a separate static entry, validate the generated files and security headers, and run the browser suite with network requests blocked after startup. Check the public domain and support route after deployment.
 

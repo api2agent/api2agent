@@ -505,3 +505,9 @@ The new packaging checks initially failed against the old A2A guide. npm run bui
 The header now opens the existing quote dialog from Talk to an A2A expert. The protocol rail links to the corresponding CLI guide. Both guides and the README point to the same public support checkout. The website build checks the expected checkout link and the favicon declaration on all six HTML pages.
 
 The initial packaging check failed for the missing icon in 404.html. npm run build:website now produces 19 public files. npm run check and all 24 web tests passed. Local Chrome checks covered 320 to 1440 px, the quote dialog, both guide destinations, the README support image and links, and favicon delivery. The offline website browser fixture passed conversion, ZIP content, invalid input and Petstore checks. No payment or inquiry was submitted.
+
+### SPEC-010/AC32 · Optional public website analytics
+
+The website build accepts a public GA4 measurement ID. Visitors can decline, opt in or withdraw in Privacy settings. The converter keeps its local-only network policy and sends only predefined events to a sandboxed frame after consent. The unconfigured build has no tag, frame or analytics prompt.
+
+The analytics tests initially failed on the missing policy module. TypeScript, 26 frontend tests, both website builds, the offline Chrome consent test across five pages and ten events, and the existing offline website regression with Petstore passed. The regression covered both protocols and all six languages. The runtime npm audit reported no vulnerabilities. The isolated browser test used a stub tag and never contacted Google. Production activation, GA4 Realtime delivery, Search Console linkage and the five indexing results require authenticated verification. No production release is recorded here.

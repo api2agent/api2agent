@@ -19,6 +19,20 @@ The public build includes a live Stripe Payment Link for optional GBP contributi
 
 Run `node ../src/test/interoperability/website.mjs http://127.0.0.1:4173/ PLAYWRIGHT_MODULE CHROME_EXECUTABLE OUTPUT_DIRECTORY [PETSTORE_JSON]` with absolute paths to the Playwright entry point, browser, an existing output directory and optionally the 19-operation Petstore document. The check blocks network requests after loading the example.
 
+## Optional analytics for the public website
+
+The default website build has no Google tag. Local Studio and exported projects have no analytics dependency. Keep the Search Console verification tag and the sitemap URL unchanged.
+
+1. In Google Analytics, check for an existing property and web stream for `https://api2agents.com/`. Reuse a matching stream. Disable enhanced measurement and advertising features for this stream. Use the public measurement ID only. Never put an API secret in the build.
+2. Set `API2AGENT_GA4_ID` in the website build environment and run `npm run build:website`. Publish the complete `website/dist` including `_headers` to Cloudflare Pages. Omit the variable and rebuild to remove the integration.
+3. Confirm that the public page keeps `connect-src 'none'` and `script-src 'self'`. Only the sandboxed `/metrics/` frame can load the Google tag. Check the deployed frame headers separately. The local Vite preview does not apply Cloudflare route overrides.
+4. In a fresh browser profile, decline analytics and check that no tag or collection request runs. Accept via Privacy settings, perform a conversion and verify the canonical page and actions in GA4 Realtime. Withdraw consent and confirm that the frame disappears in other tabs. Verify each hostname separately. Each origin stores its own opt-in or refusal for 180 days. Google receives ordinary connection and device metadata when enabled.
+5. Register event-scoped custom dimensions `agent_protocol` and `code_language` to compare protocol and language usage. In Admin, link the web stream to the verified Search Console property under Product links. Check the sitemap report for the five public URLs. Inspect each URL before requesting indexing for missing pages. A successful sitemap read alone does not establish indexing.
+
+Only canonical paths and fixed event fields are allowed. The page sends `page_view`, `protocol_selected`, `language_selected`, `conversion_completed`, `code_copied`, `cli_install_copied`, `project_download`, `studio_pro_clicked`, `consulting_clicked` and `donation_clicked`. The automatic initial example is excluded from conversions. Download requests and outbound clicks do not confirm file receipt, completed payments or sent emails. Referrers and query strings are intentionally omitted.
+
+For an isolated browser test, use `API2AGENT_GA4_ID=G-123456789A` only in a disposable test build and run `node website/analytics/verify.mjs PLAYWRIGHT_MODULE` from the web directory with the Playwright entry file path and Chrome installed. The test serves local assets, intercepts tag requests and checks queued events. Rebuild without the test ID before deployment.
+
 ## Hosted Studio Pro
 
 Run `java -jar api2agent-studio/target/api2agent-studio-0.1.0-SNAPSHOT-exec.jar hosted` behind a tunnel from https://studio.api2agents.com to http://127.0.0.1:8080. Supply a restricted live Stripe key through the service environment variable `API2AGENT_STRIPE_SECRET_KEY`. Keep it out of the website, shell history and source control.

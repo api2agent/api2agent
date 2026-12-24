@@ -1,3 +1,4 @@
+import { addAnalytics } from './analytics/package.mjs'
 import { writeGuides } from './cli-pages.mjs'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -63,3 +64,5 @@ for (const protocol of ['a2a', 'mcp']) {
       || !sitemap.includes('<loc>' + origin + path + '</loc>') || !home.includes('href="' + path + '"')) throw Error(path)
   titles.add(title)
 }
+
+await addAnalytics(directory, process.env.API2AGENT_GA4_ID)

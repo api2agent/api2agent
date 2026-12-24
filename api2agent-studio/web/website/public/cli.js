@@ -35,7 +35,16 @@ for (const button of scopes) {
     refresh()
   })
 }
-language.addEventListener('change', refresh)
+function measure(name) {
+  window.dispatchEvent(new CustomEvent('api2agent:usage', {
+    detail: { name, protocol: protocol.toUpperCase(), language: language.value }
+  }))
+}
+
+language.addEventListener('change', () => {
+  refresh()
+  measure('language_selected')
+})
 document.getElementById('controls').hidden = false
 refresh()
 
@@ -49,6 +58,7 @@ for (const box of document.querySelectorAll('.command')) {
   button.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(command.textContent)
+      if (command.id === 'install') measure('cli_install_copied')
       label.textContent = 'Copied'
     } catch {
       const range = document.createRange()

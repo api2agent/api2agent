@@ -88,6 +88,7 @@ function HeroArt({ protocol }: { protocol: QuickProtocol }) {
 
 function Home() {
   const [input, setInput] = useState(example)
+  const userConversion = useRef(false)
   const [validation, setValidation] = useState<'idle' | 'valid' | 'invalid'>('idle')
   const [formatted, setFormatted] = useState<string>()
   const [numbered, setNumbered] = useState(false)
@@ -116,6 +117,19 @@ function Home() {
   const remoteHttp = upstream?.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(upstream.hostname)
   const empty = !input.source.trim()
 
+  function measure(name: string, target = protocol, selected = language) {
+    if (website) window.dispatchEvent(new CustomEvent('api2agent:usage', {
+      detail: { name, protocol: target, language: selected },
+    }))
+  }
+
+  function changeLanguage(next: Language) {
+    measure('language_selected', protocol, next)
+    userConversion.current = true
+    setLanguage(next)
+    setNotice('')
+  }
+
   useEffect(() => {
     if (website) return
     const bootstrap = studioBootstrap()
@@ -138,6 +152,10 @@ function Home() {
         const data = website ? (await import('./browser-converter')).convert(body)
           : await studioRequest<QuickConversion>('/quick-convert', { method: 'POST', body })
         if (active) {
+          if (userConversion.current && data.code && data.project) {
+            measure('conversion_completed')
+            userConversion.current = false
+          }
           setAvailable({ input, protocol, data })
           setResponse({ input, protocol, language, operation, data })
         }
@@ -177,6 +195,7 @@ function Home() {
     setValidation('idle')
     if (!editing || !value.source.includes('\n')) setNumbered(false)
     setOperation(undefined)
+    userConversion.current = true
     setInput(value)
     setUploadError('')
     setNotice('')
@@ -215,6 +234,8 @@ function Home() {
   }
 
   function changeProtocol(next: QuickProtocol) {
+    measure('protocol_selected', next)
+    userConversion.current = true
     setProtocol(next)
     setOperation(undefined)
     setNotice('')
@@ -223,6 +244,7 @@ function Home() {
   async function copy() {
     try {
       await navigator.clipboard.writeText(code)
+      measure('code_copied')
       setNotice('Copied to clipboard.')
     } catch {
       setNotice('Clipboard unavailable. Download the file or select the code to copy it.')
@@ -232,6 +254,7 @@ function Home() {
   function download() {
     if (!conversion?.project) return
     downloadExample(conversion.project, protocol.toLowerCase() + '-' + language + '-agent.zip')
+    measure('project_download')
   }
 
   return <main className="home">
@@ -345,14 +368,14 @@ function Home() {
               <fieldset className="languages">
                 <legend className="sr-only">Programming language</legend>
                 {languageKeys.map(key => <label key={key}>
-                  <input type="radio" name="language" checked={key === language} onChange={() => { setLanguage(key); setNotice('') }} />
+                  <input type="radio" name="language" checked={key === language} onChange={() => changeLanguage(key)} />
                   <span>{primaryLanguages[key]}</span>
                 </label>)}
               </fieldset>
               <select className="more-languages" aria-label="More languages"
                 value={isAdditionalLanguage(language) ? language : ''} onChange={event => {
                   const key = event.target.value
-                  if (isAdditionalLanguage(key)) { setLanguage(key); setNotice('') }
+                  if (isAdditionalLanguage(key)) changeLanguage(key)
                 }}>
                 <option value="" disabled>More languages</option>
                 {Object.entries(additionalLanguages).map(([key, value]) => <option value={key} key={key}>{value}</option>)}
@@ -384,7 +407,7 @@ function Home() {
           {options?.operation && <div className="pane-hint mapping-status">
             <span aria-hidden="true" />
             <select aria-label="Example operation" className="operation-choice" value={operation ?? options.operation}
-              onChange={event => { setOperation(event.target.value); setNotice('') }}>
+              onChange={event => { userConversion.current = true; setOperation(event.target.value); setNotice('') }}>
               {options.mappings.map(route => <option key={route.operation} value={route.operation}>
                 {route.method} {route.path} · {route.operation}
               </option>)}
