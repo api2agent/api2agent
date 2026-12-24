@@ -511,3 +511,9 @@ The initial packaging check failed for the missing icon in 404.html. npm run bui
 The website build accepts a public GA4 measurement ID. Visitors can decline, opt in or withdraw in Privacy settings. The converter keeps its local-only network policy and sends only predefined events to a sandboxed frame after consent. The unconfigured build has no tag, frame or analytics prompt.
 
 The analytics tests initially failed on the missing policy module. TypeScript, 26 frontend tests, both website builds, the offline Chrome consent test across five pages and ten events, and the existing offline website regression with Petstore passed. The regression covered both protocols and all six languages. The runtime npm audit reported no vulnerabilities. The isolated browser test used a stub tag and never contacted Google. Production activation, GA4 Realtime delivery, Search Console linkage and the five indexing results require authenticated verification. No production release is recorded here.
+
+### SPEC-010/AC32 · GA4 delivery verification
+
+A real tag with intercepted collection requests queued events but sent none from an opaque origin. The public hosts now serve each other's sandboxed measurement frame. Set the canonical page and opt-in settings before initialization to suppress a duplicate page view. Give the inert frame a small viewport with content taller than that viewport to prevent automatic scroll measurement on load. Restrict analytics cookies to the frame host and path and clear them on withdrawal.
+
+The two-host offline Chrome checks passed for all five pages and ten events, including cross-origin editor isolation, revocation and cookie removal. A real tag with collection intercepted emitted one canonical page view, protocol selection and conversion without the test query or fragment, duplicate views or scroll. TypeScript and the 26 frontend tests passed. Analytics administration and live reporting are separate from these browser tests.

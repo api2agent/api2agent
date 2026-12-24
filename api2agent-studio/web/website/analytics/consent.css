@@ -30,3 +30,11 @@
 #analytics-consent button { flex: 1; border-radius: 10px; background: #efeafa; padding: 10px 4px }
 #analytics-consent button:hover { background: #dfd2f4 }
 #analytics-consent button:focus-visible, #analytics-settings:focus-visible { outline: solid 2px #6531ab }
+.analytics-receiver {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  visibility: hidden;
+  border: 0;
+}

@@ -5,7 +5,7 @@ import { measurementId } from './policy.mjs'
 const banner = `<button type="button" id="analytics-settings">Privacy settings</button>
 <section id="analytics-consent" aria-labelledby="analytics-title" hidden>
   <strong id="analytics-title">Allow optional analytics?</strong>
-  <p>Google Analytics measures visits and actions with a random ID stored on this device for 180 days. Your OpenAPI, code and contact details stay out of analytics. Change your choice anytime in Privacy settings.</p>
+  <p>Google Analytics uses cookies and a random ID to measure visits and actions for up to 180 days. Your OpenAPI, code and contact details stay out of analytics. Change your choice anytime in Privacy settings.</p>
   <div><button type="button" data-decline>Decline</button><button type="button" data-accept>Allow analytics</button></div>
 </section>`
 
@@ -19,7 +19,7 @@ const policy = `
   ! X-Frame-Options
   ! Content-Security-Policy
   X-Robots-Tag: noindex
-  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'self' https://www.googletagmanager.com; connect-src https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; img-src https://*.google-analytics.com https://www.googletagmanager.com; frame-ancestors 'self'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self' https://www.googletagmanager.com; connect-src https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; img-src https://*.google-analytics.com https://www.googletagmanager.com; frame-ancestors https://api2agents.com https://www.api2agents.com; base-uri 'none'; form-action 'none'
 `
 
 export async function addAnalytics(directory, id) {
@@ -34,7 +34,7 @@ export async function addAnalytics(directory, id) {
   await writeFile(join(destination, 'index.html'), frame)
   const headers = join(directory, '_headers')
   const rules = await readFile(headers, 'utf8')
-  await writeFile(headers, rules.replace("frame-ancestors 'none'", "frame-ancestors 'none'; frame-src 'self'") + policy)
+  await writeFile(headers, rules.replace("frame-ancestors 'none'", "frame-ancestors 'none'; frame-src https://api2agents.com https://www.api2agents.com") + policy)
   for (const route of ['', 'cli-a2a', 'cli-mcp', 'openapi-to-a2a', 'openapi-to-mcp']) {
     const file = join(directory, route, 'index.html')
     const html = await readFile(file, 'utf8')

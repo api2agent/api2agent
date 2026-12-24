@@ -7,7 +7,9 @@ const { chromium } = await import(process.argv[2] ? pathToFileURL(resolve(proces
 const root = resolve('website/dist')
 const rules = (await readFile(resolve(root, '_headers'), 'utf8')).split(/\r?\n/)
 const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html' }
-const site = 'https://api2agents.com'
+const site = process.argv[3] || 'https://api2agents.com'
+const receiver = site === 'https://api2agents.com' ? 'https://www.api2agents.com' : 'https://api2agents.com'
+const id = (await readFile(resolve(root, 'metrics/frame.js'), 'utf8')).match(/const measurement = '(G-[A-Z0-9]{10})'/)[1]
 const tags = []
 const errors = []
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -18,11 +20,11 @@ try {
   })
   await context.route('**/*', async route => {
     const url = new URL(route.request().url())
-    if (url.href === 'https://www.googletagmanager.com/gtag/js?id=G-123456789A') {
+    if (url.href === 'https://www.googletagmanager.com/gtag/js?id=' + id) {
       tags.push(url.href)
       return route.fulfill({ contentType: 'text/javascript', body: 'window.testTag = true' })
     }
-    if (url.origin !== site) {
+    if (url.origin !== site && !(url.origin === receiver && url.pathname.startsWith('/metrics/'))) {
       errors.push(url.origin)
       return route.abort()
     }
@@ -45,7 +47,7 @@ try {
   const frame = page.frameLocator('iframe')
   const events = async () => frame.locator('html').evaluate(() => window.dataLayer.map(item => Array.from(item)))
   const waitEvent = async name => {
-    const target = page.frames().find(f => f.url() === site + '/metrics/')
+    const target = page.frames().find(f => f.url() === receiver + '/metrics/')
     await target.waitForFunction(event => window.testTag && window.dataLayer.some(v => v[1] === event), name, { polling: 50 })
   }
   await page.goto(site + '/?secret=SENSITIVE#SENSITIVE')
@@ -64,6 +66,12 @@ try {
   await page.waitForSelector('iframe', { state: 'attached' })
   await frame.locator('html').waitFor({ state: 'attached' })
   await waitEvent('page_view')
+  assert.equal(await page.locator('iframe').isVisible(), false)
+  assert.equal(await frame.locator('html').evaluate(() => location.origin), receiver)
+  const queue = await events()
+  assert.equal(queue[0][0], 'set')
+  assert.equal(queue[0][1].send_page_view, false)
+  assert.equal(queue[0][1].page_location, 'https://api2agents.com/')
   assert.equal((await events()).filter(e => e[0] === 'event').length, 1)
   assert.equal(await frame.locator('html').evaluate(() => {
     try { return Boolean(parent.document) } catch { return false }
@@ -92,7 +100,7 @@ try {
     await page.goto(site + path)
     await frame.locator('html').waitFor({ state: 'attached' })
     await waitEvent('page_view')
-    assert.equal((await events()).find(item => item[0] === 'config')[2].page_location, site + path)
+    assert.equal((await events()).find(item => item[0] === 'config')[2].page_location, 'https://api2agents.com' + path)
     if (path.startsWith('/cli-')) {
       await page.click('#install + button')
       await waitEvent('cli_install_copied')
@@ -102,11 +110,16 @@ try {
   const second = await context.newPage()
   await second.goto(site + '/cli-mcp/')
   await second.frameLocator('iframe').locator('html').waitFor({ state: 'attached' })
-  await second.frames().find(f => f.url() === site + '/metrics/').waitForFunction(() => window.testTag, null, { polling: 50 })
+  await second.frames().find(f => f.url() === receiver + '/metrics/').waitForFunction(() => window.testTag, null, { polling: 50 })
+  await context.addCookies(['api2agent_ga', 'api2agent_ga_' + id.slice(2)].map(name => ({
+    name, value: 'test', url: receiver + '/metrics/', secure: true
+  })))
+  assert.equal((await context.cookies()).length, 2)
   await page.click('#analytics-settings')
   await page.click('[data-decline]')
-  assert.equal(await page.locator('iframe').count(), 0)
+  await page.locator('iframe').waitFor({ state: 'detached' })
   await second.locator('iframe').waitFor({state: 'detached', timeout: 3000})
+  assert.equal((await context.cookies()).length, 0)
   await page.goto(site)
   assert.equal(tags.length, 6)
   await page.evaluate(() => localStorage.setItem('api2agent.analytics.v1', JSON.stringify({id: crypto.randomUUID(), until: Date.now() - 1})))

@@ -1,6 +1,7 @@
 import { eventFields } from './policy.mjs'
 
 const key = 'api2agent.analytics.v1'
+const receiver = location.origin === 'https://api2agents.com' ? 'https://www.api2agents.com' : 'https://api2agents.com'
 const settings = document.querySelector('#analytics-settings')
 const banner = document.querySelector('#analytics-consent')
 const path = new URL(document.querySelector('link[rel="canonical"]').href).pathname
@@ -18,31 +19,44 @@ function preference() {
   } catch {}
 }
 
+function isolatedFrame() {
+  const element = document.createElement('iframe')
+  element.inert = true
+  element.className = 'analytics-receiver'
+  element.title = 'Optional site analytics'
+  element.sandbox = 'allow-scripts allow-same-origin'
+  element.referrerPolicy = 'no-referrer'
+  return element
+}
+
 function sync() {
   const choice = preference()
   banner.hidden = Boolean(choice)
   clearTimeout(expiry)
   if (choice) expiry = setTimeout(sync, Math.min(choice.until - Date.now(), 86400000))
   if (choice?.id && choice.id === activeId) return
+  const withdrawn = activeId && !choice?.id
   port?.close()
   frame?.remove()
   port = frame = activeId = undefined
+  if (withdrawn) {
+    const cleanup = isolatedFrame()
+    cleanup.src = receiver + '/metrics/#clear'
+    cleanup.addEventListener('load', () => cleanup.remove(), { once: true })
+    document.body.append(cleanup)
+  }
   if (!choice?.id) return
 
   const channel = new MessageChannel()
   port = channel.port1
   activeId = choice.id
-  frame = document.createElement('iframe')
-  frame.hidden = true
-  frame.title = 'Optional site analytics'
-  frame.sandbox = 'allow-scripts'
-  frame.referrerPolicy = 'no-referrer'
+  frame = isolatedFrame()
   frame.addEventListener('load', event => {
     if (event.target === frame && preference()?.id === choice.id) {
-      frame.contentWindow.postMessage({ path, client: choice.id }, '*', [channel.port2])
+      frame.contentWindow.postMessage({ path, client: choice.id }, receiver, [channel.port2])
     }
   }, { once: true })
-  frame.src = '/metrics/'
+  frame.src = receiver + '/metrics/'
   document.body.append(frame)
 }
 
