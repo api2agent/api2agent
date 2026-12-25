@@ -1,4 +1,5 @@
 const measurement = '__MEASUREMENT__'
+const loader = '__GOOGLE_TAG__'
 const paths = ['/', '/cli-a2a/', '/cli-mcp/', '/openapi-to-a2a/', '/openapi-to-mcp/']
 const sender = location.origin === 'https://api2agents.com' ? 'https://www.api2agents.com' : 'https://api2agents.com'
 window.dataLayer = []
@@ -8,7 +9,7 @@ function gtag() {
 
 function start(event) {
   if (parent === window || event.source !== parent || !event.ports[0]) return
-  if (event.origin !== sender) return
+  if (event.origin !== sender || event.data?.tag !== loader) return
   const { path, client } = event.data
   if (!paths.includes(path) || !/^[0-9a-f-]{36}$/.test(client)) return
   window.removeEventListener('message', start)
@@ -30,7 +31,7 @@ function start(event) {
   event.ports[0].onmessage = ({ data }) => gtag('event', data.name, data.fields)
   const script = document.createElement('script')
   script.async = true
-  script.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurement
+  script.src = loader
   document.head.append(script)
 }
 if (location.hash === '#clear') {

@@ -10,6 +10,8 @@ const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'te
 const site = process.argv[3] || 'https://api2agents.com'
 const receiver = site === 'https://api2agents.com' ? 'https://www.api2agents.com' : 'https://api2agents.com'
 const id = (await readFile(resolve(root, 'metrics/frame.js'), 'utf8')).match(/const measurement = '(G-[A-Z0-9]{10})'/)[1]
+const tag = (await readFile(resolve(root, 'index.html'), 'utf8')).match(/data-google-tag="([^"]+)"/)[1]
+assert.match(tag, /^https:\/\/www\.googletagmanager\.com\/(gtm\.js\?id=GTM-[A-Z0-9]+|gtag\/js\?id=G-[A-Z0-9]+)$/)
 const tags = []
 const errors = []
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -20,7 +22,7 @@ try {
   })
   await context.route('**/*', async route => {
     const url = new URL(route.request().url())
-    if (url.href === 'https://www.googletagmanager.com/gtag/js?id=' + id) {
+    if (url.href === tag) {
       tags.push(url.href)
       return route.fulfill({ contentType: 'text/javascript', body: 'window.testTag = true' })
     }
@@ -29,6 +31,11 @@ try {
       return route.abort()
     }
     const path = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname
+    if (path.endsWith('index.html') && url.origin === site) {
+      const html = await readFile(root + path, 'utf8')
+      assert.equal(html.split('googletagmanager.com').length, 2)
+      assert.match(html, /<head>\s*<script type="module" src="\/consent.js" data-google-tag=/)
+    }
     const headers = {}
     let match = false
     for (const line of rules) {

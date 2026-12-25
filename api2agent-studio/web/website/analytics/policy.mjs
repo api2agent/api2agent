@@ -3,6 +3,15 @@ export function measurementId(value = '') {
   return value
 }
 
+export function googleTagUrl(id, container = '') {
+  const target = measurementId(id)
+  if (container) {
+    if (!target || !/^GTM-[A-Z0-9]{6,12}$/.test(container)) throw Error('Invalid API2AGENT_GTM_ID or missing API2AGENT_GA4_ID')
+    return 'https://www.googletagmanager.com/gtm.js?id=' + container
+  }
+  return target ? 'https://www.googletagmanager.com/gtag/js?id=' + target : ''
+}
+
 export function eventFields(name, details) {
   if (['studio_pro_clicked', 'consulting_clicked', 'donation_clicked'].includes(name)) return {}
   if (!['A2A', 'MCP'].includes(details?.protocol)) return null

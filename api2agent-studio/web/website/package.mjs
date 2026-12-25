@@ -65,4 +65,4 @@ for (const protocol of ['a2a', 'mcp']) {
   titles.add(title)
 }
 
-await addAnalytics(directory, process.env.API2AGENT_GA4_ID)
+await addAnalytics(directory, process.env.API2AGENT_GA4_ID, process.env.API2AGENT_GTM_ID)

@@ -517,3 +517,9 @@ The analytics tests initially failed on the missing policy module. TypeScript, 2
 A real tag with intercepted collection requests queued events but sent none from an opaque origin. The public hosts now serve each other's sandboxed measurement frame. Set the canonical page and opt-in settings before initialization to suppress a duplicate page view. Give the inert frame a small viewport with content taller than that viewport to prevent automatic scroll measurement on load. Restrict analytics cookies to the frame host and path and clear them on withdrawal.
 
 The two-host offline Chrome checks passed for all five pages and ten events, including cross-origin editor isolation, revocation and cookie removal. A real tag with collection intercepted emitted one canonical page view, protocol selection and conversion without the test query or fragment, duplicate views or scroll. TypeScript and the 26 frontend tests passed. Analytics administration and live reporting are separate from these browser tests.
+
+### SPEC-010/AC32 · Google container selection
+
+Each of the five public pages declares one consent-aware loader at the start of the head. A container ID selects the supplied Google container URL. The measurement frame checks the requested loader against its build configuration and loads it only after consent. The default build remains disabled.
+
+The selection test first failed on the missing export. The two-host offline checks passed. Chrome with the real container and intercepted collection requests produced one canonical page view, protocol selection and conversion, with no duplicate view, automatic scroll or query string. Cookie removal passed.

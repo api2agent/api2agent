@@ -1,5 +1,6 @@
 import { eventFields } from './policy.mjs'
 
+const tag = document.querySelector('script[data-google-tag]').dataset.googleTag
 const key = 'api2agent.analytics.v1'
 const receiver = location.origin === 'https://api2agents.com' ? 'https://www.api2agents.com' : 'https://api2agents.com'
 const settings = document.querySelector('#analytics-settings')
@@ -53,7 +54,7 @@ function sync() {
   frame = isolatedFrame()
   frame.addEventListener('load', event => {
     if (event.target === frame && preference()?.id === choice.id) {
-      frame.contentWindow.postMessage({ path, client: choice.id }, receiver, [channel.port2])
+      frame.contentWindow.postMessage({ tag, path, client: choice.id }, receiver, [channel.port2])
     }
   }, { once: true })
   frame.src = receiver + '/metrics/'
